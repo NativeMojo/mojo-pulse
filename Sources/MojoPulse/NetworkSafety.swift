@@ -45,14 +45,18 @@ final class NetworkSafetyModel: ObservableObject {
     private let wifi: WiFiCollector
     private let security: SecurityCollector
     private let networkInfo: NetworkInfo
+    private let trust: NetworkTrustStore
     private var task: Task<Void, Never>?
+    private var autoTask: Task<Void, Never>?
     private var lastSSID: String?
     private var lastRunAt: Date?
 
-    init(wifi: WiFiCollector, security: SecurityCollector, networkInfo: NetworkInfo) {
+    init(wifi: WiFiCollector, security: SecurityCollector, networkInfo: NetworkInfo,
+         trust: NetworkTrustStore) {
         self.wifi = wifi
         self.security = security
         self.networkInfo = networkInfo
+        self.trust = trust
     }
 
     func run() {
@@ -77,6 +81,52 @@ final class NetworkSafetyModel: ObservableObject {
     func refreshIfStale() {
         if let at = lastRunAt, lastSSID == wifi.current.ssid, Date().timeIntervalSince(at) < 90 { return }
         run()
+    }
+
+    /// Background re-check cadence. The verdict used to exist only when the
+    /// user looked (join + popover open), so RiskyNetworkDetector could never
+    /// open or clear its red incident in the background, and an attack that
+    /// starts mid-session went unnoticed until the next popover open. Rules:
+    ///
+    ///   first evaluation after launch  → run once unconditionally (seeds the
+    ///                                    header, and lets a risky incident
+    ///                                    resumed from the last session
+    ///                                    re-confirm inside its grace window)
+    ///   verdict currently Risky        → every ~3 min, on any link, so the
+    ///                                    incident confirms or clears promptly
+    ///   untrusted Wi-Fi                → every ~5 min, to catch mid-session
+    ///                                    onset where it's plausible
+    ///   trusted Wi-Fi / wired / none   → no background probes; join and
+    ///                                    popover-open checks still apply
+    ///
+    /// The probes are a handful of tiny lookups (two DNS queries, one HEAD,
+    /// an arp-table read), so the untrusted cadence costs well under a
+    /// webpage's worth of traffic per day.
+    func startAutoRecheck() {
+        guard autoTask == nil else { return }
+        autoTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                guard !Task.isCancelled else { return }
+                self?.autoRecheckIfDue()
+            }
+        }
+    }
+
+    private func autoRecheckIfDue() {
+        guard !isChecking else { return }
+        guard let current = report else { run(); return }
+        // Thresholds sit just under the nominal cadence so the 30 s loop
+        // doesn't overshoot a beat (180 → checks at 180, not 210).
+        let age = lastRunAt.map { Date().timeIntervalSince($0) } ?? .infinity
+        if current.verdict == .risky {
+            if age >= 170 { run() }
+            return
+        }
+        let snap = wifi.current
+        guard snap.hasWiFiLink else { return }
+        if let ssid = snap.ssid, trust.isTrusted(ssid) { return }
+        if age >= 290 { run() }
     }
 }
 

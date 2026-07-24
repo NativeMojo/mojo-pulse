@@ -39,6 +39,9 @@ enum IncidentTemplates {
     /// Pulse's own Speed Test window — the sentinel's degradation cards offer
     /// it as the "pinpoint which hop" follow-up.
     static let speedTestURL = URL(string: "mojopulse://speedtest")!
+    /// Pulse's own Network Safety window — the risky-network cards open the
+    /// full checklist there (all seven checks, live re-check, per-SSID trust).
+    static let networkSafetyURL = URL(string: "mojopulse://networksafety")!
     static let batterySettingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.battery")
     static let storageSettingsURL = URL(string: "x-apple.systempreferences:com.apple.settings.Storage")
     static let wifiSettingsURL = URL(string: "x-apple.systempreferences:com.apple.wifi-settings-extension")
@@ -64,6 +67,15 @@ enum IncidentTemplates {
         case (nil, nil):
             return nil
         }
+    }
+
+    /// Risky-network "action": same advice for every attack signal, phrased
+    /// around whether a VPN is already up. The VPN shields payload, not
+    /// presence — so it buys time to leave, it doesn't make staying fine.
+    private static func riskyNetworkAction(_ ctx: [String: String]) -> String {
+        ctx["vpn"] == "on"
+            ? "Disconnect from this network. Your VPN is shielding your traffic in the meantime, but the network itself is hostile — don't trust anything local, and leave when you can."
+            : "Disconnect from this network, or turn on a VPN right away and avoid anything sensitive while you're here."
     }
 
     static func render(_ incident: Incident) -> IncidentCopy {
@@ -196,6 +208,33 @@ enum IncidentTemplates {
             )
 
         // MARK: Security
+
+        case "security.riskyNetwork.arp":
+            return IncidentCopy(
+                title: "Router is being impersonated",
+                what: "On \(ctx["ssid"] ?? "this network"), another device is answering as the router — the classic setup for a man-in-the-middle attack. Your traffic may be flowing through an attacker's machine.",
+                why: ctx["evidence"],
+                action: riskyNetworkAction(ctx),
+                actionURL: networkSafetyURL
+            )
+
+        case "security.riskyNetwork.dns":
+            return IncidentCopy(
+                title: "DNS is being hijacked",
+                what: "On \(ctx["ssid"] ?? "this network"), name lookups return wrong addresses — sites you type can be silently pointed at impostor servers.",
+                why: ctx["evidence"],
+                action: riskyNetworkAction(ctx),
+                actionURL: networkSafetyURL
+            )
+
+        case "security.riskyNetwork.tls":
+            return IncidentCopy(
+                title: "HTTPS may be intercepted",
+                what: "On \(ctx["ssid"] ?? "this network"), secure connections present certificates macOS doesn't trust — someone on the path may be decrypting traffic that should be private.",
+                why: ctx["evidence"],
+                action: riskyNetworkAction(ctx),
+                actionURL: networkSafetyURL
+            )
 
         case "security.insecureWifi":
             let ssid = ctx["ssid"] ?? "this network"
@@ -684,6 +723,12 @@ enum IncidentTemplates {
             return v("services")
         case "security.insecureWifi":
             return join(v("ssid"), v("security"))
+        case "security.riskyNetwork.arp":
+            return join(v("ssid"), "router impersonated")
+        case "security.riskyNetwork.dns":
+            return join(v("ssid"), "lookups redirected")
+        case "security.riskyNetwork.tls":
+            return join(v("ssid"), "HTTPS inspected")
 
         // Load — CPU / memory / swap / thermal
         case "cpu.sustained.watch", "cpu.sustained.issue":

@@ -158,6 +158,11 @@ struct Signals: Sendable {
     let lan: LANSnapshot
     let connections: ConnectionAlertSnapshot
     let sentinel: SentinelSnapshot
+    /// Latest completed Wi-Fi Safety report (nil until the first evaluation).
+    /// Detectors must check it still describes the *current* network — after
+    /// a switch, the previous network's report lingers until the async
+    /// re-check lands.
+    let safety: NetworkSafetyReport?
 }
 
 /// Our own enum mirroring ProcessInfo.ThermalState so detectors don't

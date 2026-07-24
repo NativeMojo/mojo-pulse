@@ -34,6 +34,7 @@ final class SignalAggregator {
     private let arp: ARPCollector
     private let connectionWatch: ConnectionWatcher
     private let sentinel: NetworkSentinel
+    private let networkSafety: NetworkSafetyModel
     private let history: MetricHistoryStore
 
     private var task: Task<Void, Never>?
@@ -51,6 +52,7 @@ final class SignalAggregator {
         arp: ARPCollector,
         connectionWatch: ConnectionWatcher,
         sentinel: NetworkSentinel,
+        networkSafety: NetworkSafetyModel,
         history: MetricHistoryStore,
         slowInterval: TimeInterval = 5.0,
         fastInterval: TimeInterval = 2.0
@@ -66,6 +68,7 @@ final class SignalAggregator {
         self.arp = arp
         self.connectionWatch = connectionWatch
         self.sentinel = sentinel
+        self.networkSafety = networkSafety
         self.history = history
         self.slowInterval = slowInterval
         self.fastInterval = fastInterval
@@ -182,7 +185,8 @@ final class SignalAggregator {
             events: events.current,
             lan: arp.current,
             connections: connectionWatch.current,
-            sentinel: sentinel.current
+            sentinel: sentinel.current,
+            safety: networkSafety.report
         )
         engine.tick(signals: signals)
     }

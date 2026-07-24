@@ -2922,6 +2922,9 @@ extension Notification.Name {
 /// is skimmable at a glance ("two yellows and a red today").
 // MARK: - Incident detail
 
+    /// Open the Network Safety checklist window — the risky-network incident
+    /// cards' "see the evidence" action.
+    static let pulseShowNetworkSafety = Notification.Name("mojopulse.showNetworkSafety")
 /// Full details for one event (live or historical), redesigned around an
 /// identity header, folded detail chips, and an actions row. Renders the same
 /// What/Why copy the live card shows — from the persisted context, so a past
@@ -3395,12 +3398,19 @@ struct IncidentDetailView: View {
             NSWorkspace.shared.open(url)
         }
     }
+            if url.host == "networksafety" {
+                return PrimaryAction(icon: "checkmark.shield", label: "Open Network Safety") {
+                    NotificationCenter.default.post(name: .pulseShowNetworkSafety, object: nil)
+                }
+            }
 
     /// Whether this event is about a specific process (so "process details" and
     /// the explorer deep-link apply) — the templates route those to the
     /// mojopulse:// process viewer.
     private var isProcessEvent: Bool {
-        copy.actionURL?.scheme == "mojopulse" && copy.actionURL?.host != "speedtest"
+        copy.actionURL?.scheme == "mojopulse"
+            && copy.actionURL?.host != "speedtest"
+            && copy.actionURL?.host != "networksafety"
     }
 
     /// Open the full process inspector for a running PID, as a sheet over the

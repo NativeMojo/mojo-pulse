@@ -38,9 +38,9 @@ final class MenuBarController: NSObject {
     private let database: Database?
     private let notifications: NotificationManager
 
-    /// Per-network trust + join-notification state for Wi-Fi Safety.
-    private let networkTrust = NetworkTrustStore()
-    private var joinPending = false
+    /// Per-network trust for Wi-Fi Safety — owned by AppDelegate (the
+    /// RiskyNetworkDetector consults the same store), rendered here.
+    private let networkTrust: NetworkTrustStore
     private var recordedThisSession: Set<String> = []
 
     /// Combine subscriptions held for the controller's lifetime (e.g. redrawing
@@ -127,9 +127,10 @@ final class MenuBarController: NSObject {
     /// close/reopen within a session — reopening reuses it instead of rescanning.
     private let diskModel = DiskUsageModel()
     /// Shared network-safety verdict — drives the top-of-popover strip and the
-    /// detail window; refreshed (throttled) when the popover opens.
-    private lazy var networkSafety = NetworkSafetyModel(wifi: wifi, security: security,
-                                                        networkInfo: networkInfo)
+    /// detail window; refreshed (throttled) when the popover opens. Owned by
+    /// AppDelegate since its report also feeds the detector pipeline (the
+    /// RiskyNetworkDetector reads it out of each Signals tick).
+    private let networkSafety: NetworkSafetyModel
     /// Unlocks the Wi-Fi network name (Location permission) on explicit opt-in.
     private let locationAuth = LocationAuthorizer()
 
@@ -194,6 +195,8 @@ final class MenuBarController: NSObject {
     ) {
         self.engine = engine
         self.networkInfo = networkInfo
+        networkSafety: NetworkSafetyModel,
+        networkTrust: NetworkTrustStore,
         self.history = history
         self.metricHistory = metricHistory
         self.peripherals = PeripheralBatteryCollector(metricHistory: metricHistory)
@@ -213,6 +216,8 @@ final class MenuBarController: NSObject {
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         self.popover = NSPopover()
         super.init()
+        self.networkSafety = networkSafety
+        self.networkTrust = networkTrust
 
         popover.behavior = .transient
         popover.contentSize = NSSize(width: 340, height: 480)
@@ -300,14 +305,16 @@ final class MenuBarController: NSObject {
             }
             .store(in: &cancellables)
 
-        // Wi-Fi Safety: record network visits, and re-check + alert on a join
-        // (SSID change) to a Caution/Risky network you haven't trusted.
+        // Wi-Fi Safety: record network visits, and re-check on a join (SSID
+        // change). Alerting on a Risky verdict is no longer special-cased
+        // here — RiskyNetworkDetector turns it into a real red incident, which
+        // notifies through the standard path (and drives the menu-bar color).
         networkSafety.onReport = { [weak self] report in self?.onSafetyReport(report) }
         wifi.$current
             .map { $0.ssid }
             .removeDuplicates()
             .dropFirst()
-            .sink { [weak self] _ in self?.handleNetworkJoin() }
+            .sink { [weak self] _ in self?.networkSafety.run() }
             .store(in: &cancellables)
 
         // Clicking a delivered notification should take the user to the event
@@ -336,6 +343,13 @@ final class MenuBarController: NSObject {
                 }
             }
             .store(in: &cancellables)
+        // Risky-network incident cards open the Network Safety checklist —
+        // the evidence behind the verdict lives there.
+        NotificationCenter.default.publisher(for: .pulseShowNetworkSafety)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.showNetworkSafetyWindow() }
+            .store(in: &cancellables)
+
 
         // Any process row anywhere (Top Processes, All Processes, event cards)
         // opens the shared Process Inspector window on that process.
@@ -351,27 +365,18 @@ final class MenuBarController: NSObject {
     private func handleNetworkJoin() {
         joinPending = true
         networkSafety.run()
-    }
 
-    /// Records the visit; if this evaluation came from a join to a Caution/Risky
-    /// network the user hasn't trusted, posts a one-off alert.
+    /// Records the visit, then yanks the detector tick forward so a verdict
+    /// change becomes (or clears) its incident immediately — the menu bar
+    /// shouldn't stay green for up to a tick interval after "Leave this
+    /// network" is known. The incident path owns all alerting now; the old
+    /// join-time postAlert here would double-notify.
     private func onSafetyReport(_ report: NetworkSafetyReport) {
         if let ssid = report.ssid, !recordedThisSession.contains(ssid) {
             recordedThisSession.insert(ssid)
             networkTrust.recordVisit(ssid)
         }
-        guard joinPending else { return }
-        joinPending = false
-        // Only the Risky (active-interception) verdict notifies here — open /
-        // no-VPN "Caution" joins are already covered by the insecure-Wi-Fi
-        // incident, so we'd otherwise double-notify.
-        guard report.verdict == .risky else { return }
-        if let ssid = report.ssid, networkTrust.isTrusted(ssid) { return }
-        notifications.postAlert(
-            title: report.ssid.map { "\($0) — Risky network" } ?? "Risky Wi-Fi network",
-            body: report.headline,
-            identifier: "network.safety.\(report.ssid ?? "current")"
-        )
+        aggregator.forceTick()
     }
 
     /// Rebuild the status item title from the engine's current state.

@@ -555,3 +555,64 @@ final class InsecureNetworkDetector: Detector {
         )
     }
 }
+
+// MARK: - Risky network (active interception)
+
+/// Fires *issue* (red) when the Wi-Fi Safety checklist finds an active attack
+/// signal on the current network — DNS hijacking, ARP spoofing, or TLS
+/// interception. This is the incident behind the popover header's "Leave this
+/// network": without it the verdict lived only in the header, so the menu bar
+/// stayed green (the VPN reward state) and nothing landed in Recent activity.
+///
+/// One incident per failing check kind, so "Always ignore" scopes to the
+/// false positive at hand (a VRRP router pair or a proxy-ARPing bridge that
+/// legitimately shares the gateway's MAC) without silencing the *other*
+/// attack signals on that network — and the signature keys on SSID, so
+/// ignoring the office quirk doesn't silence the same finding at an airport.
+///
+/// A VPN deliberately does NOT downgrade this: the tunnel protects payload,
+/// not presence — an ARP-spoofed gateway still owns the link, and the signal
+/// still means someone is attacking. Networks the user explicitly trusted are
+/// exempt, the same rule the join notification used.
+@MainActor
+final class RiskyNetworkDetector: MultiDetector {
+    let id = "security.riskyNetwork"
+
+    private let trust: NetworkTrustStore
+
+    init(trust: NetworkTrustStore) {
+        self.trust = trust
+    }
+
+    func evaluateAll(signals: Signals) -> [Incident] {
+        guard let report = signals.safety, report.verdict == .risky else { return [] }
+        // The report must describe the network we're on *now* — after a
+        // switch, the old network's report lingers until the async re-check
+        // lands, and its verdict must not follow us to the new network.
+        guard report.ssid == signals.wifi.ssid else { return [] }
+        // Fully offline (no Wi-Fi link either) means the report is about a
+        // network we've since lost — nothing to warn about.
+        if signals.reachability == .offline && !signals.wifi.hasWiFiLink { return [] }
+        if let ssid = report.ssid, trust.isTrusted(ssid) { return [] }
+
+        let ssidForSig = report.ssid ?? (report.onWiFi ? "unknown" : "wired")
+        let displaySSID = report.ssid ?? (report.onWiFi ? "this Wi-Fi network" : "this network")
+        return report.checks
+            .filter { $0.isAttackSignal && $0.status == .fail }
+            .map { check in
+                Incident(
+                    category: .security,
+                    severity: .issue,
+                    detectorID: id,
+                    templateKey: "security.riskyNetwork.\(check.kind.rawValue)",
+                    context: [
+                        "ssid": displaySSID,
+                        "evidence": check.detail,
+                        "vpn": signals.wifi.vpnActive ? "on" : "off"
+                    ],
+                    signature: "security:riskyNetwork:\(ssidForSig):\(check.kind.rawValue)",
+                    startedAt: signals.timestamp
+                )
+            }
+    }
+}

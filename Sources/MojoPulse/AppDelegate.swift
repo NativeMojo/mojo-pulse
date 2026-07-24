@@ -168,6 +168,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.systemEventsCollector = events
         self.arpCollector = arp
 
+        // Informational side-channel: local + public IP for the popover, plus
+        // the egress (geo) enrichment. Constructed before the detectors now:
+        // the Wi-Fi Safety model reads its egress for the VPN check, and the
+        // safety report feeds the detector pipeline below.
+        let info = NetworkInfo()
+        self.networkInfo = info
+
+        // Wi-Fi Safety: per-network trust + the checklist model. The model
+        // re-checks on join / popover open / a background cadence; its latest
+        // report rides every Signals tick so RiskyNetworkDetector can turn
+        // attack-signal failures (DNS hijack, ARP spoof, TLS interception)
+        // into red incidents — menu bar, home card, notification, history.
+        let networkTrust = NetworkTrustStore()
+        let networkSafety = NetworkSafetyModel(wifi: wifi, security: security,
+                                               networkInfo: info, trust: networkTrust)
+
         // Detectors. Order here is irrelevant — DetectorEngine sorts by
         // severity for display — but we keep the same order as the UI would
         // walk them so logs read naturally. The security detectors are the
@@ -204,7 +220,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             RunawayProcessDetector(settings: settings),
             CrashDetector(),
             NewDeviceDetector(settings: settings),
-            DegradationDetector()
+            DegradationDetector(),
+            RiskyNetworkDetector(trust: networkTrust)
         ]
 
         // Engine and aggregator. Persistence flows straight into SQLite when
@@ -243,17 +260,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             arp: arp,
             connectionWatch: connectionWatch,
             sentinel: sentinel,
+            networkSafety: networkSafety,
             history: metricHistory
         )
         self.detectorEngine = engine
         self.signalAggregator = aggregator
-
-        // Informational side-channel: local + public IP for the popover.
-        // Not part of the detector pipeline — these values never trigger
-        // incidents, they're just what the user opens the popover to see
-        // when nothing is wrong.
-        let info = NetworkInfo()
-        self.networkInfo = info
 
         // History store — reads from the same DB the engine writes through.
         // Pre-populates its cache now so the popover has something to show
@@ -307,6 +318,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             database: db,
             speedTest: speedTest,
             sentinel: sentinel,
+            networkSafety: networkSafety,
+            networkTrust: networkTrust,
             notifications: notifications
         )
 
@@ -351,6 +364,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Sentinel probes on its own 60 s loop; first cycle waits ~10 s so
         // the collectors it reads (system, wifi, reachability) are warm.
         sentinel.start()
+        // Wi-Fi Safety background cadence: first evaluation ~30 s in (wifi
+        // sampled by then), so a risky incident resumed from the last session
+        // re-confirms inside its grace window — or clears honestly.
+        networkSafety.startAutoRecheck()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
