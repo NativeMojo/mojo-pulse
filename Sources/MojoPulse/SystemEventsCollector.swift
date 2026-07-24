@@ -316,6 +316,18 @@ enum SystemEventsScanner {
     /// Detect a panic in the last 7 days by the presence of a panic report.
     /// The system directory is listable unprivileged even when the report
     /// *contents* require admin — the filename + date are enough to flag it.
+    ///
+    /// The returned date doubles as the incident's identity (PanicDetector
+    /// keys its signature on it), so it must not wobble while macOS is still
+    /// assembling the report: right after a panic the system stages a hidden
+    /// `.contents.panic`, then writes the final `panic-*.panic` seconds
+    /// later, each with its own mtime — observed live 2026-07-23, where the
+    /// shifting date spawned two incidents for one panic. Hidden staging
+    /// files are skipped, and any evidence written since the current boot
+    /// collapses to the boot moment itself: one panic, one reboot, one
+    /// identity (and the boot time is closer to when the Mac actually went
+    /// down than the report's write time). Evidence older than this boot
+    /// keeps its file date, which no longer changes once a report settles.
     private static func recentPanic() -> Date? {
         let fm = FileManager.default
         let dirs = [
@@ -330,6 +342,7 @@ enum SystemEventsScanner {
                 at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { continue }
             for url in entries {
                 let name = url.lastPathComponent.lowercased()
+                guard !name.hasPrefix(".") else { continue }   // `.contents.panic` staging file
                 let isPanic = url.pathExtension == "panic" || name.hasPrefix("kernel") || name.contains("panic")
                 guard isPanic else { continue }
                 let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey])
@@ -338,6 +351,22 @@ enum SystemEventsScanner {
                 if mtime > (latest ?? .distantPast) { latest = mtime }
             }
         }
-        return latest
+        guard let found = latest else { return nil }
+        return found >= bootTime ? bootTime : found
     }
+
+    /// Wall-clock boot moment (`kern.boottime`), minute-rounded so the panic
+    /// identity derived from it can't flicker under small clock adjustments
+    /// between app launches. Fetched once, stable for the process lifetime.
+    /// If the sysctl ever fails, `.distantFuture` disables the bucketing and
+    /// the file date is used as before.
+    private static let bootTime: Date = {
+        var tv = timeval()
+        var size = MemoryLayout<timeval>.size
+        guard sysctlbyname("kern.boottime", &tv, &size, nil, 0) == 0, tv.tv_sec > 0 else {
+            return .distantFuture
+        }
+        let raw = TimeInterval(tv.tv_sec)
+        return Date(timeIntervalSince1970: (raw / 60).rounded() * 60)
+    }()
 }
