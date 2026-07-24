@@ -2168,6 +2168,17 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var protectionSection: some View {
+        group("App Check") {
+            toggleRow("Offer to check new downloads",
+                      "When a new app, installer, or disk image lands in Downloads, offer a trust report before you open it — who signed it, what Apple's checks say, what it can access. Asks once for Downloads-folder access; reports never leave your Mac.",
+                      $settings.appCheckWatchDownloads)
+            if settings.appCheckWatchDownloads {
+                toggleRow("Also watch the Desktop",
+                          "Extend the same offer to files saved on your Desktop. Asks once for Desktop access.",
+                          $settings.appCheckWatchDesktop)
+            }
+        }
+
         group("Malware protection (XProtect)") {
             infoRow("Definitions", definitionsText)
             infoRow("Automatic scans", autoScansText)
@@ -2911,6 +2922,9 @@ extension Notification.Name {
     /// process — so an event can point at exactly what it flagged.
     static let pulseShowProcessViewer = Notification.Name("mojopulse.showProcessViewer")
     static let pulseShowSpeedTest = Notification.Name("mojopulse.showSpeedTest")
+    /// Open the Network Safety checklist window — the risky-network incident
+    /// cards' "see the evidence" action.
+    static let pulseShowNetworkSafety = Notification.Name("mojopulse.showNetworkSafety")
     /// Re-target an already-open explorer window to a new filter string.
     static let pulseSetProcessFilter = Notification.Name("mojopulse.setProcessFilter")
 }
@@ -2922,9 +2936,6 @@ extension Notification.Name {
 /// is skimmable at a glance ("two yellows and a red today").
 // MARK: - Incident detail
 
-    /// Open the Network Safety checklist window — the risky-network incident
-    /// cards' "see the evidence" action.
-    static let pulseShowNetworkSafety = Notification.Name("mojopulse.showNetworkSafety")
 /// Full details for one event (live or historical), redesigned around an
 /// identity header, folded detail chips, and an actions row. Renders the same
 /// What/Why copy the live card shows — from the persisted context, so a past
@@ -3387,6 +3398,11 @@ struct IncidentDetailView: View {
                     NotificationCenter.default.post(name: .pulseShowSpeedTest, object: nil)
                 }
             }
+            if url.host == "networksafety" {
+                return PrimaryAction(icon: "checkmark.shield", label: "Open Network Safety") {
+                    NotificationCenter.default.post(name: .pulseShowNetworkSafety, object: nil)
+                }
+            }
             // Process ended (or never resolved): fall back to the explorer,
             // filtered to this executable path so it's not a needle-in-haystack.
             let target = subjectPath ?? subjectName
@@ -3398,11 +3414,6 @@ struct IncidentDetailView: View {
             NSWorkspace.shared.open(url)
         }
     }
-            if url.host == "networksafety" {
-                return PrimaryAction(icon: "checkmark.shield", label: "Open Network Safety") {
-                    NotificationCenter.default.post(name: .pulseShowNetworkSafety, object: nil)
-                }
-            }
 
     /// Whether this event is about a specific process (so "process details" and
     /// the explorer deep-link apply) — the templates route those to the

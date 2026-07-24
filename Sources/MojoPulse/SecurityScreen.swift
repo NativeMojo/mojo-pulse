@@ -48,6 +48,9 @@ struct SecurityScreen: View {
 
                 section("Reference") {
                     if !s.unrecognizedProcesses.isEmpty { unrecognizedGroup }
+                    breakoutRow("checkmark.seal", "Check an app before you open it", action: {
+                        NotificationCenter.default.post(name: .pulseAppCheck, object: nil)
+                    })
                     breakoutRow("network", "Open ports", action: onShowPorts)
                 }
             }

@@ -1345,6 +1345,9 @@ struct ProcessInspectorView: View {
             Button("Search web") { WebLookup.search("\(model.target.name) mac app process") }
                 .controlSize(.small)
                 .help("Look up what this process is in your browser")
+            Button("Trust report") { openAppCheck() }
+                .controlSize(.small)
+                .help("Signing, notarization, and declared access for this app — nothing is launched")
             Button("Reveal in Finder") { revealInFinder() }
                 .controlSize(.small)
                 .disabled(!(model.detail?.path ?? model.target.path).hasPrefix("/"))
@@ -1376,6 +1379,15 @@ struct ProcessInspectorView: View {
         let path = model.detail?.path ?? model.target.path
         guard path.hasPrefix("/") else { return }
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+    }
+
+    /// Open App Check on this process — the outermost .app bundle when there
+    /// is one (the identity the trust report is about), else the bare binary.
+    private func openAppCheck() {
+        let path = model.detail?.path ?? model.target.path
+        guard path.hasPrefix("/") else { return }
+        let url = AppBundle.bundleURL(forExecutable: path) ?? URL(fileURLWithPath: path)
+        NotificationCenter.default.post(name: .pulseAppCheck, object: url)
     }
 
     // MARK: Shared bits

@@ -46,6 +46,8 @@ final class Settings: ObservableObject {
         static let lanProbeConsentVersion = "network.lanProbeConsentVersion"
         static let lanProbeAckNetwork = "network.lanProbeAckNetwork"
         static let bluetoothInventory = "network.bluetoothInventoryEnabled"
+        static let appCheckWatchDownloads = "appcheck.watchDownloads"
+        static let appCheckWatchDesktop = "appcheck.watchDesktop"
     }
 
     /// Version of the active-probe consent text. Bump if the warning's meaning
@@ -101,6 +103,19 @@ final class Settings: ObservableObject {
     /// when latency/loss/queueing drift above it. ON by default — it's quieter
     /// than the reachability probes that always run, and nothing leaves the
     /// Mac beyond the pings themselves.
+    /// Offer a trust report when a new app/installer lands in ~/Downloads.
+    /// Ships ON — the one-time macOS Downloads-folder consent prompt is the
+    /// gate, and this is the off-switch.
+    @Published var appCheckWatchDownloads: Bool {
+        didSet { defaults.set(appCheckWatchDownloads, forKey: Key.appCheckWatchDownloads) }
+    }
+
+    /// Also watch the Desktop (off by default; flipping it on triggers its
+    /// own in-context macOS consent prompt).
+    @Published var appCheckWatchDesktop: Bool {
+        didSet { defaults.set(appCheckWatchDesktop, forKey: Key.appCheckWatchDesktop) }
+    }
+
     @Published var sentinelEnabled: Bool {
         didSet { defaults.set(sentinelEnabled, forKey: Key.sentinel) }
     }
@@ -194,7 +209,9 @@ final class Settings: ObservableObject {
             Key.lanActiveProbe: false,
             Key.lanProbeConsentVersion: 0,
             Key.lanProbeAckNetwork: "",
-            Key.bluetoothInventory: false
+            Key.bluetoothInventory: false,
+            Key.appCheckWatchDownloads: true,
+            Key.appCheckWatchDesktop: false
         ])
         // Assigning stored properties inside init does not fire didSet, so the
         // first read here won't redundantly write back the registered default.
@@ -205,6 +222,8 @@ final class Settings: ObservableObject {
             ?? .heartbeat
         self.geoLookupEnabled = defaults.bool(forKey: Key.geoLookup)
         self.connectionAlertsEnabled = defaults.bool(forKey: Key.connectionAlerts)
+        self.appCheckWatchDownloads = defaults.bool(forKey: Key.appCheckWatchDownloads)
+        self.appCheckWatchDesktop = defaults.bool(forKey: Key.appCheckWatchDesktop)
         self.sentinelEnabled = defaults.bool(forKey: Key.sentinel)
         self.sentinelPauseOnBattery = defaults.bool(forKey: Key.sentinelBatteryPause)
         self.lanWatchEnabled = defaults.bool(forKey: Key.lanWatch)

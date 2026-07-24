@@ -339,7 +339,9 @@ enum TrustEvaluator {
         return nil
     }
 
-    private static func impersonatedBrand(name: String, info: TrustInfo) -> String? {
+    /// Internal (not private) so App Check can run the same brand check on
+    /// files at rest — one table, one matching rule, no drift.
+    static func impersonatedBrand(name: String, info: TrustInfo) -> String? {
         // Compare what the user SEES: strip zero-width/bidi scalars first so
         // "Zoom​" (hidden U+200B) still matches the "Zoom" table entry.
         let trimmed = ProcessPosture.strippingHiddenChars(name)

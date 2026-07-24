@@ -37,6 +37,42 @@ final class NotificationManager: NSObject {
         // frontmost — and a menu-bar app IS frontmost whenever the popover or
         // a window is open, which is exactly when incidents tend to surface.
         center?.delegate = self
+
+        // The Downloads watcher's offer gets a "Check It" button. Incident
+        // notifications carry no category, so replacing the set is safe.
+        if let center {
+            let check = UNNotificationAction(
+                identifier: Self.appCheckAction, title: "Check It", options: [.foreground])
+            let offer = UNNotificationCategory(
+                identifier: Self.appCheckCategory, actions: [check],
+                intentIdentifiers: [], options: [])
+            center.setNotificationCategories([offer])
+        }
+    }
+
+    // MARK: App Check offers (Downloads watcher)
+
+    nonisolated private static let appCheckCategory = "appcheck.offer"
+    nonisolated private static let appCheckAction = "appcheck.check"
+    nonisolated private static let appCheckPathKey = "appcheck.path"
+
+    /// "New download: X — want a trust report before you open it?" One per
+    /// file (path-keyed id, so a re-download coalesces instead of stacking),
+    /// calm interruption level, and both the banner click and the "Check It"
+    /// button open App Check on the file. Honors the master toggle.
+    func postAppCheckOffer(displayName: String, path: String) {
+        guard let center, settings.notificationsEnabled else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "New download: \(displayName)"
+        content.body = "Want a trust report before you open it?"
+        content.interruptionLevel = .active
+        content.categoryIdentifier = Self.appCheckCategory
+        content.userInfo = [Self.appCheckPathKey: path]
+        center.add(UNNotificationRequest(identifier: "appcheck.\(path)", content: content, trigger: nil)) { error in
+            if let error {
+                NSLog("MojoPulse: failed to post App Check offer: \(error.localizedDescription)")
+            }
+        }
     }
 
     /// Ask once at launch. If the user declines, posts simply no-op; the
@@ -144,6 +180,17 @@ extension NotificationManager: UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        // App Check offers route straight to the report window — both the
+        // banner click and the explicit "Check It" action mean "check it".
+        if let path = response.notification.request.content.userInfo[Self.appCheckPathKey] as? String,
+           response.actionIdentifier == UNNotificationDefaultActionIdentifier
+            || response.actionIdentifier == Self.appCheckAction {
+            Task { @MainActor in
+                NotificationCenter.default.post(name: .pulseAppCheck, object: URL(fileURLWithPath: path))
+            }
+            completionHandler()
+            return
+        }
         if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
             let identifier = response.notification.request.identifier
             Task { @MainActor in

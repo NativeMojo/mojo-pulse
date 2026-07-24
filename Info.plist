@@ -55,6 +55,41 @@
         <string>_companion-link._tcp</string>
         <string>_device-info._tcp</string>
     </array>
+    <key>NSServices</key>
+    <array>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Check with Mojo Pulse</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>checkWithMojoPulse</string>
+            <key>NSPortName</key>
+            <string>MojoPulse</string>
+            <key>NSSendFileTypes</key>
+            <array>
+                <string>public.item</string>
+            </array>
+        </dict>
+    </array>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Software to check</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>com.apple.installer-package-archive</string>
+                <string>com.apple.disk-image</string>
+                <string>public.unix-executable</string>
+            </array>
+        </dict>
+    </array>
     <key>SUFeedURL</key>
     <string>https://github.com/NativeMojo/mojo-pulse/releases/latest/download/appcast.xml</string>
     <key>SUPublicEDKey</key>

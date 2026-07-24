@@ -109,6 +109,10 @@ final class MenuBarController: NSObject {
     /// broadcasts + exposes to others). Reads on open, so no fast tick.
     private var networkVisibilityWindow: NSWindow?
 
+    /// Retained reference to the App Check window — the "check an app before
+    /// you open it" trust report. Re-targets in place via `.pulseAppCheck`.
+    private var appCheckWindow: NSWindow?
+
     /// Retained references to the Disk Usage, Battery Health, and Domain Lookup
     /// windows (opened from their vitals tiles / the Network screen).
     private var diskWindow: NSWindow?
@@ -191,12 +195,12 @@ final class MenuBarController: NSObject {
         database: Database?,
         speedTest: SpeedTestEngine,
         sentinel: NetworkSentinel,
+        networkSafety: NetworkSafetyModel,
+        networkTrust: NetworkTrustStore,
         notifications: NotificationManager
     ) {
         self.engine = engine
         self.networkInfo = networkInfo
-        networkSafety: NetworkSafetyModel,
-        networkTrust: NetworkTrustStore,
         self.history = history
         self.metricHistory = metricHistory
         self.peripherals = PeripheralBatteryCollector(metricHistory: metricHistory)
@@ -212,12 +216,12 @@ final class MenuBarController: NSObject {
         self.database = database
         self.speedTest = speedTest
         self.sentinel = sentinel
+        self.networkSafety = networkSafety
+        self.networkTrust = networkTrust
         self.notifications = notifications
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         self.popover = NSPopover()
         super.init()
-        self.networkSafety = networkSafety
-        self.networkTrust = networkTrust
 
         popover.behavior = .transient
         popover.contentSize = NSSize(width: 340, height: 480)
@@ -269,6 +273,14 @@ final class MenuBarController: NSObject {
         if let button = statusItem.button {
             button.action = #selector(togglePopover(_:))
             button.target = self
+
+            // Drag any file onto the menu-bar icon → App Check on that file.
+            // The overlay only participates in drag routing (hitTest nil), so
+            // clicks reach the button exactly as before.
+            let drop = AppCheckDropView(frame: button.bounds)
+            drop.autoresizingMask = [.width, .height]
+            drop.onDropURL = { [weak self] url in self?.showAppCheckWindow(initialURL: url) }
+            button.addSubview(drop)
         }
 
         render()
@@ -331,6 +343,13 @@ final class MenuBarController: NSObject {
             .sink { [weak self] _ in self?.showSpeedTestWindow() }
             .store(in: &cancellables)
 
+        // Risky-network incident cards open the Network Safety checklist —
+        // the evidence behind the verdict lives there.
+        NotificationCenter.default.publisher(for: .pulseShowNetworkSafety)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.showNetworkSafetyWindow() }
+            .store(in: &cancellables)
+
         NotificationCenter.default.publisher(for: .pulseShowProcessViewer)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
@@ -343,13 +362,6 @@ final class MenuBarController: NSObject {
                 }
             }
             .store(in: &cancellables)
-        // Risky-network incident cards open the Network Safety checklist —
-        // the evidence behind the verdict lives there.
-        NotificationCenter.default.publisher(for: .pulseShowNetworkSafety)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.showNetworkSafetyWindow() }
-            .store(in: &cancellables)
-
 
         // Any process row anywhere (Top Processes, All Processes, event cards)
         // opens the shared Process Inspector window on that process.
@@ -360,11 +372,19 @@ final class MenuBarController: NSObject {
                 self?.showProcessInspectorWindow(proc: proc)
             }
             .store(in: &cancellables)
-    }
 
-    private func handleNetworkJoin() {
-        joinPending = true
-        networkSafety.run()
+        // Every App Check door (Security row, menu-bar drop, Services, Open
+        // With, the Downloads-watcher notification, process rows) funnels
+        // through one notification. object: URL to check, or nil for the
+        // empty drop-zone state. An already-open window re-targets itself
+        // (the view observes the same notification); we just surface it.
+        NotificationCenter.default.publisher(for: .pulseAppCheck)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] note in
+                self?.showAppCheckWindow(initialURL: note.object as? URL)
+            }
+            .store(in: &cancellables)
+    }
 
     /// Records the visit, then yanks the detector tick forward so a verdict
     /// change becomes (or clears) its incident immediately — the menu bar
@@ -1216,6 +1236,28 @@ final class MenuBarController: NSObject {
         present(window)
     }
 
+    /// App Check — the pre-launch trust report ("check an app before you
+    /// open it"). One shared window; a new target re-targets it in place via
+    /// `.pulseAppCheck` rather than spawning siblings.
+    private func showAppCheckWindow(initialURL: URL? = nil) {
+        popover.performClose(nil)
+        if let existing = appCheckWindow {
+            present(existing)
+            return
+        }
+        let hosting = NSHostingController(rootView: DialogChrome { AppCheckView(initialURL: initialURL) })
+        let window = NSWindow(contentViewController: hosting)
+        window.title = "App Check"
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        window.setContentSize(NSSize(width: 580, height: 660))
+        window.center()
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.tabbingMode = .disallowed
+        appCheckWindow = window
+        present(window)
+    }
+
     /// Network Health — the Network tile's destination: sentinel verdict +
     /// live now-strip + history charts (with degradation-event bands) + the
     /// Speed Test shelf. Sentinel steps up to 15 s cycles while it's open.
@@ -1495,6 +1537,8 @@ extension MenuBarController: NSWindowDelegate {
             openPortsWindow = nil
         } else if closing === lanDevicesWindow {
             lanDevicesWindow = nil
+        } else if closing === appCheckWindow {
+            appCheckWindow = nil
         } else if closing === processesWindow {
             endProcessesFastTick()
             processesWindow = nil

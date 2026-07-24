@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var arpCollector: ARPCollector?
     private var connectionWatcher: ConnectionWatcher?
     private var egressWatch: EgressWatch?
+    private var downloadsWatch: DownloadsWatch?
     private var networkSentinel: NetworkSentinel?
     private var speedTestEngine: SpeedTestEngine?
     private var detectorEngine: DetectorEngine?
@@ -84,6 +85,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMainMenu()
+
+        // Finder → right-click → Services → "Check with Mojo Pulse"
+        // (declared in Info.plist NSServices; no extension bundle needed).
+        NSApp.servicesProvider = self
+        NSUpdateDynamicServices()
         // Storage is best-effort. Without it we lose persistence but the app
         // still functions, which is the right tradeoff for a menu bar tool
         // that shouldn't be blocked from starting by an I/O hiccup.
@@ -293,6 +299,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // of tick samples from the history store — never one instant read.
         sentinel.metricHistory = metricHistory
 
+        // App Check's Downloads watcher: offer a trust report when a new
+        // quarantined app/installer/disk image lands, before it's opened.
+        // Its first directory read triggers macOS's one-time Downloads
+        // consent prompt — the gate the feature ships behind.
+        self.downloadsWatch = DownloadsWatch(settings: settings, notifications: notifications)
+
         // Auto-update (Sparkle). Holds the updater alive for the app's
         // lifetime; the popover's "Check for Updates…" routes here.
         let updater = Updater()
@@ -370,6 +382,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         networkSafety.startAutoRecheck()
     }
 
+    /// Services entry point — Finder right-click → Services → "Check with
+    /// Mojo Pulse" on any file (Info.plist NSServices → this selector).
+    @objc func checkWithMojoPulse(
+        _ pboard: NSPasteboard,
+        userData: String,
+        error: AutoreleasingUnsafeMutablePointer<NSString>
+    ) {
+        guard let urls = pboard.readObjects(forClasses: [NSURL.self]) as? [URL],
+              let url = urls.first else { return }
+        NotificationCenter.default.post(name: .pulseAppCheck, object: url)
+    }
+
+    /// "Open With → Mojo Pulse" on installers, disk images, and executables
+    /// renders an App Check report — nothing is launched, mounted, or
+    /// installed. (Finder never offers Open With for .app bundles; those
+    /// arrive via the other doors.)
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let url = urls.first else { return }
+        NotificationCenter.default.post(name: .pulseAppCheck, object: url)
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         signalAggregator?.stop()
         thermalCollector?.stop()
@@ -380,5 +413,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         arpCollector?.stop()
         connectionWatcher?.stop()
         networkSentinel?.stop()
+        downloadsWatch?.stop()
     }
 }
