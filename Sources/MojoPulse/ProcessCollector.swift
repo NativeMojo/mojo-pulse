@@ -11,6 +11,11 @@ struct ProcInfo: Sendable, Equatable, Identifiable {
     let path: String
     let cpuPercent: Double
     let memoryBytes: UInt64
+    /// Who launched this process — resolved from the ppid chain at sample
+    /// time, while the whole tree is still alive (a lazy walk at display time
+    /// finds dead parents). Only filled for the top-CPU list, which is what
+    /// the runaway detector reads; everywhere else it stays `.unknown`.
+    var launch: LaunchOrigin = .unknown
 
     var id: Int { pid }
 
@@ -188,7 +193,20 @@ enum ProcessSampler {
             ))
         }
 
-        let byCPU = Array(procs.sorted { $0.cpuPercent > $1.cpuPercent }.prefix(top))
+        // Attribute "who launched this" for the top-CPU handful only — that's
+        // all the runaway detector reads, and the walk is dictionary lookups
+        // over the table we already have. The interpreter argv peek inside
+        // (one targeted `ps`) is gated to plausible runaway candidates so the
+        // steady-state sample stays a single ps call.
+        let procByPID = Dictionary(procs.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
+        let byCPU = procs.sorted { $0.cpuPercent > $1.cpuPercent }.prefix(top).map { p -> ProcInfo in
+            var q = p
+            q.launch = LaunchAttribution.resolve(
+                pid: p.pid, name: p.name,
+                procs: procByPID, parents: ppidByPID,
+                refineInterpreters: p.cpuPercent >= 80 && !p.isAppleSystem)
+            return q
+        }
         let byMem = Array(procs.sorted { $0.memoryBytes > $1.memoryBytes }.prefix(top))
         let groups = fold(procs, ppidByPID: ppidByPID)
         let gByCPU = Array(groups.sorted { $0.cpuPercent > $1.cpuPercent }.prefix(top))
@@ -244,5 +262,119 @@ enum ProcessSampler {
             ))
         }
         return groups
+    }
+}
+
+// MARK: - Launch attribution
+
+/// Who started a process. `.by` carries the display name of the nearest
+/// *recognizable* ancestor — "Claude", "iTerm2", "make", "claude" — plus the
+/// full chain for detail surfaces ("Claude ▸ zsh ▸ python3.12").
+enum LaunchOrigin: Sendable, Equatable {
+    /// Not resolved (not a top-CPU process, or the snapshot was torn).
+    case unknown
+    /// Sits directly under launchd with nothing recognizable en route — a
+    /// background service, or an orphan whose launcher has already quit.
+    case standalone
+    case by(name: String, chain: String)
+}
+
+/// Resolves launch attribution from the ppid table a sample already holds.
+///
+/// The immediate parent is almost never the story — a Claude-spawned python
+/// reads `python ← zsh ← node ← Claude Helper (Plugin) ← Claude`. So: walk
+/// up, skip shell plumbing, and stop at the first ancestor a user would
+/// recognize:
+///
+///   1. Anything inside a .app bundle → the OUTERMOST bundle's name (helpers
+///      roll up to the app that ships them, same rule as AppBundle.bundleID),
+///      so "Claude Helper (Plugin)" reads "Claude".
+///   2. A bare interpreter (node, python, …) → the script it runs, peeked
+///      from its argv ("node …/bin/claude" → "claude") — the binary name
+///      alone says nothing.
+///   3. Any other real tool (make, cargo, docker, …) → its own name.
+enum LaunchAttribution {
+    /// Shell and exec plumbing that launches things without being the story.
+    private static let noise: Set<String> = [
+        "zsh", "bash", "sh", "dash", "fish", "tcsh", "csh", "ksh",
+        "login", "xpcproxy", "script", "env", "sudo", "nohup",
+        "caffeinate", "arch", "stdbuf", "xargs", "tmux", "screen"
+    ]
+
+    /// Interpreters whose process name is meaningless without the script.
+    /// Stem comparison so "python3.12" matches "python".
+    private static func isInterpreter(_ name: String) -> Bool {
+        let stem = name.lowercased()
+            .trimmingCharacters(in: CharacterSet(charactersIn: "0123456789."))
+        return ["node", "bun", "deno", "python", "ruby", "perl", "php",
+                "java", "rscript", "uv", "electron"].contains(stem)
+    }
+
+    static func resolve(
+        pid: Int, name: String,
+        procs: [Int: ProcInfo], parents: [Int: Int],
+        refineInterpreters: Bool
+    ) -> LaunchOrigin {
+        var walked: [String] = []   // skipped plumbing, nearest-first
+
+        // Chain reads root-first, launcher → plumbing → the process itself:
+        // "Claude ▸ zsh ▸ python3.12". Middle-ellipsized so a deep tree
+        // can't blow up a detail row.
+        func finish(_ launcher: String) -> LaunchOrigin {
+            var names = [launcher] + walked.reversed() + [name]
+            if names.count > 5 { names = [names[0], "…"] + names.suffix(3) }
+            return .by(name: launcher, chain: names.joined(separator: " ▸ "))
+        }
+
+        var cur = pid
+        for _ in 0..<32 {   // cap guards pid-reuse cycles in a torn snapshot
+            guard let pp = parents[cur] else { return .unknown }
+            if pp <= 1 { return .standalone }
+            guard let parent = procs[pp] else { return .unknown }
+            cur = pp
+
+            if let app = outermostAppName(parent.path) { return finish(app) }
+            // Login shells report as "-zsh"; compare the bare name.
+            let bare = (parent.name.hasPrefix("-") ? String(parent.name.dropFirst()) : parent.name)
+            if noise.contains(bare.lowercased()) {
+                walked.append(bare)
+                continue
+            }
+            if isInterpreter(bare) {
+                let script = refineInterpreters ? scriptName(pid: pp) : nil
+                return finish(script ?? parent.name)
+            }
+            return finish(parent.name)
+        }
+        return .unknown
+    }
+
+    /// The OUTERMOST .app bundle name on a path — helpers nested inside an
+    /// app ("…/Claude.app/…/Claude Helper (Plugin).app/…") roll up to the
+    /// app the user actually knows.
+    private static func outermostAppName(_ path: String) -> String? {
+        guard path.hasPrefix("/") else { return nil }
+        return path.split(separator: "/").first { $0.hasSuffix(".app") }
+            .map { String($0.dropLast(4)) }
+    }
+
+    /// The script an interpreter is running, from its argv — one tiny
+    /// targeted `ps`, only ever reached for a near-runaway candidate.
+    /// "node /Users/x/.local/bin/claude --resume" → "claude",
+    /// "python -m http.server" → "http.server".
+    private static func scriptName(pid: Int) -> String? {
+        guard let raw = Shell.run("/bin/ps", ["-o", "command=", "-p", "\(pid)"]) else { return nil }
+        let out = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !out.isEmpty else { return nil }
+        let tokens = out.split(separator: " ").map(String.init)
+        var i = 1
+        while i < min(tokens.count, 10) {
+            let t = tokens[i]
+            if t == "-m" || t == "--module", i + 1 < tokens.count { return tokens[i + 1] }
+            if t.hasPrefix("-") { i += 1; continue }
+            let base = (t as NSString).lastPathComponent
+            return base.isEmpty ? nil : base
+        }
+        return nil
     }
 }

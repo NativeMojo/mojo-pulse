@@ -457,6 +457,27 @@ enum IncidentTemplates {
         case "cpu.runaway":
             let name = ctx["name"] ?? "A process"
             let pct = ctx["pct"].map { "\($0)%" } ?? "high"
+            // Attribution (captured while the parent chain was alive) is the
+            // difference between "Claude is running a job for you" and "a
+            // stray python is spinning" — the copy leans whichever way.
+            if let by = ctx["launchedBy"] {
+                return IncidentCopy(
+                    title: "Process running away",
+                    what: "\(name) has been using \(pct) CPU for over a minute. It was launched by \(by).",
+                    why: "If \(by) is doing real work for you — a build, an export, an AI task — this will settle when the job finishes. A process this hot with nothing to show for it is a hang or a runaway loop.",
+                    action: "If \(by) is working on something you asked for, choose “Always ignore”. Otherwise open its full details and quit it if you don't recognize it.",
+                    actionURL: processViewerURL
+                )
+            }
+            if ctx["launch"] == "standalone" {
+                return IncidentCopy(
+                    title: "Process running away",
+                    what: "\(name) has been using \(pct) CPU for over a minute — and it isn't attached to any app you're running.",
+                    why: "It runs on its own: either a background service, or whatever launched it has already quit and left it spinning. A stuck orphan drains the battery and heats the Mac until someone notices.",
+                    action: "Open its full details — and quit it if you don't recognize what it's doing.",
+                    actionURL: processViewerURL
+                )
+            }
             return IncidentCopy(
                 title: "Process running away",
                 what: "\(name) has been using \(pct) CPU on its own for over a minute.",
@@ -734,7 +755,7 @@ enum IncidentTemplates {
         case "cpu.sustained.watch", "cpu.sustained.issue":
             return join(v("pct").map { "\($0)%" }, v("topProcess"))
         case "cpu.runaway":
-            return join(v("name"), v("pct").map { "\($0)%" })
+            return join(v("name"), v("launchedBy").map { "via \($0)" }, v("pct").map { "\($0)%" })
         case "memory.warn", "memory.critical":
             if let u = v("used"), let t = v("total") { return "\(u) of \(t) GB in use" }
             return v("topProcess")

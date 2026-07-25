@@ -17,6 +17,10 @@ struct ProcessDetail: Sendable, Equatable {
     let user: String
     let parentPID: Int
     let parentName: String
+    /// Full ancestor chain, root-first, ending at the immediate parent —
+    /// "Claude ▸ zsh" for a Claude-spawned shell's child. Empty when the
+    /// parent is launchd or the chain is a single hop (parentName covers it).
+    let ancestry: String
     let started: String
     let signature: String
 }
@@ -99,13 +103,39 @@ enum ProcessDetailFetcher {
         let ppid = Int(ps("ppid=")) ?? 0
         let started = ps("lstart=")
 
-        var parentName = ""
-        if ppid == 1 {
-            parentName = "launchd"
-        } else if ppid > 0 {
-            let pcomm = (Shell.run("/bin/ps", ["-p", "\(ppid)", "-o", "comm="]) ?? "")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            parentName = (pcomm as NSString).lastPathComponent
+        // Walk the WHOLE parent chain from one table read, not just one hop —
+        // "zsh" says nothing, "Claude ▸ zsh" is the answer. Resolved now,
+        // while the chain is alive; ancestors die and take the story along.
+        var chain: [String] = []   // nearest parent first
+        if ppid > 1, let out = Shell.run("/bin/ps", ["-axo", "pid=,ppid=,comm="]) {
+            var parentOf: [Int: Int] = [:]
+            var nameOf: [Int: String] = [:]
+            for line in out.split(separator: "\n") {
+                let parts = line.split(separator: " ", omittingEmptySubsequences: true)
+                guard parts.count >= 3, let p = Int(parts[0]), let pp = Int(parts[1]) else { continue }
+                parentOf[p] = pp
+                nameOf[p] = ((parts[2...].joined(separator: " ")) as NSString).lastPathComponent
+            }
+            var cur = pid
+            var hops = 0   // cap guards pid-reuse cycles in a torn snapshot
+            while hops < 10, let pp = parentOf[cur], pp > 1, let n = nameOf[pp] {
+                chain.append(n)
+                cur = pp
+                hops += 1
+            }
+        }
+
+        var parentName = chain.first ?? ""
+        if parentName.isEmpty {
+            if ppid == 1 {
+                parentName = "launchd"
+            } else if ppid > 0 {
+                // Table read failed or raced the parent's exit — fall back to
+                // the old one-hop lookup rather than showing nothing.
+                let pcomm = (Shell.run("/bin/ps", ["-p", "\(ppid)", "-o", "comm="]) ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                parentName = (pcomm as NSString).lastPathComponent
+            }
         }
 
         return ProcessDetail(
@@ -116,6 +146,7 @@ enum ProcessDetailFetcher {
             user: user.isEmpty ? "—" : user,
             parentPID: ppid,
             parentName: parentName.isEmpty ? "—" : parentName,
+            ancestry: chain.count >= 2 ? chain.reversed().joined(separator: " ▸ ") : "",
             started: started.isEmpty ? "—" : started,
             signature: codesignSummary(path: path)
         )

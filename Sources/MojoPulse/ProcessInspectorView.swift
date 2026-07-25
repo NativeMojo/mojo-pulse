@@ -529,7 +529,10 @@ struct ProcessInspectorView: View {
 
     private var launchedByText: String {
         guard let d = model.detail, d.parentPID > 0, d.parentName != "—" else { return "—" }
-        return "\(d.parentName) · PID \(d.parentPID)"
+        // Full chain when there is one ("Claude ▸ zsh") — the immediate
+        // parent alone is usually plumbing. PID stays the immediate parent's.
+        let who = d.ancestry.isEmpty ? d.parentName : d.ancestry
+        return "\(who) · PID \(d.parentPID)"
     }
 
     private func identityFact(_ label: String, _ value: String, mono: Bool = false) -> some View {

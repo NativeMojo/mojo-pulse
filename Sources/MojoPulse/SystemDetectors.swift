@@ -383,15 +383,28 @@ final class RunawayProcessDetector: MultiDetector {
             let since = highSince[p.name, default: now]
             highSince[p.name] = since
             guard now.timeIntervalSince(since) >= sustainSeconds else { continue }
+            // Raw number, matching every other "pct" context slot — the
+            // template layer owns the % suffix (cpuDisplay already has
+            // one, which rendered "741%%" on the card).
+            var ctx = ["name": p.name, "pct": String(format: "%.0f", p.cpuPercent)]
+            // Who launched it — resolved by the sampler while the parent
+            // chain was still alive. The difference between "Claude is
+            // running a job for you" and "a stray python is spinning".
+            switch p.launch {
+            case .by(let launcher, let chain):
+                ctx["launchedBy"] = launcher
+                ctx["launchChain"] = chain
+            case .standalone:
+                ctx["launch"] = "standalone"
+            case .unknown:
+                break
+            }
             incidents.append(Incident(
                 category: .cpu,
                 severity: .watch,
                 detectorID: id,
                 templateKey: "cpu.runaway",
-                // Raw number, matching every other "pct" context slot — the
-                // template layer owns the % suffix (cpuDisplay already has
-                // one, which rendered "741%%" on the card).
-                context: ["name": p.name, "pct": String(format: "%.0f", p.cpuPercent)],
+                context: ctx,
                 signature: "cpu:runaway:\(p.name)",
                 startedAt: signals.timestamp
             ))
