@@ -3806,8 +3806,23 @@ struct HistoryPanelView: View {
                     .frame(width: 8, height: 8)
                 Image(systemName: r.category.systemImage)
                     .font(.callout).foregroundStyle(.secondary).frame(width: 18)
-                Text(r.title)
-                    .font(.callout).lineLimit(1).truncationMode(.tail)
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Text(r.title)
+                        .font(.callout).lineLimit(1).truncationMode(.tail)
+                        .layoutPriority(1)
+                    // The home card's essence line, same vocabulary — five
+                    // "Process running away" rows become five different
+                    // stories ("Python · via claude · 99%"). nil (posture
+                    // events, pre-context rows) keeps the row title-only.
+                    if let essence = IncidentTemplates.summary(
+                        templateKey: r.templateKey, context: r.context) {
+                        Text("·")
+                            .font(.caption).foregroundStyle(.tertiary)
+                        Text(essence)
+                            .font(.caption).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.tail)
+                    }
+                }
                 Spacer(minLength: 10)
                 Text(startedLabel(r.startedAt))
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
