@@ -160,7 +160,7 @@ final class NetworkActivityModel: ObservableObject {
 
     /// Our own public IP, from mojoverify's unauthenticated geoip/time endpoint.
     private static func fetchPublicIP() async -> String? {
-        guard let url = URL(string: "https://mojoverify.com/api/system/geoip/time") else { return nil }
+        guard let url = URL(string: "https://api.mojoverify.com/api/system/geoip/time") else { return nil }
         var req = URLRequest(url: url)
         req.timeoutInterval = 6
         req.setValue("MojoPulse", forHTTPHeaderField: "User-Agent")

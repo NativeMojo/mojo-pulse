@@ -34,7 +34,7 @@ final class NetworkInfo: ObservableObject {
     /// itself stays out of the detector pipeline.
     var onEgress: ((GeoInfo) -> Void)?
 
-    private let publicEndpoint = URL(string: "https://mojoverify.com/api/system/geoip/time")!
+    private let publicEndpoint = URL(string: "https://api.mojoverify.com/api/system/geoip/time")!
     private var lastPublicFetchAt: Date?
     private let publicCooldown: TimeInterval = 30  // don't refetch more often than this
 

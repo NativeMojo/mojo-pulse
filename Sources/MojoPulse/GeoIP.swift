@@ -180,7 +180,7 @@ actor GeoIPClient {
     static let shared = GeoIPClient()
 
     private let session: URLSession
-    private let endpoint = "https://mojoverify.com/api/system/geoip/lookup"
+    private let endpoint = "https://api.mojoverify.com/api/system/geoip/lookup"
     private var cache: [String: GeoInfo] = [:]
     private var negativeUntil: [String: Date] = [:]
     private var inFlight: [String: Task<GeoInfo?, Never>] = [:]
