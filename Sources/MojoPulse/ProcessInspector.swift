@@ -817,6 +817,9 @@ final class ProcessInspectorModel: ObservableObject {
         let resolved = await Task.detached(priority: .userInitiated) {
             InspectorSampler.resolveRoot(of: pid)
         }.value
+        // The window can be pointed at another process while any of these reads
+        // is running; its results belong to the old one.
+        guard target.pid == pid else { return }
         if let resolved {
             rootPID = resolved.pid
             rootName = resolved.name
@@ -825,13 +828,16 @@ final class ProcessInspectorModel: ObservableObject {
         let rootPath = await Task.detached(priority: .userInitiated) { [rootPID] in
             ProcessPath.resolveForDisplay(pid: rootPID, fallback: "")
         }.value
+        guard target.pid == pid else { return }
         let bid = AppBundle.bundleID(forExecutable: rootPath)
         browserKind = BrowserTabs.kind(forBundleID: bid)
         if let kind = browserKind {
             let id = kind.bundleID
-            tabsAccess = await Task.detached(priority: .utility) {
+            let access = await Task.detached(priority: .utility) {
                 BrowserTabs.access(bundleID: id)
             }.value
+            guard target.pid == pid else { return }
+            tabsAccess = access
         }
     }
 
@@ -841,6 +847,7 @@ final class ProcessInspectorModel: ObservableObject {
             InspectorSampler.sampleFamily(rootPID: root)
         }.value
         guard let snap = snapOpt else { return }   // ps failed — keep last state, try next tick
+        guard root == rootPID else { return }      // now showing another family
 
         apply(snapshot: snap)
 
@@ -852,11 +859,11 @@ final class ProcessInspectorModel: ObservableObject {
                 let netOpt = await Task.detached(priority: .utility) {
                     NettopSampler.sample(pids: pids)
                 }.value
-                if let net = netOpt { apply(net: net) }
+                if let net = netOpt, root == rootPID { apply(net: net) }
             }
         }
 
-        if tick % 10 == 1, !snap.procs.isEmpty {
+        if tick % 10 == 1, !snap.procs.isEmpty, root == rootPID {
             await refreshConnections(pids: Set(snap.procs.map(\.pid)))
         }
 
@@ -1019,9 +1026,11 @@ final class ProcessInspectorModel: ObservableObject {
     // MARK: Connections + geo
 
     private func refreshConnections(pids: Set<Int>) async {
+        let root = rootPID
         let rows = await Task.detached(priority: .utility) {
             ProcessConnections.fetchFamily(pids: pids)
         }.value
+        guard root == rootPID else { return }
         lastConnections = rows
 
         // Geo enrich: cached hits are free; cap new lookups per pass so a
@@ -1165,6 +1174,7 @@ final class ProcessInspectorModel: ObservableObject {
         let t = await Task.detached(priority: .userInitiated) {
             ProcessTrust.evaluate(path: resolvedPath)
         }.value
+        guard target.pid == p.pid else { return }
         detail = d
         trust = t
         posture = ProcessPosture.fullFlags(path: p.path, name: p.name)

@@ -35,10 +35,12 @@ final class DownloadsWatch {
         self.notifications = notifications
         settings.$appCheckWatchDownloads
             .dropFirst().removeDuplicates()
+            .afterChange()
             .sink { [weak self] _ in self?.restart() }
             .store(in: &cancellables)
         settings.$appCheckWatchDesktop
             .dropFirst().removeDuplicates()
+            .afterChange()
             .sink { [weak self] _ in self?.restart() }
             .store(in: &cancellables)
         start()

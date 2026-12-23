@@ -217,6 +217,13 @@ final class ProcessViewerModel: ObservableObject {
 
     var appStoreCount: Int { rows.filter { $0.trust?.label == .macAppStore }.count }
 
+    /// Whether every listed process has had its signature checked. Until then an
+    /// empty Unverified tab only means "nothing found so far".
+    var allChecked: Bool { Self.allChecked(rows) }
+    nonisolated static func allChecked(_ rows: [ProcViewerRow]) -> Bool {
+        !rows.isEmpty && rows.allSatisfy { $0.trust != nil }
+    }
+
     // MARK: Refresh
 
     func refresh() async {
@@ -612,7 +619,7 @@ struct ProcessViewerView: View {
     private var list: some View {
         if model.displayRows.isEmpty {
             VStack(spacing: 8) {
-                Image(systemName: model.tab == .unverified ? "checkmark.seal" : "magnifyingglass")
+                Image(systemName: model.tab == .unverified && model.allChecked ? "checkmark.seal" : "magnifyingglass")
                     .font(.largeTitle).foregroundStyle(.secondary)
                 Text(emptyMessage).font(.callout).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
@@ -632,7 +639,7 @@ struct ProcessViewerView: View {
 
     private var emptyMessage: String {
         if !model.query.trimmingCharacters(in: .whitespaces).isEmpty { return "No processes match your filter." }
-        if model.tab == .unverified { return "Every running process has a verified identity.\nNothing unsigned or ad-hoc." }
+        if model.tab == .unverified, model.allChecked { return "Every running process has a verified identity.\nNothing unsigned or ad-hoc." }
         return "No processes in this view."
     }
 

@@ -1123,10 +1123,12 @@ struct ProcessInspectorView: View {
 
     private func runStoreVerify() {
         guard let bid = model.bundleID else { return }
+        let pid = model.target.pid
         storeVerifying = true
         storeOutcome = nil
         Task {
             let outcome = await AppStoreLookup.verify(bundleID: bid)
+            guard model.target.pid == pid else { return }   // the window moved on
             storeVerifying = false
             storeOutcome = outcome
         }
@@ -1159,10 +1161,12 @@ struct ProcessInspectorView: View {
         verifying = true
         verifyResult = nil
         let path = model.detail?.path ?? model.target.path
+        let pid = model.target.pid
         Task {
             let r = await Task.detached(priority: .userInitiated) {
                 ProcessPosture.verifyIntegrity(path: path)
             }.value
+            guard model.target.pid == pid else { return }
             verifying = false
             verifyResult = r
         }

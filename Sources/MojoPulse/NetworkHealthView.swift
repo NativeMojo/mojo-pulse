@@ -114,7 +114,7 @@ struct NetworkHealthView: View {
                     "Memorizing what normal looks like before judging (~30 min on a new network).")
         case .normal:
             let rtt = q.rttMs.map { "\(Int($0)) ms round-trip" } ?? "measuring"
-            let usual = q.baselineMs.map { ", right on your usual (\(Int($0)) ms)" } ?? ""
+            let usual = q.isNearUsual ? q.baselineMs.map { ", right on your usual (\(Int($0)) ms)" } ?? "" : ""
             return (SeverityColors.good, "Normal — \(rtt)\(usual)", "\(net) · watched passively by the sentinel")
         case .degraded:
             return (SeverityColors.watch, "Degraded — a sustained drift from your usual",
@@ -142,7 +142,7 @@ struct NetworkHealthView: View {
             liveStat(q.lossPct.map { $0 < 0.05 ? "0%" : String(format: "%.1f%%", $0) } ?? "—", "loss")
             liveStat(Self.rate(organic), "your traffic")
             Spacer(minLength: 8)
-            Text(range == .live ? "live · last 5 minutes" : "history · \(range.title.lowercased()) view")
+            Text(effectiveRange.isLive ? "live · last 5 minutes" : "history · \(effectiveRange.title.lowercased()) view")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)

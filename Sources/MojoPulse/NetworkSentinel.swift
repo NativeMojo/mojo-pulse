@@ -68,6 +68,14 @@ struct SentinelQuality: Sendable, Equatable {
     let network: String
     /// For `.paused`: the human-readable why ("on battery power", …).
     var reason: String? = nil
+
+    /// Close enough to this network's usual to say so. "Normal" covers anything
+    /// short of a sustained slowdown, up to twice the usual.
+    var isNearUsual: Bool {
+        guard let rttMs, let baselineMs else { return false }
+        return abs(rttMs - baselineMs) <= max(5, baselineMs * 0.25)
+    }
+
     static let initial = SentinelQuality(state: .learning, rttMs: nil, gwMs: nil,
                                          baselineMs: nil, gwBaselineMs: nil,
                                          lossPct: nil, network: "")
@@ -110,13 +118,16 @@ final class NetworkSentinel: ObservableObject {
     /// it's open (fast-consumer pattern) so "live" is actually live.
     private var intervalSeconds: UInt64 = 60
     private static let windowSeconds: TimeInterval = 600      // rolling 10 min
+    /// DNS is asked only every fifth cycle, so three answers span over ten
+    /// minutes: in the shared window there were never enough to judge.
+    static let dnsWindowSeconds: TimeInterval = 1200
     private static let learnSamplesRTT = 30                   // ≈ 30 min
     private static let learnSamplesDNS = 6                    // ≈ 30 min
     private static let fireSustain: TimeInterval = 600
     private static let clearSustain: TimeInterval = 600
     private static let reopenCooldown: TimeInterval = 900
 
-    private struct Sample {
+    struct Sample {
         let at: Date
         let ms: Double?      // nil = lost
         let busy: Bool
@@ -332,7 +343,20 @@ final class NetworkSentinel: ObservableObject {
         for key in anchorSamples.keys {
             anchorSamples[key]?.removeAll { $0.at < cutoff }
         }
-        dnsSamples.removeAll { $0.at < cutoff }
+        dnsSamples = Self.recentDNS(dnsSamples, now: now)
+    }
+
+    static func recentDNS(_ samples: [Sample], now: Date) -> [Sample] {
+        samples.filter { $0.at >= now.addingTimeInterval(-dnsWindowSeconds) }
+    }
+
+    /// The last three answers against the usual: all slow, or back to normal.
+    /// nil until there are three.
+    static func judgeDNS(_ samples: [Sample], usual: Double) -> (slow: Bool, normal: Bool, worst: Double)? {
+        let last3 = samples.suffix(3).compactMap(\.ms)
+        guard last3.count == 3, let latest = last3.last, let worst = last3.max() else { return nil }
+        let fireLine = max(usual * 3, 60)
+        return (last3.allSatisfy { $0 > fireLine }, latest < usual * 1.5, worst)
     }
 
     private func resetWindows() {
@@ -534,17 +558,14 @@ final class NetworkSentinel: ObservableObject {
         }
 
         // dns — last 3 answers all slow (5-min cadence ⇒ ~15 min inherent).
-        if let base = dnsBase, base.count >= Self.learnSamplesDNS {
-            let last3 = dnsSamples.suffix(3).compactMap(\.ms)
-            if last3.count == 3 {
-                let fireLine = max(base.value * 3, 60)
-                step(.dns, now: now,
-                     bad: last3.allSatisfy { $0 > fireLine },
-                     clear: (last3.last ?? 0) < base.value * 1.5,
-                     sustain: 0,
-                     from: base.value,
-                     to: last3.max() ?? base.value)
-            }
+        if let base = dnsBase, base.count >= Self.learnSamplesDNS,
+           let dns = Self.judgeDNS(dnsSamples, usual: base.value) {
+            step(.dns, now: now,
+                 bad: dns.slow,
+                 clear: dns.normal,
+                 sustain: 0,
+                 from: base.value,
+                 to: dns.worst)
         }
     }
 

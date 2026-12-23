@@ -11,8 +11,8 @@ import Foundation
 ///
 /// We maintain two published slices: `recent` (short list for the popover's
 /// inline section) and `all` (the longer list shown in the full history
-/// window). They share one query — we fetch the larger limit and slice —
-/// so opening the history window doesn't hit the DB twice.
+/// window). The longer one is read only while that window is open: this runs
+/// on every change to the log, and the popover needs just a handful of rows.
 @MainActor
 final class HistoryStore: ObservableObject {
     @Published private(set) var recent: [IncidentRecord] = []
@@ -21,10 +21,18 @@ final class HistoryStore: ObservableObject {
     /// How many items to show in the popover's Recent activity screen.
     private let popoverLimit = 10
 
-    /// How many items to materialize in the full history window. Beyond a
-    /// few hundred we'd want a paginated query; at MVP rates (a handful of
-    /// incidents per day) 200 is effectively the whole log.
-    private let fullLimit = 200
+    /// How many items to materialize in the full history window: months at a
+    /// normal rate, weeks on the noisiest Mac we've seen. Beyond this we'd want
+    /// a paginated query.
+    static let fullLimit = 5000
+
+    /// True while the history window is open.
+    var loadsFullLog = false {
+        didSet {
+            guard loadsFullLog != oldValue else { return }
+            if loadsFullLog { refresh() } else { all = [] }
+        }
+    }
 
     private let database: Database?
 
@@ -41,8 +49,8 @@ final class HistoryStore: ObservableObject {
             return
         }
         do {
-            let rows = try database.fetchRecentIncidents(limit: fullLimit)
-            all = rows
+            let rows = try database.fetchRecentIncidents(limit: loadsFullLog ? Self.fullLimit : popoverLimit)
+            if loadsFullLog { all = rows }
             recent = Array(rows.prefix(popoverLimit))
         } catch {
             NSLog("MojoPulse: fetchRecentIncidents failed: \(error)")

@@ -279,7 +279,9 @@ final class MenuBarController: NSObject {
             // clicks reach the button exactly as before.
             let drop = AppCheckDropView(frame: button.bounds)
             drop.autoresizingMask = [.width, .height]
-            drop.onDropURL = { [weak self] url in self?.showAppCheckWindow(initialURL: url) }
+            // Through the notification, like every other way in: that's what an
+            // already-open window listens to.
+            drop.onDropURL = { NotificationCenter.default.post(name: .pulseAppCheck, object: $0) }
             button.addSubview(drop)
         }
 
@@ -300,6 +302,7 @@ final class MenuBarController: NSObject {
         // Redraw immediately when the user switches the menu-bar mark style.
         settings.$menuBarIconStyle
             .removeDuplicates()
+            .afterChange()
             .sink { [weak self] _ in self?.render() }
             .store(in: &cancellables)
 
@@ -738,6 +741,7 @@ final class MenuBarController: NSObject {
             return
         }
 
+        history.loadsFullLog = true
         let hosting = NSHostingController(rootView: DialogChrome { HistoryPanelView(history: history, engine: engine) })
         let window = NSWindow(contentViewController: hosting)
         window.title = "Mojo Pulse — Event History"
@@ -1520,6 +1524,7 @@ extension MenuBarController: NSWindowDelegate {
         guard let closing = notification.object as? NSWindow else { return }
         if closing === historyWindow {
             historyWindow = nil
+            history.loadsFullLog = false
         } else if closing === detailWindow {
             endDetailFastTick()
             detailWindow = nil

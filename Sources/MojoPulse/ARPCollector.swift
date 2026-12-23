@@ -20,6 +20,10 @@ final class ARPCollector: ObservableObject {
     /// never diffs the LAN snapshot and wakes the detector engine.
     @Published private(set) var probeResults: [String: ProbeResult] = [:]
 
+    /// Whether the network has been looked at since the watch was switched on.
+    /// Tells "still scanning" from "scanned, and nothing is there".
+    @Published private(set) var scannedOnce = false
+
     /// Called whenever the snapshot changes. Hooked to forceTick so new-device
     /// and gateway-MAC incidents fire without waiting for the 5 s cadence.
     var onChange: (() -> Void)?
@@ -68,6 +72,7 @@ final class ARPCollector: ObservableObject {
         // stops the loop and clears the snapshot so detectors go quiet.
         settings.$lanWatchEnabled
             .dropFirst()
+            .afterChange()
             .sink { [weak self] on in
                 guard let self else { return }
                 if on { self.scheduleLoop(); self.syncIdentifier(); self.rescan() }
@@ -79,6 +84,7 @@ final class ARPCollector: ObservableObject {
         // Local Network prompt on first use) and re-scans to merge/clear names.
         settings.$lanIdentifyEnabled
             .dropFirst()
+            .afterChange()
             .sink { [weak self] _ in
                 guard let self else { return }
                 self.syncIdentifier()
@@ -138,6 +144,7 @@ final class ARPCollector: ObservableObject {
 
     private func clear() {
         prober.reset()
+        if scannedOnce { scannedOnce = false }
         if current != .empty { current = .empty; onChange?() }
     }
 
@@ -166,9 +173,10 @@ final class ARPCollector: ObservableObject {
         let ssid = wifi.current.ssid
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let arpOut = await Task.detached { Shell.run("/usr/sbin/arp", ["-an"]) }.value ?? ""
+            let arpOut = await Task.detached { Shell.complete("/usr/sbin/arp", ["-an"]) }.value
             let gatewayIP = await Task.detached { ARPCollector.defaultGateway() }.value
-            if self.settings.lanWatchEnabled {
+            // A failed read isn't an empty network: keep what we had.
+            if self.settings.lanWatchEnabled, let arpOut {
                 self.ingest(arpOut: arpOut, gatewayIP: gatewayIP, ssid: ssid)
             }
             self.rescanInFlight = false
@@ -254,6 +262,7 @@ final class ARPCollector: ObservableObject {
         )
         let changed = snapshot != current
         current = snapshot
+        if !scannedOnce { scannedOnce = true }
         if changed { onChange?() }
     }
 
