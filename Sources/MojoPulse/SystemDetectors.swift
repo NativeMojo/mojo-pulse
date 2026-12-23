@@ -6,62 +6,65 @@ import Foundation
 // emit an Incident or nil. None of them are large enough to deserve their
 // own file; co-locating makes it easier to keep their thresholds in sync.
 //
-// Sustained-condition detectors (CPU, swap) keep a tiny rolling window of
-// recent observations. That window is in *samples*, not seconds — at the
-// 5-second tick cadence, "6 samples" means roughly 30 s, with the obvious
-// caveat that event-driven forceTick() calls can compress the window. We
-// accept that asymmetry: a brief CPU pop that triggers a forceTick won't
-// fire a sustained alert, which is exactly what we want.
+// Sustained-condition detectors keep a tiny rolling window of recent
+// observations. CPU and runaway measure theirs in seconds, from timestamps,
+// because ticks come every 5 s, every 2 s while a window is open, and whenever
+// something forces one. Each also closes at a lower level than it opens at, so
+// a value hovering around the threshold is one alert, not a stream of them.
 
 // MARK: - CPU
 
-/// Sustained-load detector. Two thresholds:
+/// Sustained-load detector. One incident whose severity moves:
 ///
-///   watch — system CPU > 85% averaged over the last ~30 s (6 samples)
-///   issue — system CPU > 95% averaged over the last ~60 s (12 samples)
+///   opens  — system CPU > 85% averaged over the last 30 s
+///   red    — system CPU > 95% averaged over the last 60 s
+///   yellow again below 88%, closed below 70%
 ///
 /// We average rather than "every sample over X" so a single dip doesn't
 /// reset the streak and force the user to wait another 30 s for the warning.
-/// The signature collapses into one of two stable values so mute-forever
-/// works the way users expect ("never warn me about CPU again").
+/// One signature for both levels, so mute-forever works the way users expect
+/// ("never warn me about CPU again").
 @MainActor
 final class CPUDetector: Detector {
     let id = "cpu.sustained"
 
-    private var window: [Double] = []
-    private let maxWindow = 12
+    /// Load that drops and climbs again inside this is one event.
+    static let reopenWindow: TimeInterval = 15 * 60
+
+    private let isIgnored: IgnoreCheck
+    private var window = TimeWindow(length: 60)
+    private var level: IncidentSeverity?
+
+    init(isIgnored: @escaping IgnoreCheck = { _, _ in false }) {
+        self.isIgnored = isIgnored
+    }
 
     func evaluate(signals: Signals) -> Incident? {
-        let pct = signals.system.cpuPercent
-        window.append(pct)
-        if window.count > maxWindow { window.removeFirst(window.count - maxWindow) }
+        if !window.add(signals.system.cpuPercent, at: signals.timestamp) { level = nil }
 
-        let watchAvg = avg(window.suffix(6))
-        let issueAvg = avg(window[window.startIndex..<window.endIndex])
+        let last30 = window.average(over: 30), last60 = window.average(over: 60)
+        if let last60, last60 > (level == .issue ? 88 : 95) {
+            level = .issue
+        } else if let last30, last30 > (level == nil ? 85 : 70) {
+            level = .watch
+        } else {
+            level = nil
+        }
 
-        if window.count >= maxWindow, issueAvg > 95 {
-            return Incident(
-                category: .cpu,
-                severity: .issue,
-                detectorID: id,
-                templateKey: "cpu.sustained.issue",
-                context: context(pct: issueAvg, signals: signals),
-                signature: "cpu:sustained:issue",
-                startedAt: signals.timestamp
-            )
-        }
-        if window.count >= 6, watchAvg > 85 {
-            return Incident(
-                category: .cpu,
-                severity: .watch,
-                detectorID: id,
-                templateKey: "cpu.sustained.watch",
-                context: context(pct: watchAvg, signals: signals),
-                signature: "cpu:sustained:watch",
-                startedAt: signals.timestamp
-            )
-        }
-        return nil
+        guard let level else { return nil }
+        let red = level == .issue
+        // Mutes from when the two levels were separate alerts.
+        guard !isIgnored(red ? "cpu:sustained:issue" : "cpu:sustained:watch", signals.timestamp) else { return nil }
+        return Incident(
+            category: .cpu,
+            severity: level,
+            detectorID: id,
+            templateKey: red ? "cpu.sustained.issue" : "cpu.sustained.watch",
+            context: context(pct: (red ? last60 : last30) ?? signals.system.cpuPercent, signals: signals),
+            signature: "cpu:sustained",
+            startedAt: signals.timestamp,
+            reopenWindow: Self.reopenWindow
+        )
     }
 
     /// Attaches the heaviest process as `topProcess` when one is clearly
@@ -73,10 +76,50 @@ final class CPUDetector: Detector {
         }
         return ctx
     }
+}
 
-    private func avg(_ slice: ArraySlice<Double>) -> Double {
-        guard !slice.isEmpty else { return 0 }
-        return slice.reduce(0, +) / Double(slice.count)
+/// Averages of a value over the last N seconds, however unevenly it's sampled.
+/// Each reading counts for the time since the one before it, which is what a
+/// CPU percentage measures.
+struct TimeWindow {
+    /// A longer silence than this means the Mac slept or sampling stopped, and
+    /// nothing before it says anything about now.
+    static let maxGap: TimeInterval = 30
+
+    let length: TimeInterval
+    private var spans: [(start: Date, end: Date, value: Double)] = []
+    private var last: Date?
+
+    init(length: TimeInterval) { self.length = length }
+
+    /// Returns false when a gap (or a clock change) made it start over.
+    @discardableResult
+    mutating func add(_ value: Double, at now: Date) -> Bool {
+        defer { last = now }
+        guard let last else { return true }
+        let gap = now.timeIntervalSince(last)
+        guard gap >= 0, gap <= Self.maxGap else {
+            spans.removeAll()
+            return false
+        }
+        if gap > 0 { spans.append((last, now, value)) }
+        let oldest = now.addingTimeInterval(-length)
+        spans.removeAll { $0.end <= oldest }
+        return true
+    }
+
+    /// nil until the window is (nearly) covered, so a few seconds of load right
+    /// after launch can't pass for a sustained average.
+    func average(over seconds: TimeInterval) -> Double? {
+        guard let last else { return nil }
+        let from = last.addingTimeInterval(-seconds)
+        var weight = 0.0, sum = 0.0
+        for s in spans where s.end > from {
+            let w = s.end.timeIntervalSince(max(s.start, from))
+            weight += w
+            sum += w * s.value
+        }
+        return weight >= seconds * 0.9 ? sum / weight : nil
     }
 }
 
@@ -346,86 +389,130 @@ final class DiskDetector: Detector {
 /// Fires when a *single* non-Apple process pegs a core for a sustained stretch
 /// — the classic stuck/spinning-process case, which an aggregate-CPU check
 /// misses on a many-core Mac (one pegged core is a small % of the whole).
-/// Conservative on purpose (≥90% of a core for ≥60s) and per-process so the
-/// user can permanently ignore an app they knowingly run hot (a build, an
-/// export). Gated behind the runaway-alerts setting; Apple system processes
-/// (WindowServer, kernel_task) are excluded — those aren't user-actionable.
+/// Conservative on purpose (≥90% of a core for ≥60s, by the *same* process) and
+/// named per app so the user can permanently ignore one they knowingly run hot
+/// (a build, an export). Gated behind the runaway-alerts setting; Apple system
+/// processes (WindowServer, kernel_task) are excluded — those aren't
+/// user-actionable.
+///
+/// The clock runs per pid: a compile starts hundreds of short `clang`s, and
+/// counting them by name made one long hog out of work that never was one.
 @MainActor
 final class RunawayProcessDetector: MultiDetector {
     let id = "cpu.runaway"
 
-    private let settings: Settings
-    private var highSince: [String: Date] = [:]
-    private let threshold = 90.0
-    private let sustainSeconds: TimeInterval = 60
+    static let openPercent = 90.0
+    static let closePercent = ProcessSampler.hotPercent
+    static let sustainSeconds: TimeInterval = 60
+    /// The same app running away again inside this is one event.
+    static let reopenWindow: TimeInterval = 30 * 60
+    /// Samples normally come every 5–10 s; past this we can't say a process
+    /// stayed hot in between.
+    static let maxSampleGap: TimeInterval = 60
 
-    init(settings: Settings) {
-        self.settings = settings
+    private struct Track {
+        let name: String
+        var hotSince: Date?
+        var isRunaway = false
+    }
+
+    private let isEnabled: @MainActor () -> Bool
+    private var tracks: [Int: Track] = [:]
+    private var lastSample: Date?
+
+    init(isEnabled: @escaping @MainActor () -> Bool) {
+        self.isEnabled = isEnabled
     }
 
     func evaluateAll(signals: Signals) -> [Incident] {
-        guard settings.runawayAlertsEnabled, signals.processes.sampled else {
-            highSince.removeAll()
+        guard isEnabled(), signals.processes.sampled, let sampledAt = signals.processes.sampledAt,
+              signals.timestamp.timeIntervalSince(sampledAt) <= Self.maxSampleGap else {
+            tracks.removeAll()
+            lastSample = nil
             return []
         }
+        let hot = signals.processes.hot
+        // Ticks outnumber samples; only a new sample moves the clocks.
+        if sampledAt != lastSample { advance(hot, at: sampledAt) }
 
-        let now = signals.timestamp
-        let candidates = signals.processes.topByCPU.filter {
-            $0.cpuPercent >= threshold && !$0.isAppleSystem
+        let running = hot.filter { tracks[$0.pid]?.isRunaway == true }
+        return Dictionary(grouping: running, by: \.name).values.map { same in
+            incident(for: same.max { $0.cpuPercent < $1.cpuPercent }!, now: signals.timestamp)
         }
-        let activeNames = Set(candidates.map(\.name))
-        for name in highSince.keys where !activeNames.contains(name) {
-            highSince.removeValue(forKey: name)
-        }
+        .sorted { $0.signature < $1.signature }
+    }
 
-        var incidents: [Incident] = []
-        for p in candidates {
-            let since = highSince[p.name, default: now]
-            highSince[p.name] = since
-            guard now.timeIntervalSince(since) >= sustainSeconds else { continue }
-            // Raw number, matching every other "pct" context slot — the
-            // template layer owns the % suffix (cpuDisplay already has
-            // one, which rendered "741%%" on the card).
-            var ctx = ["name": p.name, "pct": String(format: "%.0f", p.cpuPercent)]
-            // Who launched it — resolved by the sampler while the parent
-            // chain was still alive. The difference between "Claude is
-            // running a job for you" and "a stray python is spinning".
-            switch p.launch {
-            case .by(let launcher, let chain):
-                ctx["launchedBy"] = launcher
-                ctx["launchChain"] = chain
-            case .standalone:
-                ctx["launch"] = "standalone"
-            case .unknown:
-                break
+    private func advance(_ hot: [ProcInfo], at now: Date) {
+        if let lastSample, now.timeIntervalSince(lastSample) > Self.maxSampleGap || now < lastSample {
+            tracks.removeAll()
+        }
+        lastSample = now
+
+        var next: [Int: Track] = [:]
+        for p in hot where p.cpuPercent >= Self.closePercent {
+            // A reused pid is a different process.
+            var t = tracks[p.pid].flatMap { $0.name == p.name ? $0 : nil } ?? Track(name: p.name)
+            if p.cpuPercent >= Self.openPercent {
+                let since = t.hotSince ?? now
+                t.hotSince = since
+                if now.timeIntervalSince(since) >= Self.sustainSeconds { t.isRunaway = true }
+            } else {
+                t.hotSince = nil
             }
-            incidents.append(Incident(
-                category: .cpu,
-                severity: .watch,
-                detectorID: id,
-                templateKey: "cpu.runaway",
-                context: ctx,
-                signature: "cpu:runaway:\(p.name)",
-                startedAt: signals.timestamp
-            ))
+            next[p.pid] = t
         }
-        return incidents
+        tracks = next
+    }
+
+    private func incident(for p: ProcInfo, now: Date) -> Incident {
+        // Raw number, matching every other "pct" context slot — the
+        // template layer owns the % suffix (cpuDisplay already has
+        // one, which rendered "741%%" on the card).
+        var ctx = ["name": p.name, "pct": String(format: "%.0f", p.cpuPercent)]
+        // Who launched it — resolved by the sampler while the parent
+        // chain was still alive. The difference between "Claude is
+        // running a job for you" and "a stray python is spinning".
+        switch p.launch {
+        case .by(let launcher, let chain):
+            ctx["launchedBy"] = launcher
+            ctx["launchChain"] = chain
+        case .standalone:
+            ctx["launch"] = "standalone"
+        case .unknown:
+            break
+        }
+        return Incident(
+            category: .cpu,
+            severity: .watch,
+            detectorID: id,
+            templateKey: "cpu.runaway",
+            context: ctx,
+            signature: "cpu:runaway:\(p.name)",
+            startedAt: now,
+            reopenWindow: Self.reopenWindow
+        )
     }
 }
 
 // MARK: - System events (crashes, disk health, panics)
 
-/// One card per app that has crashed recently (within the collector's 24h
-/// window), showing how many times. Watch severity — a crash isn't urgent, but
-/// a background app crashing repeatedly is exactly what users miss. Per-app
-/// signature so a known-flaky app can be permanently ignored.
+/// One card per app that has crashed recently, showing how many times. Watch
+/// severity — a crash isn't urgent, but a background app crashing repeatedly is
+/// exactly what users miss, so repeats stay up for the collector's full 24h
+/// window while a one-off clears after a few hours. Per-app signature so a
+/// known-flaky app can be permanently ignored.
 @MainActor
 final class CrashDetector: MultiDetector {
     let id = "event.crash"
 
+    static let singleCrashLifetime: TimeInterval = 4 * 3600
+
     func evaluateAll(signals: Signals) -> [Incident] {
         guard signals.events.scanned else { return [] }
-        return signals.events.crashes.map { group in
+        let current = signals.events.crashes.filter {
+            $0.count > 1 || signals.timestamp.timeIntervalSince($0.lastCrash) < Self.singleCrashLifetime
+        }
+        return current.map { group in
             // evidence_ts is the newest report's own date: it timestamps the
             // event at the crash (not at our scan), and a *newer* report is
             // what pierces a dismissal — same reports never re-alert.
@@ -510,19 +597,24 @@ final class PanicDetector: Detector {
 /// Calm watch when macOS has recommended software updates waiting. Read from the
 /// local SoftwareUpdate preferences (no network call) — updates are mostly
 /// security fixes, so a gentle nudge belongs in the posture story. Per-signature
-/// so the user can mute it; it clears on its own once everything's installed.
+/// so the user can mute it; it clears on its own once everything's installed. A
+/// dismissal covers the updates listed at the time: installing some of them
+/// doesn't bring it back, a new one does.
 @MainActor
 final class UpdateDetector: Detector {
     let id = "system.updates"
 
     func evaluate(signals: Signals) -> Incident? {
-        guard signals.events.scanned, signals.events.pendingUpdates > 0 else { return nil }
+        guard signals.events.scanned, !signals.events.pendingUpdates.isEmpty else { return nil }
         return Incident(
             category: .security,
             severity: .watch,
             detectorID: id,
             templateKey: "system.updatesPending",
-            context: ["count": String(signals.events.pendingUpdates)],
+            context: [
+                "count": String(signals.events.pendingUpdates.count),
+                Incident.ContextKey.content: signals.events.pendingUpdates.map(djb2).joined(separator: ",")
+            ],
             signature: "system:updates:pending",
             startedAt: signals.timestamp
         )

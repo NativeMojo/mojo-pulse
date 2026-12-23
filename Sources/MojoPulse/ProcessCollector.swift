@@ -13,8 +13,8 @@ struct ProcInfo: Sendable, Equatable, Identifiable {
     let memoryBytes: UInt64
     /// Who launched this process — resolved from the ppid chain at sample
     /// time, while the whole tree is still alive (a lazy walk at display time
-    /// finds dead parents). Only filled for the top-CPU list, which is what
-    /// the runaway detector reads; everywhere else it stays `.unknown`.
+    /// finds dead parents). Only filled for the top-CPU and `hot` lists, which
+    /// are what incidents name; everywhere else it stays `.unknown`.
     var launch: LaunchOrigin = .unknown
 
     var id: Int { pid }
@@ -80,6 +80,12 @@ struct ProcessSnapshot: Sendable, Equatable {
     /// Sum of every process's %CPU — used for the chart's "Other" slice.
     var totalCPUPercent: Double
     var sampled: Bool
+    /// Every non-Apple process using at least `ProcessSampler.hotPercent` of a
+    /// core, for the runaway detector. The top-5 list isn't enough: on a busy
+    /// Mac a stuck process slips in and out of it.
+    var hot: [ProcInfo] = []
+    /// When this was measured. Ticks re-read the same snapshot several times.
+    var sampledAt: Date? = nil
 
     static let empty = ProcessSnapshot(
         topByCPU: [], topByMemory: [],
@@ -147,7 +153,9 @@ final class ProcessCollector: ObservableObject {
             let snap = ProcessSampler.sample(top: top)
             await MainActor.run { [weak self] in
                 guard let self else { return }
-                self.current = snap
+                // A failed read says nothing about the processes: keep the last
+                // one rather than reporting that nothing is running.
+                if let snap { self.current = snap }
                 self.sampling = false
             }
         }
@@ -157,17 +165,20 @@ final class ProcessCollector: ObservableObject {
 // MARK: - Sampler (off-main)
 
 enum ProcessSampler {
-    static func sample(top: Int) -> ProcessSnapshot {
+    /// Where a process starts to matter to the runaway detector (and, once it
+    /// has run away, stops).
+    static let hotPercent = 50.0
+
+    /// nil when the process table couldn't be read.
+    static func sample(top: Int) -> ProcessSnapshot? {
         // pid/ppid/pcpu/rss/comm with empty headers (the `=` suffix suppresses
         // them). comm may contain spaces and comes last; the real executable
         // path comes from proc_pidpath (ps mangles unusual Unicode), with comm
         // as the fallback for processes the kernel won't let us query.
-        guard let out = Shell.run("/bin/ps", ["-axo", "pid=,ppid=,pcpu=,rss=,comm="]) else {
-            return ProcessSnapshot(
-                topByCPU: [], topByMemory: [],
-                topGroupsByCPU: [], topGroupsByMemory: [],
-                totalCPUPercent: 0, sampled: true)
+        guard let out = Shell.run("/bin/ps", ["-axo", "pid=,ppid=,pcpu=,rss=,comm="]), !out.isEmpty else {
+            return nil
         }
+        let sampledAt = Date()
 
         var procs: [ProcInfo] = []
         var ppidByPID: [Int: Int] = [:]
@@ -193,20 +204,25 @@ enum ProcessSampler {
             ))
         }
 
-        // Attribute "who launched this" for the top-CPU handful only — that's
-        // all the runaway detector reads, and the walk is dictionary lookups
-        // over the table we already have. The interpreter argv peek inside
-        // (one targeted `ps`) is gated to plausible runaway candidates so the
-        // steady-state sample stays a single ps call.
+        // Attribute "who launched this" only for processes an incident may
+        // name; the walk is dictionary lookups over the table we already have.
+        // The interpreter argv peek inside (one targeted `ps`, at most once per
+        // parent) is gated to plausible runaway candidates so the steady-state
+        // sample stays a single ps call.
         let procByPID = Dictionary(procs.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
-        let byCPU = procs.sorted { $0.cpuPercent > $1.cpuPercent }.prefix(top).map { p -> ProcInfo in
+        var scriptNames: [Int: String?] = [:]
+        func attributed(_ p: ProcInfo) -> ProcInfo {
             var q = p
             q.launch = LaunchAttribution.resolve(
                 pid: p.pid, name: p.name,
                 procs: procByPID, parents: ppidByPID,
-                refineInterpreters: p.cpuPercent >= 80 && !p.isAppleSystem)
+                refineInterpreters: p.cpuPercent >= 80 && !p.isAppleSystem,
+                scriptNames: &scriptNames)
             return q
         }
+        let sortedByCPU = procs.sorted { $0.cpuPercent > $1.cpuPercent }
+        let byCPU = sortedByCPU.prefix(top).map(attributed)
+        let hot = sortedByCPU.prefix { $0.cpuPercent >= hotPercent }.filter { !$0.isAppleSystem }.map(attributed)
         let byMem = Array(procs.sorted { $0.memoryBytes > $1.memoryBytes }.prefix(top))
         let groups = fold(procs, ppidByPID: ppidByPID)
         let gByCPU = Array(groups.sorted { $0.cpuPercent > $1.cpuPercent }.prefix(top))
@@ -214,7 +230,7 @@ enum ProcessSampler {
         return ProcessSnapshot(
             topByCPU: byCPU, topByMemory: byMem,
             topGroupsByCPU: gByCPU, topGroupsByMemory: gByMem,
-            totalCPUPercent: totalCPU, sampled: true)
+            totalCPUPercent: totalCPU, sampled: true, hot: hot, sampledAt: sampledAt)
     }
 
     /// Fold every process into its tree root (the ancestor directly under
@@ -304,7 +320,8 @@ enum LaunchAttribution {
     static func resolve(
         pid: Int, name: String,
         procs: [Int: ProcInfo], parents: [Int: Int],
-        refineInterpreters: Bool
+        refineInterpreters: Bool,
+        scriptNames: inout [Int: String?]
     ) -> LaunchOrigin {
         var walked: [String] = []   // skipped plumbing, nearest-first
 
@@ -332,7 +349,10 @@ enum LaunchAttribution {
                 continue
             }
             if ToolIdentity.isInterpreter(bare) {
-                let script = refineInterpreters ? scriptName(pid: pp) : nil
+                if refineInterpreters, scriptNames[pp] == nil {
+                    scriptNames.updateValue(scriptName(pid: pp), forKey: pp)
+                }
+                let script = refineInterpreters ? scriptNames[pp] ?? nil : nil
                 return finish(script ?? parent.name)
             }
             return finish(parent.name)

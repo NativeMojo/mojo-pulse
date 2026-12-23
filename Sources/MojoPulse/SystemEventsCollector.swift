@@ -32,12 +32,13 @@ struct SystemEventsSnapshot: Sendable, Equatable {
     var smartFailing: Bool
     var smartDisk: String?
     var lastPanic: Date?
-    var pendingUpdates: Int
+    /// One stable identity per recommended update (product and version).
+    var pendingUpdates: [String]
     var scanned: Bool
 
     static let empty = SystemEventsSnapshot(
         crashes: [], smartFailing: false, smartDisk: nil, lastPanic: nil,
-        pendingUpdates: 0, scanned: false
+        pendingUpdates: [], scanned: false
     )
 }
 
@@ -107,24 +108,33 @@ enum SystemEventsScanner {
             smartFailing: smart.failing,
             smartDisk: smart.disk,
             lastPanic: recentPanic(),
-            pendingUpdates: pendingUpdateCount(),
+            pendingUpdates: pendingUpdates(),
             scanned: true
         )
     }
 
     // MARK: Pending software updates
 
-    /// Count of updates macOS already knows are recommended, read from the local
+    /// The updates macOS already knows are recommended, read from the local
     /// SoftwareUpdate preferences. No network call — this reflects the last
     /// scheduled background check. Unprivileged: the plist is world-readable.
-    private static func pendingUpdateCount() -> Int {
+    private static func pendingUpdates() -> [String] {
         let path = "/Library/Preferences/com.apple.SoftwareUpdate.plist"
         guard let data = FileManager.default.contents(atPath: path),
               let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
               let updates = plist["RecommendedUpdates"] as? [Any] else {
-            return 0
+            return []
         }
-        return updates.count
+        return updates.map(updateIdentity).sorted()
+    }
+
+    /// macOS renumbers "Product Key" when it re-lists an update, so prefer the
+    /// product's own identifier and version.
+    static func updateIdentity(_ update: Any) -> String {
+        guard let u = update as? [String: Any] else { return "\(update)" }
+        let product = (u["Identifier"] ?? u["Display Name"] ?? u["Product Key"]).map { "\($0)" } ?? "?"
+        let version = u["Display Version"].map { "\($0)" } ?? ""
+        return "\(product) \(version)"
     }
 
     // MARK: Crashes
@@ -147,7 +157,11 @@ enum SystemEventsScanner {
             let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey])
                 .contentModificationDate) ?? .distantPast
             guard mtime >= cutoff else { continue }
-            let app = appName(from: url)
+            let header = reportHeader(at: url)
+            // A crash inside the iOS Simulator is a test run's business, not
+            // something wrong with this Mac.
+            if isSimulated(header) { continue }
+            let app = appName(header: header, url: url)
             // Kernel panics are surfaced separately, not as an app crash.
             if app.lowercased() == "kernel" { continue }
             if var prev = byApp[app] {
@@ -166,19 +180,29 @@ enum SystemEventsScanner {
             .sorted { $0.lastCrash > $1.lastCrash }
     }
 
-    /// Pull the app name from the `.ips` header (first line is a JSON object
-    /// with `app_name`); fall back to the filename's leading component.
-    private static func appName(from url: URL) -> String {
-        if let handle = try? FileHandle(forReadingFrom: url) {
-            defer { try? handle.close() }
-            if let data = try? handle.read(upToCount: 4096),
-               let firstLine = String(data: data, encoding: .utf8)?.split(separator: "\n").first,
-               let lineData = firstLine.data(using: .utf8),
-               let obj = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any],
-               let name = (obj["app_name"] as? String) ?? (obj["process"] as? String),
-               !name.isEmpty {
-                return name
-            }
+    /// The one-line JSON object an `.ips` report starts with.
+    private static func reportHeader(at url: URL) -> [String: Any] {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return [:] }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: 4096),
+              let end = data.firstIndex(of: 0x0A),
+              let obj = try? JSONSerialization.jsonObject(with: data[..<end]) as? [String: Any] else { return [:] }
+        return obj
+    }
+
+    /// Whether the crashed process ran in a simulator. Paths can't tell: reports
+    /// hide the runtime's volume name. The Mach-O platform number can — 7, 8, 9
+    /// and 12 are the iOS, tvOS, watchOS and visionOS simulators.
+    static func isSimulated(_ header: [String: Any]) -> Bool {
+        if let p = header["platform"] as? Int, [7, 8, 9, 12].contains(p) { return true }
+        return (header["is_simulated"] as? Int) == 1
+    }
+
+    /// The app's name from the report header; falls back to the filename's
+    /// leading component.
+    private static func appName(header: [String: Any], url: URL) -> String {
+        if let name = (header["app_name"] as? String) ?? (header["process"] as? String), !name.isEmpty {
+            return name
         }
         let base = url.deletingPathExtension().lastPathComponent
         if let r = base.range(of: #"[-_]\d{4}"#, options: .regularExpression) {

@@ -14,6 +14,7 @@ import UserNotifications
 @MainActor
 final class NotificationManager: NSObject {
     private let settings: Settings
+    private var limiter = NotificationLimiter()
 
     /// UNUserNotificationCenter requires a real bundle identifier; calling
     /// `.current()` from a bare `swift run` binary traps. So we only resolve
@@ -67,6 +68,7 @@ final class NotificationManager: NSObject {
         content.body = "Want a trust report before you open it?"
         content.interruptionLevel = .active
         content.categoryIdentifier = Self.appCheckCategory
+        content.threadIdentifier = Self.appCheckCategory
         content.userInfo = [Self.appCheckPathKey: path]
         center.add(UNNotificationRequest(identifier: "appcheck.\(path)", content: content, trigger: nil)) { error in
             if let error {
@@ -91,8 +93,25 @@ final class NotificationManager: NSObject {
     /// Called by DetectorEngine.onIncidentOpened for each genuinely new
     /// incident (deduped — fires once per signature, not every tick).
     func handleIncidentOpened(_ incident: Incident) {
-        guard let center, settings.notificationsEnabled else { return }
+        guard settings.notificationsEnabled else { return }
         guard incident.severity == .issue || incident.category == .security else { return }
+        post(incident)
+    }
+
+    /// Called when an incident that opened yellow turns red. Only CPU load moves
+    /// between the two as one event; the security ones that can turn red (an
+    /// exposed service on a network that isn't safe) already notified when they
+    /// opened, and refresh quietly by design.
+    func handleIncidentEscalated(_ incident: Incident) {
+        guard settings.notificationsEnabled, incident.category == .cpu else { return }
+        post(incident)
+    }
+
+    private func post(_ incident: Incident) {
+        guard let center else { return }
+        // Red always gets through. Yellow is worth a banner, not a stream of
+        // them: past the limit the alert is still in the app.
+        guard incident.severity == .issue || limiter.allow(incident.detectorID, at: Date()) else { return }
 
         let copy = IncidentTemplates.render(incident)
         let content = UNMutableNotificationContent()
@@ -102,6 +121,8 @@ final class NotificationManager: NSObject {
             content.sound = .default
         }
         content.interruptionLevel = incident.severity == .issue ? .timeSensitive : .active
+        // One stack per kind of alert in Notification Center.
+        content.threadIdentifier = incident.detectorID
 
         // Use the signature as the request id so a re-open of the same
         // condition coalesces rather than stacking duplicate banners.
@@ -155,6 +176,27 @@ final class NotificationManager: NSObject {
         for c in candidates {
             if let url = URL(string: c), NSWorkspace.shared.open(url) { return }
         }
+    }
+}
+
+/// How many yellow banners one kind of alert may post: a short burst, then a
+/// slower hourly rate.
+struct NotificationLimiter {
+    static let burst = (count: 3, window: TimeInterval(10 * 60))
+    static let hourly = (count: 6, window: TimeInterval(3600))
+
+    private var posted: [String: [Date]] = [:]
+
+    /// Whether `kind` may post now; counts it if so.
+    mutating func allow(_ kind: String, at now: Date) -> Bool {
+        let recent = (posted[kind] ?? []).filter { now.timeIntervalSince($0) < Self.hourly.window }
+        let burst = recent.filter { now.timeIntervalSince($0) < Self.burst.window }
+        guard recent.count < Self.hourly.count, burst.count < Self.burst.count else {
+            posted[kind] = recent
+            return false
+        }
+        posted[kind] = recent + [now]
+        return true
     }
 }
 

@@ -195,11 +195,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // walk them so logs read naturally. The security detectors are the
         // posture trio + auto-login/guest checks, the persistence
         // change-watcher, and the exposed-sharing-service detector.
+        let isIgnored: IgnoreCheck = { signature, now in
+            feedback.isSuppressed(signature: signature, evidenceAt: nil, now: now)
+        }
         let detectors: [Detector] = [
             ThermalDetector(),
             NeuralActivityDetector(),
             NetworkDetector(),
-            CPUDetector(),
+            CPUDetector(isIgnored: isIgnored),
             MemoryDetector(),
             SwapDetector(),
             BatteryDetector(),
@@ -216,9 +219,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // cards at once (one per new startup item / exposed service / suspect
         // process / unexpected listener), so the user can "Always ignore this"
         // a single item without muting the whole category.
-        let isIgnored: IgnoreCheck = { signature, now in
-            feedback.isSuppressed(signature: signature, evidenceAt: nil, now: now)
-        }
         let multiDetectors: [MultiDetector] = [
             PersistenceChangeDetector(),
             ExposedServiceDetector(),
@@ -226,7 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             SuspectConnectionDetector(),
             UnexpectedListenerDetector(isIgnored: isIgnored),
             XProtectDetectionDetector(),
-            RunawayProcessDetector(settings: settings),
+            RunawayProcessDetector(isEnabled: { settings.runawayAlertsEnabled }),
             CrashDetector(),
             NewDeviceDetector(settings: settings),
             DegradationDetector(),
@@ -254,6 +254,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         notifications.requestAuthorization()
         engine.onIncidentOpened = { [weak notifications] incident in
             notifications?.handleIncidentOpened(incident)
+        }
+        engine.onIncidentEscalated = { [weak notifications] incident in
+            notifications?.handleIncidentEscalated(incident)
         }
         self.notifications = notifications
 
