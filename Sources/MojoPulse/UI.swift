@@ -2953,7 +2953,8 @@ struct IncidentDetailView: View {
     var onClose: (() -> Void)? = nil
     @Environment(\.colorScheme) private var colorScheme
     @State private var now = Date()
-    @State private var ignored = false
+    @State private var muteScope: DetectorEngine.MuteScope?
+    private var ignored: Bool { muteScope != nil }
     @State private var quitPID: Int?
     @State private var seller: String?
     @State private var appIcon: NSImage?
@@ -3273,14 +3274,17 @@ struct IncidentDetailView: View {
             if ignored {
                 Section(ignoreScopeText) {
                     Button("Stop Ignoring") {
-                        engine?.unmute(signature: record.signature)
-                        ignored = false
+                        engine?.unmute(record)
+                        muteScope = nil
                     }
                 }
             } else if isProcessEvent, subjectCommand != nil {
                 Button("Snooze for 1 Hour") { applyFeedback(.muted1h) }
                 Section("Always ignore — still listed & watched in Security") {
-                    Button("This Exact Command") { applyFeedback(.mutedForever) }
+                    Button("This Exact Command") {
+                        engine?.muteExactCommand(of: record)
+                        refreshMuteScope()
+                    }
                     if !scriptFolderOptions.isEmpty {
                         Menu("\(subjectName) Scripts in") {
                             ForEach(scriptFolderOptions, id: \.self) { folder in
@@ -3356,16 +3360,21 @@ struct IncidentDetailView: View {
     /// What an ignore rule from this event actually matches — a whole worker
     /// tree for command-scoped process events, the event kind otherwise.
     private var ignoreScopeText: String {
-        guard isProcessEvent, subjectCommand != nil else { return "Applies to this kind of event" }
+        // A grouped event ignored from its card covers the whole tool, not one
+        // command.
+        let wholeGroup = muteScope == .signature && record.exactSignature != nil
+        guard isProcessEvent, subjectCommand != nil, !wholeGroup else { return "Applies to this kind of event" }
         if let n = record.context["procs"].flatMap(Int.init), n > 1 {
             return "Applies to this exact command + \(n - 1) worker\(n == 2 ? "" : "s")"
         }
         return "Applies to this exact command line"
     }
 
+    private func refreshMuteScope() { muteScope = engine?.muteScope(of: record) }
+
     private func applyFeedback(_ fb: IncidentFeedback) {
         engine?.applyFeedback(fb, signature: record.signature, evidenceAt: record.evidenceAt)
-        if fb == .muted1h || fb == .mutedForever { ignored = true }
+        refreshMuteScope()
     }
 
     private struct PrimaryAction { let icon: String; let label: String; let run: () -> Void }
@@ -3538,7 +3547,7 @@ struct IncidentDetailView: View {
     // MARK: Resolution (runs on appear)
 
     private func resolve() async {
-        ignored = engine?.isSuppressed(signature: record.signature) ?? false
+        refreshMuteScope()
 
         // Quit is only offered when the subject is still running, resolved in
         // precision order so it targets the exact process, never a lookalike.
@@ -4066,6 +4075,8 @@ struct MutedItemsView: View {
             case "listener" where p.count >= 4: return "\(p[2]) listening on port \(p[3])"
             case "exposed" where p.count >= 3: return "Exposed service on port \(p[2])"
             case "unsigned": return "Unsigned app"
+            case "listeners": return "Unexpected network listener"
+            case "suspect": return "Suspect process running"
             case "persistence": return "New startup item"
             case "firewall": return "Firewall is off"
             case "insecureWifi" where p.count >= 3: return "Insecure Wi-Fi · \(p[2])"

@@ -40,8 +40,9 @@ final class Database: @unchecked Sendable {
         sqlite3_close(db)
     }
 
-    static func open() throws -> Database {
-        let url = try storageURL()
+    static func open() throws -> Database { try open(at: storageURL()) }
+
+    static func open(at url: URL) throws -> Database {
         var handle: OpaquePointer?
         let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
         guard sqlite3_open_v2(url.path, &handle, flags, nil) == SQLITE_OK,
@@ -614,13 +615,15 @@ final class Database: @unchecked Sendable {
         return Int(sqlite3_changes(db))
     }
 
-    /// Update the mutable fields (severity + context) of an incident that's
-    /// still open, leaving its id and started_at untouched. Used when a live
+    /// Update the mutable fields (severity, template, context) of an incident
+    /// that's still open, leaving its id and started_at untouched. The template
+    /// moves with severity ("CPU under sustained load" → "CPU pegged"), so a row
+    /// that kept the old one would read wrong in history. Used when a live
     /// condition's details change — a crash count rising, a severity escalating
     /// — so the persisted row (and a later resume) reflect the current state
     /// rather than the snapshot captured when the incident first opened.
     func updateIncidentState(_ incident: Incident) throws {
-        let sql = "UPDATE incidents SET severity = ?, context = ? WHERE id = ?;"
+        let sql = "UPDATE incidents SET severity = ?, context = ?, template_key = ? WHERE id = ?;"
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
             throw DBError.prepareFailed
@@ -634,10 +637,21 @@ final class Database: @unchecked Sendable {
         } else {
             sqlite3_bind_null(stmt, 2)
         }
-        sqlite3_bind_text(stmt, 3, incident.id.uuidString, -1, Database.SQLITE_TRANSIENT)
+        sqlite3_bind_text(stmt, 3, incident.templateKey, -1, Database.SQLITE_TRANSIENT)
+        sqlite3_bind_text(stmt, 4, incident.id.uuidString, -1, Database.SQLITE_TRANSIENT)
         guard sqlite3_step(stmt) == SQLITE_DONE else {
             throw DBError.execFailed
         }
+    }
+
+    /// Clear `ended_at`: the condition came back inside its re-open window.
+    func reopenIncident(id: UUID) throws {
+        let sql = "UPDATE incidents SET ended_at = NULL WHERE id = ?;"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw DBError.prepareFailed }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt, 1, id.uuidString, -1, Database.SQLITE_TRANSIENT)
+        guard sqlite3_step(stmt) == SQLITE_DONE else { throw DBError.execFailed }
     }
 
     /// Mark an incident as ended. Safe to call multiple times — the UPDATE
@@ -839,11 +853,23 @@ final class Database: @unchecked Sendable {
     /// closed (a still-active incident is found in the live engine instead;
     /// this covers "resolved by the time you clicked").
     func fetchIncident(signature: String) throws -> IncidentRecord? {
+        try fetchLatestIncident(where: "signature = ?", signature)
+    }
+
+    /// The most recent grouped event whose command has this exact-command
+    /// signature. Unindexed, so only for the ignored-items list.
+    func fetchIncident(exactSignature: String) throws -> IncidentRecord? {
+        guard exactSignature.hasPrefix(SuspectSignature.exactPrefix) else { return nil }
+        return try fetchLatestIncident(where: "context LIKE '%' || ? || '%'",
+                                       "\"\(Incident.ContextKey.exactSignature)\":\"\(exactSignature)\"")
+    }
+
+    private func fetchLatestIncident(where clause: String, _ value: String) throws -> IncidentRecord? {
         let sql = """
             SELECT id, signature, category, severity, detector_id, template_key,
                    started_at, ended_at, context
             FROM incidents
-            WHERE signature = ?
+            WHERE \(clause)
             ORDER BY started_at DESC
             LIMIT 1;
         """
@@ -852,7 +878,7 @@ final class Database: @unchecked Sendable {
             throw DBError.prepareFailed
         }
         defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_text(stmt, 1, signature, -1, Database.SQLITE_TRANSIENT)
+        sqlite3_bind_text(stmt, 1, value, -1, Database.SQLITE_TRANSIENT)
 
         guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
 
@@ -1015,6 +1041,9 @@ final class Database: @unchecked Sendable {
                     startedAt: startedAt, endedAt: endedAt, context: context
                 )
             }
+            // An exact-command mute has no row under its own signature — label
+            // it with the grouped event it came from.
+            if record == nil { record = try fetchIncident(exactSignature: signature) }
             results.append(SuppressionEntry(signature: signature, until: until, record: record))
         }
         return results
@@ -1092,6 +1121,15 @@ extension Database: IncidentPersistence {
             try updateIncidentState(incident)
         } catch {
             NSLog("MojoPulse: persist incident update failed: \(error)")
+        }
+    }
+
+    func incidentReopened(_ incident: Incident) {
+        do {
+            try reopenIncident(id: incident.id)
+            try updateIncidentState(incident)
+        } catch {
+            NSLog("MojoPulse: persist incident reopen failed: \(error)")
         }
     }
 

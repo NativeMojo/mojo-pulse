@@ -301,15 +301,6 @@ enum LaunchAttribution {
         "caffeinate", "arch", "stdbuf", "xargs", "tmux", "screen"
     ]
 
-    /// Interpreters whose process name is meaningless without the script.
-    /// Stem comparison so "python3.12" matches "python".
-    private static func isInterpreter(_ name: String) -> Bool {
-        let stem = name.lowercased()
-            .trimmingCharacters(in: CharacterSet(charactersIn: "0123456789."))
-        return ["node", "bun", "deno", "python", "ruby", "perl", "php",
-                "java", "rscript", "uv", "electron"].contains(stem)
-    }
-
     static func resolve(
         pid: Int, name: String,
         procs: [Int: ProcInfo], parents: [Int: Int],
@@ -340,7 +331,7 @@ enum LaunchAttribution {
                 walked.append(bare)
                 continue
             }
-            if isInterpreter(bare) {
+            if ToolIdentity.isInterpreter(bare) {
                 let script = refineInterpreters ? scriptName(pid: pp) : nil
                 return finish(script ?? parent.name)
             }

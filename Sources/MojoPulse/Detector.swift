@@ -77,6 +77,9 @@ protocol IncidentPersistence: AnyObject {
     /// Persist a change to an incident that's already open (severity/context),
     /// without altering its id or startedAt.
     func incidentUpdated(_ incident: Incident)
+    /// Mark a closed incident open again: the same condition came back inside
+    /// its re-open window.
+    func incidentReopened(_ incident: Incident)
     func incidentClosed(id: UUID, endedAt: Date)
 }
 
@@ -100,6 +103,10 @@ final class DetectorEngine: ObservableObject {
     /// distinct incident rather than spamming on every re-evaluation.
     var onIncidentOpened: ((Incident) -> Void)?
 
+    /// Called the first time an already-open incident turns red. At most once
+    /// per incident, however often its severity moves.
+    var onIncidentEscalated: ((Incident) -> Void)?
+
     private let detectors: [Detector]
     private let multiDetectors: [MultiDetector]
     private let feedback: FeedbackStore
@@ -115,6 +122,14 @@ final class DetectorEngine: ObservableObject {
     /// re-confirm them on first scan — otherwise an ongoing condition would be
     /// closed on the first tick and re-created as a duplicate history row.
     private var resumeGraceUntil: [String: Date] = [:]
+
+    /// Incidents that closed on their own and may still come back as themselves
+    /// (see `Incident.reopenWindow`). In-memory: a restart starts fresh.
+    private var recentlyClosed: [String: (incident: Incident, closedAt: Date)] = [:]
+
+    /// Incidents that have been red at some point, so an escalation is reported
+    /// once.
+    private var reportedRed: Set<UUID> = []
 
     init(
         detectors: [Detector],
@@ -141,6 +156,7 @@ final class DetectorEngine: ObservableObject {
         for incident in incidents {
             bySignature[incident.signature] = incident
             resumeGraceUntil[incident.signature] = until
+            if incident.severity == .issue { reportedRed.insert(incident.id) }
         }
         activeIncidents = bySignature.values.sorted { a, b in
             if a.severity != b.severity { return a.severity > b.severity }
@@ -168,6 +184,13 @@ final class DetectorEngine: ObservableObject {
                                      now: signals.timestamp) {
                 return
             }
+            // Dismissed as a list: quiet while every item on it is one the user
+            // already dismissed.
+            let keys = proposed.contentKeys
+            if !keys.isEmpty, keys.allSatisfy({
+                feedback.isSuppressed(signature: Self.contentSignature(proposed.signature, $0),
+                                      evidenceAt: nil, now: signals.timestamp)
+            }) { return }
 
             seenSignatures.insert(proposed.signature)
 
@@ -185,7 +208,8 @@ final class DetectorEngine: ObservableObject {
                     context: proposed.context,
                     signature: proposed.signature,
                     startedAt: existing.startedAt,
-                    endedAt: nil
+                    endedAt: nil,
+                    reopenWindow: proposed.reopenWindow
                 )
                 bySignature[proposed.signature] = refreshed
                 // Persist material changes to an already-open incident — a
@@ -196,10 +220,31 @@ final class DetectorEngine: ObservableObject {
                     persistence?.incidentUpdated(refreshed)
                     historyDirty = true
                 }
+                reportIfNewlyRed(refreshed, was: existing.severity)
+            } else if let prior = recentlyClosed.removeValue(forKey: proposed.signature),
+                      signals.timestamp.timeIntervalSince(prior.closedAt) <= proposed.reopenWindow {
+                // Back within its window: the same event continuing. Same row,
+                // same start, no second notification.
+                let reopened = Incident(
+                    id: prior.incident.id,
+                    category: proposed.category,
+                    severity: proposed.severity,
+                    detectorID: proposed.detectorID,
+                    templateKey: proposed.templateKey,
+                    context: proposed.context,
+                    signature: proposed.signature,
+                    startedAt: prior.incident.startedAt,
+                    reopenWindow: proposed.reopenWindow
+                )
+                bySignature[proposed.signature] = reopened
+                persistence?.incidentReopened(reopened)
+                historyDirty = true
+                reportIfNewlyRed(reopened, was: prior.incident.severity)
             } else {
                 // New incident. Adopt it and log the opening to persistence.
                 bySignature[proposed.signature] = proposed
                 persistence?.incidentStarted(proposed)
+                if proposed.severity == .issue { reportedRed.insert(proposed.id) }
                 onIncidentOpened?(proposed)
                 historyDirty = true
             }
@@ -220,7 +265,14 @@ final class DetectorEngine: ObservableObject {
             resumeGraceUntil.removeValue(forKey: sig)
             bySignature.removeValue(forKey: sig)
             persistence?.incidentClosed(id: incident.id, endedAt: signals.timestamp)
+            if incident.reopenWindow > 0 { recentlyClosed[sig] = (incident, signals.timestamp) }
             historyDirty = true
+        }
+        recentlyClosed = recentlyClosed.filter {
+            signals.timestamp.timeIntervalSince($0.value.closedAt) <= $0.value.incident.reopenWindow
+        }
+        if !reportedRed.isEmpty {
+            reportedRed.formIntersection(bySignature.values.map(\.id) + recentlyClosed.values.map(\.incident.id))
         }
 
         // Publish. Sort by severity desc, then startedAt asc, so the loudest
@@ -238,6 +290,17 @@ final class DetectorEngine: ObservableObject {
         }
     }
 
+    private func reportIfNewlyRed(_ incident: Incident, was: IncidentSeverity) {
+        guard incident.severity == .issue, was < .issue,
+              reportedRed.insert(incident.id).inserted else { return }
+        onIncidentEscalated?(incident)
+    }
+
+    /// The suppression row for one dismissed item of a list-shaped condition.
+    private static func contentSignature(_ signature: String, _ key: String) -> String {
+        "\(signature)#\(key)"
+    }
+
     /// Active mute rules, for the "manage ignored items" panel.
     func activeSuppressions(now: Date = Date()) -> [SuppressionEntry] {
         feedback.activeSuppressions(now: now)
@@ -249,14 +312,6 @@ final class DetectorEngine: ObservableObject {
         feedback.removeSuppression(signature: signature)
     }
 
-    /// Whether a signature currently has an explicit mute rule (snooze /
-    /// always-ignore) — lets the history views show "you're already ignoring
-    /// this" instead of offering the same action twice. Dismiss acknowledgments
-    /// deliberately don't count: they're "seen it", not a rule.
-    func isSuppressed(signature: String, now: Date = Date()) -> Bool {
-        feedback.hasMuteRule(signature: signature, now: now)
-    }
-
     /// Permanently ignore a signature from anywhere — including a *historical*
     /// record whose condition already ended (the live card was the only way to
     /// set rules before, which left fast-closing events like connection notes
@@ -264,6 +319,36 @@ final class DetectorEngine: ObservableObject {
     /// closes immediately, exactly like ignoring it there.
     func muteForever(signature: String, now: Date = Date()) {
         applyFeedback(.mutedForever, signature: signature, now: now)
+    }
+
+    /// Permanently ignore only the command behind a grouped card. The card
+    /// closes now and comes back on the next tick if other commands in its
+    /// group still qualify. Falls back to the whole signature when the event
+    /// isn't about a command.
+    func muteExactCommand(of record: IncidentRecord, now: Date = Date()) {
+        guard let exact = record.exactSignature else {
+            muteForever(signature: record.signature, now: now)
+            return
+        }
+        feedback.record(.mutedForever, signature: exact, evidenceAt: nil, now: now)
+        close(signature: record.signature, now: now, canReopen: true)
+    }
+
+    /// Which explicit mute rule (snooze / always ignore) covers a record, if
+    /// any: the whole tool or condition, or just this command. Lets the history
+    /// views show "you're already ignoring this" instead of offering the same
+    /// action twice. Dismissals don't count: they're "seen it", not a rule.
+    enum MuteScope { case signature, exactCommand }
+    func muteScope(of record: IncidentRecord, now: Date = Date()) -> MuteScope? {
+        if feedback.hasMuteRule(signature: record.signature, now: now) { return .signature }
+        if let exact = record.exactSignature, feedback.hasMuteRule(signature: exact, now: now) { return .exactCommand }
+        return nil
+    }
+
+    /// Lift every mute rule covering a record.
+    func unmute(_ record: IncidentRecord) {
+        unmute(signature: record.signature)
+        if let exact = record.exactSignature { unmute(signature: exact) }
     }
 
     /// Record any feedback by signature — the card vocabulary (dismiss, snooze,
@@ -285,25 +370,45 @@ final class DetectorEngine: ObservableObject {
     /// from the active list if it's a mute/dismiss action — instant
     /// gratification, no waiting for the next tick.
     func recordFeedback(_ fb: IncidentFeedback, for incident: Incident, now: Date = Date()) {
-        feedback.record(fb, signature: incident.signature, evidenceAt: incident.evidenceAt, now: now)
+        let keys = incident.contentKeys
+        if fb == .dismissed, !keys.isEmpty {
+            // Acknowledge each item, with no expiry: the card returns only when
+            // something that isn't on this list shows up. (Any evidence date
+            // makes a dismissal permanent — see FeedbackStore.record.)
+            for key in keys {
+                feedback.record(.dismissed, signature: Self.contentSignature(incident.signature, key),
+                                evidenceAt: now, now: now)
+            }
+        } else {
+            feedback.record(fb, signature: incident.signature, evidenceAt: incident.evidenceAt, now: now)
+        }
 
         switch fb {
         case .dismissed, .muted1h, .mutedForever:
-            if let removed = bySignature.removeValue(forKey: incident.signature) {
-                // Close the persisted row too — from the historical log's
-                // perspective the user interaction ends the incident just
-                // as surely as the underlying condition lifting.
-                persistence?.incidentClosed(id: removed.id, endedAt: now)
-                activeIncidents = bySignature.values.sorted { a, b in
-                    if a.severity != b.severity { return a.severity > b.severity }
-                    return a.startedAt < b.startedAt
-                }
-                onChange?()
-                onHistoryChange?()
-            }
+            close(signature: incident.signature, now: now, canReopen: false)
         case .none, .confirmed:
             break
         }
+    }
+
+    /// Close an active incident because of something the user did.
+    private func close(signature: String, now: Date, canReopen: Bool) {
+        guard let removed = bySignature.removeValue(forKey: signature) else { return }
+        if canReopen, removed.reopenWindow > 0 {
+            recentlyClosed[signature] = (removed, now)
+        } else {
+            recentlyClosed.removeValue(forKey: signature)
+        }
+        // Close the persisted row too — from the historical log's
+        // perspective the user interaction ends the incident just
+        // as surely as the underlying condition lifting.
+        persistence?.incidentClosed(id: removed.id, endedAt: now)
+        activeIncidents = bySignature.values.sorted { a, b in
+            if a.severity != b.severity { return a.severity > b.severity }
+            return a.startedAt < b.startedAt
+        }
+        onChange?()
+        onHistoryChange?()
     }
 }
 

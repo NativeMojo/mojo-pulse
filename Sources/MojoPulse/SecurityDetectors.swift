@@ -115,7 +115,9 @@ final class PostureDetector: Detector {
 ///
 /// One incident *per* new item, each with a per-item signature, so "Always
 /// ignore this" permanently silences that specific startup item (and only it)
-/// — which doubles as a per-item baseline acknowledgement.
+/// — which doubles as a per-item baseline acknowledgement. Dismissing one keeps
+/// it quiet for as long as it launches the same thing; an item that changes what
+/// it runs is worth a second look.
 @MainActor
 final class PersistenceChangeDetector: MultiDetector {
     let id = "security.persistenceNew"
@@ -131,7 +133,8 @@ final class PersistenceChangeDetector: MultiDetector {
                 context: [
                     "name": item.label,
                     "path": item.path,
-                    "location": item.location
+                    "location": item.location,
+                    Incident.ContextKey.content: djb2(item.fingerprint)
                 ],
                 signature: "security:persistence:\(djb2(item.key))",
                 startedAt: signals.timestamp
@@ -190,40 +193,93 @@ final class ExposedServiceDetector: MultiDetector {
 /// one-card-per-unsigned-app behavior was exactly the alert fatigue the Trust
 /// Engine exists to kill.
 ///
-/// One incident per identity with a stable per-item signature, so "Always
-/// ignore this" whitelists that one binary and nothing else. Impersonation
-/// gets its own template (and red severity) because "this app is lying about
-/// who made it" is a different conversation than "this combination looks off".
+/// One incident per tool or project (`TrustFinding.groupKey`), so ten test
+/// binaries from one build are one card and "Always ignore" still applies to the
+/// next build. Strong findings — impersonation, hidden characters — are the
+/// exception: each keeps its own narrow signature, so ignoring a tool can never
+/// silence them.
 @MainActor
 final class SuspectProcessDetector: MultiDetector {
     let id = "security.suspectProcess"
 
+    /// A tool that stops and starts again inside this is one event.
+    static let reopenWindow: TimeInterval = 30 * 60
+
+    private let isIgnored: IgnoreCheck
+
+    init(isIgnored: @escaping IgnoreCheck = { _, _ in false }) {
+        self.isIgnored = isIgnored
+    }
+
     func evaluateAll(signals: Signals) -> [Incident] {
         guard signals.security.scanned else { return [] }
-        return signals.security.suspectProcesses.map { f in
-            var context = [
-                "name": f.name,
-                "path": f.path,
-                "signer": f.signer,
-                "reasons": f.reasonsText
-            ]
-            if let brand = f.impersonatedBrand { context["brand"] = brand }
-            if let pid = f.pid { context["pid"] = String(pid) }
-            if let cmd = f.command { context["cmd"] = cmd }
-            if f.processCount > 1 { context["procs"] = String(f.processCount) }
-            if !f.launchChain.isEmpty { context["runBy"] = f.launchChain.joined(separator: " ‹ ") }
-            if let script = f.scriptPath { context["script"] = script }
-            return Incident(
-                category: .security,
-                severity: f.isStrong ? .issue : .watch,
-                detectorID: id,
-                templateKey: f.impersonatedBrand != nil ? "security.impersonation" : "security.suspectProcess",
-                context: context,
-                signature: "security:suspect:\(djb2(f.ignoreKey))",
-                startedAt: signals.timestamp
-            )
+        let findings = signals.security.suspectProcesses
+        let now = signals.timestamp
+
+        let strong = findings.filter(\.isStrong).map {
+            incident(for: $0, count: $0.processCount, signature: SuspectSignature.legacy($0), now: now)
         }
+
+        // Ignores of one command, new or from before grouping, drop only that
+        // command out of its group.
+        let weak = findings.filter {
+            !$0.isStrong
+                && !isIgnored(SuspectSignature.legacy($0), now)
+                && !isIgnored(SuspectSignature.exact($0), now)
+        }
+        let grouped = Dictionary(grouping: weak, by: \.groupKey).values.map { members in
+            // The longest-running process stands for the group, so the card
+            // doesn't change subject as others come and go.
+            let lead = members.min { ($0.pid ?? .max, $0.ignoreKey) < ($1.pid ?? .max, $1.ignoreKey) }!
+            var i = incident(for: lead, count: members.reduce(0) { $0 + $1.processCount },
+                             signature: SuspectSignature.tool(lead), now: now)
+            i.reopenWindow = Self.reopenWindow
+            return i
+        }
+        return strong + grouped.sorted { $0.signature < $1.signature }
     }
+
+    private func incident(for f: TrustFinding, count: Int, signature: String, now: Date) -> Incident {
+        var context = [
+            "name": f.name,
+            "path": f.path,
+            "signer": f.signer,
+            "reasons": f.reasonsText
+        ]
+        if let brand = f.impersonatedBrand { context["brand"] = brand }
+        if let pid = f.pid { context["pid"] = String(pid) }
+        if let cmd = f.command { context["cmd"] = cmd }
+        if count > 1 { context["procs"] = String(count) }
+        if !f.launchChain.isEmpty { context["runBy"] = f.launchChain.joined(separator: " ‹ ") }
+        if let script = f.scriptPath { context["script"] = script }
+        if !f.isStrong { context[Incident.ContextKey.exactSignature] = SuspectSignature.exact(f) }
+        return Incident(
+            category: .security,
+            severity: f.isStrong ? .issue : .watch,
+            detectorID: id,
+            templateKey: f.impersonatedBrand != nil ? "security.impersonation" : "security.suspectProcess",
+            context: context,
+            signature: signature,
+            startedAt: now
+        )
+    }
+}
+
+/// Whether the user has silenced a signature. Lets a detector that groups
+/// several things into one card leave out the ones already ignored one by one.
+typealias IgnoreCheck = @MainActor (_ signature: String, _ now: Date) -> Bool
+
+/// The three signatures a suspect process can be known by.
+enum SuspectSignature {
+    static let exactPrefix = "security:suspect:cmd:"
+
+    /// One exact invocation, as saved before grouping. Still what strong
+    /// findings use.
+    static func legacy(_ f: TrustFinding) -> String { "security:suspect:\(djb2(f.ignoreKey))" }
+    /// One exact invocation of a grouped finding ("This Exact Command").
+    static func exact(_ f: TrustFinding) -> String { exactPrefix + djb2(f.ignoreKey) }
+    /// The tool or project.
+    static func tool(_ f: TrustFinding) -> String { "security:suspect:tool:\(djb2(f.groupKey))" }
 }
 
 // MARK: - Connection alerts (Trust Engine)
@@ -294,20 +350,30 @@ final class SuspectConnectionDetector: MultiDetector {
 
 // MARK: - Unexpected network listeners
 
-/// Fires for each process listening on a non-loopback port that isn't a known
-/// sharing service and isn't an allowlisted Apple daemon — "something is
+/// Fires for each app or script listening on a non-loopback port that isn't a
+/// known sharing service and isn't an allowlisted Apple daemon — "something is
 /// accepting connections from the network that we don't recognize". Often a
-/// local dev server, hence one card per process+port with a per-item
-/// signature so the user can permanently ignore the ones they run on purpose.
+/// local dev server, hence one card per app or script, whatever ports it uses:
+/// a test server that picks a random port each run is one thing to decide about,
+/// not a new alert every time.
 @MainActor
 final class UnexpectedListenerDetector: MultiDetector {
     let id = "security.unexpectedListener"
+
+    /// A server restarted inside this is one event.
+    static let reopenWindow: TimeInterval = 30 * 60
 
     /// Executable basenames that are developer runtimes — where an
     /// all-interfaces bind is almost always an accidental `0.0.0.0` and the
     /// right advice is "bind 127.0.0.1", not "is this malware?".
     private static let devRuntimes = ["python", "node", "ruby", "php", "deno", "bun",
                                       "java", "dotnet", "perl", "beam.smp"]
+
+    private let isIgnored: IgnoreCheck
+
+    init(isIgnored: @escaping IgnoreCheck = { _, _ in false }) {
+        self.isIgnored = isIgnored
+    }
 
     func evaluateAll(signals: Signals) -> [Incident] {
         guard signals.security.scanned else { return [] }
@@ -319,16 +385,27 @@ final class UnexpectedListenerDetector: MultiDetector {
             && signals.wifi.security.isInsecure
             && !signals.wifi.vpnActive
 
-        return signals.security.unexpectedListeners.map { listener in
-            var context = ["process": listener.process, "port": String(listener.port)]
-            if let path = listener.path { context["path"] = path }
-            if let pid = listener.pid { context["pid"] = String(pid) }
-            if let cmd = listener.command { context["cmd"] = cmd }
-            context["iface"] = listener.bindsAllInterfaces ? "all interfaces" : "a LAN address"
+        // Ignores saved before grouping name one process and port; they keep
+        // covering exactly that.
+        let listeners = signals.security.unexpectedListeners.filter {
+            !isIgnored("security:listener:\($0.process):\($0.port)", signals.timestamp)
+        }
+        let groups = Dictionary(grouping: listeners) {
+            ToolIdentity.listenerKey(process: $0.process, path: $0.path,
+                                     command: $0.command, scriptPath: $0.scriptPath)
+        }
+        return groups.map { key, members in
+            let sorted = members.sorted { $0.port < $1.port }
+            let lead = sorted[0]
+            var context = ["process": lead.process, "port": Self.portList(sorted.map(\.port))]
+            if let path = lead.path { context["path"] = path }
+            if let pid = lead.pid { context["pid"] = String(pid) }
+            if let cmd = lead.command { context["cmd"] = cmd }
+            context["iface"] = members.contains(where: \.bindsAllInterfaces) ? "all interfaces" : "a LAN address"
             // The concrete fix, when the command visibly carries the 0.0.0.0.
-            if listener.command?.contains("0.0.0.0") == true { context["fix"] = "1" }
+            if members.contains(where: { $0.command?.contains("0.0.0.0") == true }) { context["fix"] = "1" }
 
-            let name = listener.process.lowercased()
+            let name = lead.process.lowercased()
             let isDevRuntime = Self.devRuntimes.contains { name.hasPrefix($0) }
 
             return Incident(
@@ -339,10 +416,19 @@ final class UnexpectedListenerDetector: MultiDetector {
                 // survives the template/severity flip.
                 templateKey: isDevRuntime ? "security.devServerExposed" : "security.unexpectedListener",
                 context: context,
-                signature: "security:listener:\(listener.process):\(listener.port)",
-                startedAt: signals.timestamp
+                signature: "security:listeners:\(djb2(key))",
+                startedAt: signals.timestamp,
+                reopenWindow: Self.reopenWindow
             )
         }
+        .sorted { $0.signature < $1.signature }
+    }
+
+    /// "5173", "5173, 8080", "5173, 8080, 9000 +4".
+    static func portList(_ ports: [Int]) -> String {
+        let unique = Array(Set(ports)).sorted()
+        let shown = unique.prefix(3).map(String.init).joined(separator: ", ")
+        return unique.count > 3 ? "\(shown) +\(unique.count - 3)" : shown
     }
 }
 
@@ -381,17 +467,4 @@ final class XProtectDetectionDetector: MultiDetector {
             )
         }
     }
-}
-
-// MARK: - Helpers
-
-/// Small deterministic string hash so a set-of-items signature stays short and
-/// stable across runs. (Swift's `Hashable` is per-process randomized, which
-/// would break signature continuity — hence rolling our own.)
-private func djb2(_ s: String) -> String {
-    var hash: UInt64 = 5381
-    for byte in s.utf8 {
-        hash = (hash &* 33) &+ UInt64(byte)
-    }
-    return String(hash, radix: 36)
 }

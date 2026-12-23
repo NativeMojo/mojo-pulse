@@ -118,6 +118,30 @@ struct Incident: Identifiable, Sendable, Hashable {
         context["evidence_ts"].flatMap(Double.init).map(Date.init(timeIntervalSince1970:))
     }
 
+    /// How long after closing the same condition counts as the *same* event. A
+    /// test server that restarts every minute re-opens one row instead of
+    /// logging — and notifying about — dozens. 0 = every occurrence is new.
+    var reopenWindow: TimeInterval = 0
+
+    /// What a Dismiss acknowledges, when the condition is a list that can change
+    /// ("these updates", "this startup item as it is now"). Non-empty: the
+    /// dismissal holds until something the user hasn't dismissed appears.
+    var contentKeys: [String] { Self.contentKeys(context) }
+
+    /// Signature of the one command behind a grouped card — what "This Exact
+    /// Command" mutes. nil when the card isn't about a command.
+    var exactSignature: String? { context[ContextKey.exactSignature] }
+
+    /// Bookkeeping carried in `context` so it survives a restart; never shown.
+    enum ContextKey {
+        static let content = "content_keys"
+        static let exactSignature = "exact_sig"
+    }
+
+    static func contentKeys(_ context: [String: String]) -> [String] {
+        context[ContextKey.content]?.split(separator: ",").map(String.init) ?? []
+    }
+
     init(
         id: UUID = UUID(),
         category: IncidentCategory,
@@ -127,7 +151,8 @@ struct Incident: Identifiable, Sendable, Hashable {
         context: [String: String] = [:],
         signature: String,
         startedAt: Date,
-        endedAt: Date? = nil
+        endedAt: Date? = nil,
+        reopenWindow: TimeInterval = 0
     ) {
         self.id = id
         self.category = category
@@ -138,6 +163,7 @@ struct Incident: Identifiable, Sendable, Hashable {
         self.signature = signature
         self.startedAt = startedAt
         self.endedAt = endedAt
+        self.reopenWindow = reopenWindow
     }
 }
 
@@ -256,6 +282,9 @@ struct IncidentRecord: Identifiable, Sendable, Hashable {
     var evidenceAt: Date? {
         context["evidence_ts"].flatMap(Double.init).map(Date.init(timeIntervalSince1970:))
     }
+
+    var contentKeys: [String] { Incident.contentKeys(context) }
+    var exactSignature: String? { context[Incident.ContextKey.exactSignature] }
 
     /// Duration the incident was active. For still-active incidents, measured
     /// from start to `now` (caller supplies now, which makes this pure).

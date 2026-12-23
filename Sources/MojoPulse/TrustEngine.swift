@@ -103,13 +103,16 @@ struct TrustFinding: Sendable, Equatable, Hashable, Identifiable {
     /// (so the event can show what's actually running, not just which binary).
     /// nil until enriched, or when unavailable.
     var command: String?
-    /// The identity the user's "Always ignore" and incident dedup key on. For a
-    /// suspect CLI/interpreter process this is the command line of its process
-    /// TREE's root — so ignoring silences that one invocation (and the workers
-    /// it spawns), not every use of the binary — and for everything else it's
-    /// `key` (the bundle/executable identity). Set by the scanner; the
-    /// baseline/first-seen store keeps using `key` regardless.
+    /// This exact invocation. For a suspect CLI/interpreter process it's the
+    /// command line of its process TREE's root (workers it spawns fold in); for
+    /// everything else it's `key`. Backs "This Exact Command", and every ignore
+    /// saved before `groupKey` existed. Set by the scanner; the baseline/
+    /// first-seen store keeps using `key` regardless.
     var ignoreKey: String
+    /// The tool or project behind it (`ToolIdentity.suspectKey`) — what one card
+    /// and "Always ignore" cover, so an ignore survives the next worktree, temp
+    /// folder or argument change. Never consulted for strong signals.
+    var groupKey: String
     /// How many running processes this finding covers (the tree root plus its
     /// folded workers). 1 for standalone processes and GUI apps.
     var processCount: Int = 1
@@ -302,7 +305,10 @@ enum TrustEvaluator {
             firstSeen: isBaseline ? nil : effectiveFirstSeen,
             pid: pid,
             command: nil,
-            ignoreKey: key
+            ignoreKey: key,
+            groupKey: ToolIdentity.suspectKey(
+                name: c.name, path: c.path, command: nil, scriptPath: nil,
+                bundleID: c.bundleID, projectRoot: { _ in nil })
         )
         return (tier, finding)
     }

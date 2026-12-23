@@ -36,6 +36,9 @@ struct ListenerItem: Sendable, Equatable, Hashable {
     /// single LAN address — the classic 0.0.0.0 dev-server bind. Loopback-only
     /// listeners never reach this list at all.
     var bindsAllInterfaces: Bool = true
+    /// The script an interpreter is running, resolved to a full path — what
+    /// tells one `python3` server from another.
+    var scriptPath: String? = nil
 }
 
 /// Lightweight, Sendable reference to a running app, captured on the main
@@ -54,6 +57,9 @@ struct PersistenceItem: Sendable, Equatable, Hashable {
     let label: String
     let path: String
     let location: String
+    /// What it launches: program and arguments, with version numbers and
+    /// generated names taken out so an app update doesn't read as a change.
+    var fingerprint: String = ""
 }
 
 /// One record from Apple's background malware scanner (XProtect Remediator):
@@ -547,13 +553,18 @@ enum SecurityScanner {
             if listenerAllowlist.contains(where: { command.hasPrefix($0) }) { continue }
             // Prefer the untruncated binary name for display + signature.
             let display = path.isEmpty ? command : (path as NSString).lastPathComponent
+            let cmdline = commandLine(pid: pid)
+            let script = ToolIdentity.isInterpreter(display)
+                ? cmdline.flatMap { TrustEvaluator.scriptPath(command: $0) { cwd(pid: pid) } }
+                : nil
             unexpected["\(display):\(port)"] = ListenerItem(
                 process: display,
                 port: port,
                 path: path.isEmpty ? nil : path,
                 pid: pid,
-                command: commandLine(pid: pid),
-                bindsAllInterfaces: name.hasPrefix("*")
+                command: cmdline,
+                bindsAllInterfaces: name.hasPrefix("*"),
+                scriptPath: script
             )
         }
         return (Array(exposed.values), Array(unexpected.values))
@@ -786,6 +797,9 @@ enum SecurityScanner {
                             f.processCount = info.count
                             f.launchChain = launchChain(from: info.pid)
                             f.scriptPath = TrustEvaluator.scriptPath(command: cmd) { cwdOf(info.pid) }
+                            f.groupKey = ToolIdentity.suspectKey(
+                                name: f.name, path: f.path, command: cmd, scriptPath: f.scriptPath,
+                                bundleID: f.bundleID, projectRoot: ToolIdentity.gitProjectRoot)
                             if context.rules.demotes(f) { demoted = true; continue }
                             kept.append(f)
                         }
@@ -821,9 +835,20 @@ enum SecurityScanner {
         for line in out.split(separator: "\n").dropFirst() {
             let tokens = line.split(separator: " ", omittingEmptySubsequences: true)
             guard tokens.count > 1, let pid = Int(tokens[1]) else { continue }
+            if let name = tokens.first(where: { $0.contains("->") }), staysOnThisMac(String(name)) { continue }
             counts[pid, default: 0] += 1
         }
         return counts
+    }
+
+    /// Whether an lsof "local->remote" pair never leaves this Mac: loopback, or
+    /// the Mac talking to its own address. A test binary on a local database
+    /// isn't "using the network".
+    static func staysOnThisMac(_ name: String) -> Bool {
+        guard let arrow = name.range(of: "->") else { return false }
+        func host(_ s: Substring) -> Substring { s.lastIndex(of: ":").map { s[..<$0] } ?? s }
+        let local = host(name[..<arrow.lowerBound]), remote = host(name[arrow.upperBound...])
+        return remote.hasPrefix("127.") || remote == "[::1]" || remote == "localhost" || remote == local
     }
 
     private static func listeningPort(from name: String) -> Int? {
@@ -858,12 +883,13 @@ enum SecurityScanner {
             for url in entries where url.pathExtension == "plist" {
                 let fileName = url.lastPathComponent
                 let key = "\(locName)|\(fileName)"
-                let (label, program) = readPlist(url)
+                let plist = readPlist(url)
                 items.append(PersistenceItem(
                     key: key,
-                    label: label ?? fileName,
-                    path: program ?? url.path,
-                    location: locName
+                    label: plist.label ?? fileName,
+                    path: plist.program ?? url.path,
+                    location: locName,
+                    fingerprint: ToolIdentity.launchFingerprint(program: plist.program, arguments: plist.arguments)
                 ))
             }
         }
@@ -872,18 +898,14 @@ enum SecurityScanner {
 
     /// Pull the human label and the launched program path out of a launchd
     /// plist. Tolerant of missing keys — both are optional.
-    private static func readPlist(_ url: URL) -> (label: String?, program: String?) {
+    private static func readPlist(_ url: URL) -> (label: String?, program: String?, arguments: [String]) {
         guard let data = try? Data(contentsOf: url),
               let obj = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
               let dict = obj as? [String: Any] else {
-            return (nil, nil)
+            return (nil, nil, [])
         }
-        let label = dict["Label"] as? String
-        var program = dict["Program"] as? String
-        if program == nil, let args = dict["ProgramArguments"] as? [String], let first = args.first {
-            program = first
-        }
-        return (label, program)
+        let args = dict["ProgramArguments"] as? [String] ?? []
+        return (dict["Label"] as? String, dict["Program"] as? String ?? args.first, args)
     }
 
     // MARK: XProtect scan history

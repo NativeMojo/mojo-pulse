@@ -216,12 +216,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // cards at once (one per new startup item / exposed service / suspect
         // process / unexpected listener), so the user can "Always ignore this"
         // a single item without muting the whole category.
+        let isIgnored: IgnoreCheck = { signature, now in
+            feedback.isSuppressed(signature: signature, evidenceAt: nil, now: now)
+        }
         let multiDetectors: [MultiDetector] = [
             PersistenceChangeDetector(),
             ExposedServiceDetector(),
-            SuspectProcessDetector(),
+            SuspectProcessDetector(isIgnored: isIgnored),
             SuspectConnectionDetector(),
-            UnexpectedListenerDetector(),
+            UnexpectedListenerDetector(isIgnored: isIgnored),
             XProtectDetectionDetector(),
             RunawayProcessDetector(settings: settings),
             CrashDetector(),
