@@ -178,7 +178,7 @@ struct SecurityScreen: View {
         if s.firewall == .problem {
             items.append(posture("firewall", "flame.fill", "Firewall is off",
                                  "Incoming connections aren't filtered", "Turn On…",
-                                 IncidentTemplates.privacySecurityURL))
+                                 IncidentTemplates.firewallURL))
         }
         if s.autoLogin == .problem {
             items.append(posture("autologin", "person.badge.key.fill", "Automatic login is on",
@@ -278,11 +278,14 @@ struct SecurityScreen: View {
         if s.fileVault == .ok { checks.append(PassingCheck(id: "filevault", label: "FileVault", url: IncidentTemplates.fileVaultURL)) }
         if s.sip == .ok { checks.append(PassingCheck(id: "sip", label: "System integrity", url: Self.sipDocURL)) }
         if s.gatekeeper == .ok { checks.append(PassingCheck(id: "gatekeeper", label: "Gatekeeper", url: IncidentTemplates.privacySecurityURL)) }
-        if s.firewall == .ok { checks.append(PassingCheck(id: "firewall", label: "Firewall", url: IncidentTemplates.privacySecurityURL)) }
+        if s.firewall == .ok { checks.append(PassingCheck(id: "firewall", label: "Firewall", url: IncidentTemplates.firewallURL)) }
         if s.autoLogin == .ok { checks.append(PassingCheck(id: "autologin", label: "Auto-login off", url: IncidentTemplates.usersGroupsURL)) }
         if s.guestAccount == .ok { checks.append(PassingCheck(id: "guest", label: "Guest off", url: IncidentTemplates.usersGroupsURL)) }
         if s.exposedServices.isEmpty { checks.append(PassingCheck(id: "sharing", label: "No sharing exposed", url: IncidentTemplates.sharingURL)) }
-        if s.xprotect.available, s.xprotect.detections.isEmpty {
+        // Passing means macOS reported a clean scan or, where it no longer says
+        // (macOS 26), that its scans are switched on.
+        if s.xprotect.available, s.xprotect.detections.isEmpty,
+           s.xprotect.reportsResults || s.xprotect.automaticScans == true {
             let when = s.xprotect.lastScan.map { Self.rel.localizedString(for: $0, relativeTo: Date()) }
             checks.append(PassingCheck(id: "xprotect", label: when.map { "XProtect · \($0)" } ?? "XProtect"))
         }

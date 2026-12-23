@@ -47,6 +47,8 @@ enum IncidentTemplates {
     static let wifiSettingsURL = URL(string: "x-apple.systempreferences:com.apple.wifi-settings-extension")
     static let privacySecurityURL = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity")
     static let fileVaultURL = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.FileVault")
+    /// The firewall moved from Security to Network in macOS 13.
+    static let firewallURL = URL(string: "x-apple.systempreferences:com.apple.Network-Settings.extension?Firewall")
     static let loginItemsURL = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")
     static let usersGroupsURL = URL(string: "x-apple.systempreferences:com.apple.Users-Groups-Settings.extension")
     static let sharingURL = URL(string: "x-apple.systempreferences:com.apple.Sharing-Settings.extension")
@@ -280,7 +282,7 @@ enum IncidentTemplates {
                 what: "The built-in application firewall isn't running, so incoming network connections to apps on this Mac aren't filtered.",
                 why: "macOS ships with it off, so this is common — but turning it on blocks unsolicited inbound connections, which is safer on shared or public networks.",
                 action: "Turn it on in Privacy & Security → Firewall. If you keep it off on purpose, choose “Always ignore”.",
-                actionURL: privacySecurityURL
+                actionURL: firewallURL
             )
 
         case "security.autoLoginOn":

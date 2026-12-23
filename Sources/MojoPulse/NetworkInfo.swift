@@ -34,6 +34,15 @@ final class NetworkInfo: ObservableObject {
     /// itself stays out of the detector pipeline.
     var onEgress: ((GeoInfo) -> Void)?
 
+    private let fetchIP: @Sendable (URL) async -> String?
+    private let lookUp: @Sendable (String) async -> GeoInfo?
+
+    init(fetchIP: @escaping @Sendable (URL) async -> String? = { await NetworkInfo.fetchPublicIP(from: $0) },
+         lookUp: @escaping @Sendable (String) async -> GeoInfo? = { await GeoIPClient.shared.lookup($0) }) {
+        self.fetchIP = fetchIP
+        self.lookUp = lookUp
+    }
+
     private let publicEndpoint = URL(string: "https://api.mojoverify.com/api/system/geoip/time")!
     private var lastPublicFetchAt: Date?
     private let publicCooldown: TimeInterval = 30  // don't refetch more often than this
@@ -49,8 +58,23 @@ final class NetworkInfo: ObservableObject {
         localIP = Self.readLocalIP()
     }
 
+    /// The Mac lost its connection, so it has no public address until it's back
+    /// (quite possibly with a different one).
+    func wentOffline() {
+        refreshLocal()
+        forgetPublic()
+    }
+
+    private func forgetPublic() {
+        if publicIP != nil { publicIP = nil }
+        if egress != nil { egress = nil }
+        lastPublicFetchAt = nil
+    }
+
     /// Fetch the public IP, unless we did it very recently. Set
-    /// `force: true` to bypass the cooldown (e.g. just came online).
+    /// `force: true` when the connection itself changed (back online, VPN up or
+    /// down): that bypasses the cooldown, and the old address isn't kept if the
+    /// new one can't be read.
     func refreshPublic(force: Bool = false) async {
         if !force, let last = lastPublicFetchAt,
            Date().timeIntervalSince(last) < publicCooldown {
@@ -60,7 +84,8 @@ final class NetworkInfo: ObservableObject {
         isRefreshingPublic = true
         defer { isRefreshingPublic = false }
 
-        let ip = await Self.fetchPublicIP(from: publicEndpoint)
+        let ip = await fetchIP(publicEndpoint)
+        if ip == nil, force { forgetPublic() }
         lastPublicFetchAt = Date()
         if let ip, !ip.isEmpty {
             publicIP = ip
@@ -68,7 +93,7 @@ final class NetworkInfo: ObservableObject {
                 // Nil when the build has no key or the lookup fails — every
                 // consumer treats that as "no egress info" and falls back to
                 // the plain VPN on/off wording.
-                egress = await GeoIPClient.shared.lookup(ip)
+                egress = await lookUp(ip)
                 if let g = egress { onEgress?(g) }
             }
         }
@@ -136,7 +161,7 @@ final class NetworkInfo: ObservableObject {
     /// the public IP and timezone. We don't hard-code the exact key name
     /// — we look through a few likely candidates so a minor server-side
     /// rename doesn't silently break this.
-    static func fetchPublicIP(from url: URL) async -> String? {
+    nonisolated static func fetchPublicIP(from url: URL) async -> String? {
         var req = URLRequest(url: url)
         req.timeoutInterval = 5
         req.setValue("MojoPulse/0.1", forHTTPHeaderField: "User-Agent")
@@ -168,7 +193,7 @@ final class NetworkInfo: ObservableObject {
         return nil
     }
 
-    private static func looksLikeIP(_ s: String) -> Bool {
+    private nonisolated static func looksLikeIP(_ s: String) -> Bool {
         // Cheap sanity filter — accept any string that parses as IPv4 or IPv6.
         // We don't care about validity beyond "this is obviously an address".
         var v4 = in_addr()

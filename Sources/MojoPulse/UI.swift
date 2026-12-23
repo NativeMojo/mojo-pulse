@@ -1755,7 +1755,7 @@ struct PopoverView: View {
         if !xp.detections.isEmpty {
             return "Malware scan · \(xp.detections.count) flagged by macOS"
         }
-        guard let last = xp.lastScan else {
+        guard let last = xp.lastScan, xp.foundNothing else {
             return "Malware scan · no recent scan data"
         }
         let ago = Self.relativeFormatter.localizedString(for: last, relativeTo: Date())
@@ -2554,13 +2554,13 @@ struct MalwareProtectionView: View {
 
     private var headerIcon: String {
         if !xp.detections.isEmpty { return "exclamationmark.shield.fill" }
-        if xp.lastScan != nil { return "checkmark.shield.fill" }
+        if xp.foundNothing { return "checkmark.shield.fill" }
         return "shield"
     }
 
     private var headerColor: Color {
         if !xp.detections.isEmpty { return SeverityColors.watch }
-        if xp.lastScan != nil { return SeverityColors.good }
+        if xp.foundNothing { return SeverityColors.good }
         return SeverityColors.quiet
     }
 
@@ -2568,7 +2568,7 @@ struct MalwareProtectionView: View {
         if !xp.detections.isEmpty {
             return xp.detections.count == 1 ? "1 item flagged by macOS" : "\(xp.detections.count) items flagged by macOS"
         }
-        if xp.lastScan != nil { return "No threats found" }
+        if xp.foundNothing { return "No threats found" }
         if !xp.available { return "Scan history needs an admin account" }
         return "Checking…"
     }

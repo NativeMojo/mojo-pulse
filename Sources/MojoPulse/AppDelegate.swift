@@ -355,6 +355,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     info?.refreshLocal()
                     await info?.refreshPublic(force: true)
                 }
+            } else if state == .offline {
+                info?.wentOffline()
             }
         }
 

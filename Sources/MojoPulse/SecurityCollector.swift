@@ -88,6 +88,12 @@ struct XProtectStatus: Sendable, Equatable {
     /// Whether macOS's automatic XProtect scans are enabled (from
     /// `xprotect status`). nil if unknown.
     var automaticScans: Bool?
+    /// Whether the log said what a scan found. macOS 26 no longer records it, so
+    /// there an empty `detections` means "can't tell", not "nothing found".
+    var reportsResults = false
+
+    /// macOS scanned and reported finding nothing.
+    var foundNothing: Bool { reportsResults && detections.isEmpty }
 
     static let unknown = XProtectStatus(
         available: false, lastScan: nil, detections: [],
@@ -133,9 +139,21 @@ struct SecuritySnapshot: Sendable, Equatable {
     )
 }
 
+/// What the process sweep found.
+struct TrustScanResult: Sendable {
+    var suspect: [TrustFinding] = []
+    var unrecognized: [TrustFinding] = []
+    /// Every identity evaluated (all tiers) — the collector stamps these into
+    /// the first-seen baseline.
+    var keysSeen: [String] = []
+}
+
 /// Raw output of a scan, with no baseline knowledge. Produced off the main
 /// actor by `SecurityScanner`; the collector folds it against the persistence
 /// baseline to compute `newPersistenceItems`.
+///
+/// Anything that couldn't be read is nil, `.unknown` or missing — never empty,
+/// which would mean "looked, found nothing".
 struct RawSecurityScan: Sendable {
     var fileVault: PostureState
     var sip: PostureState
@@ -143,17 +161,34 @@ struct RawSecurityScan: Sendable {
     var firewall: PostureState
     var autoLogin: PostureState
     var guestAccount: PostureState
-    var exposedServices: [ExposedService]
-    var unexpectedListeners: [ListenerItem]
-    var suspectProcesses: [TrustFinding]
-    var unrecognizedProcesses: [TrustFinding]
-    /// Every identity the trust scan evaluated this pass (all tiers) — the
-    /// collector stamps these into the first-seen baseline.
-    var trustKeysSeen: [String]
-    var persistenceItems: [PersistenceItem]
+    var listeners: (exposed: [ExposedService], unexpected: [ListenerItem])?
+    var trust: TrustScanResult?
+    /// By location; one that couldn't be listed is missing.
+    var persistence: [String: [PersistenceItem]]
     /// nil when this scan skipped the (expensive, throttled) XProtect log
     /// query — the collector then keeps its cached XProtect status.
     var xprotect: XProtectStatus?
+
+    var readAllPersistence: Bool { persistence.count == SecurityScanner.persistenceLocations.count }
+    var isComplete: Bool { listeners != nil && trust != nil && readAllPersistence }
+
+    /// This scan, with whatever it couldn't read carried over from the one
+    /// before. A tool that times out on a busy Mac isn't an all-clear.
+    func filling(from last: RawSecurityScan?) -> RawSecurityScan {
+        guard let last else { return self }
+        func known(_ new: PostureState, _ old: PostureState) -> PostureState { new == .unknown ? old : new }
+        var s = self
+        s.fileVault = known(fileVault, last.fileVault)
+        s.sip = known(sip, last.sip)
+        s.gatekeeper = known(gatekeeper, last.gatekeeper)
+        s.firewall = known(firewall, last.firewall)
+        s.autoLogin = known(autoLogin, last.autoLogin)
+        s.guestAccount = known(guestAccount, last.guestAccount)
+        s.listeners = listeners ?? last.listeners
+        s.trust = trust ?? last.trust
+        s.persistence = last.persistence.merging(persistence) { _, new in new }
+        return s
+    }
 }
 
 /// Sendable snapshot of the trust baseline, read on the main actor before the
@@ -185,8 +220,8 @@ struct TrustScanContext: Sendable {
 final class SecurityCollector: ObservableObject {
     @Published private(set) var current: SecuritySnapshot = .empty
 
-    /// When the most recent scan completed — drives the "last checked" line in
-    /// Settings. Updated on every scan, whether or not the snapshot changed.
+    /// When everything was last read successfully — drives the "last checked"
+    /// line in Settings. Updated whether or not the snapshot changed.
     @Published private(set) var lastScanAt: Date?
 
     /// Called when a scan changes the snapshot. Wired to
@@ -209,6 +244,8 @@ final class SecurityCollector: ObservableObject {
     /// cache the last result and only re-query every `xprotectInterval`.
     private var cachedXProtect: XProtectStatus = .unknown
     private var lastXProtectAt: Date?
+    /// The last scan, gaps filled, for the next one to fall back on.
+    private var lastRead: RawSecurityScan?
     private let xprotectInterval: TimeInterval = 6 * 3600  // 6 hours
 
     init(
@@ -228,6 +265,7 @@ final class SecurityCollector: ObservableObject {
         // waiting out the scan interval.
         settings.$securityMonitoringEnabled
             .dropFirst()
+            .afterChange()
             .sink { [weak self] _ in self?.rescan() }
             .store(in: &cancellables)
 
@@ -271,6 +309,7 @@ final class SecurityCollector: ObservableObject {
     /// empty snapshot so every security detector goes quiet.
     func rescan() {
         guard settings.securityMonitoringEnabled else {
+            lastRead = nil
             if current != .empty {
                 current = .empty
                 onChange?()
@@ -322,30 +361,36 @@ final class SecurityCollector: ObservableObject {
         }
     }
 
-    private func apply(_ raw: RawSecurityScan, baselineKeys: Set<String>, baselineSeeded: Bool) {
-        lastScanAt = Date()
+    func apply(_ scan: RawSecurityScan, baselineKeys: Set<String>, baselineSeeded: Bool) {
+        // Switched off while the scan was running.
+        guard settings.securityMonitoringEnabled else { return }
+        if scan.isComplete { lastScanAt = Date() }
 
-        // Fold in a fresh XProtect result if this scan ran the query; otherwise
-        // carry the cached one forward (it changes at most every 6 hours).
-        if let xp = raw.xprotect { cachedXProtect = xp }
+        // Fold in a fresh XProtect result if this scan ran the query and could
+        // read the log; otherwise carry the cached one forward (it changes at
+        // most every 6 hours).
+        if let xp = scan.xprotect, xp.available || !cachedXProtect.available { cachedXProtect = xp }
 
         // Stamp every identity the trust scan saw. First call ever adopts the
-        // lot as the install-time baseline; afterwards, new arrivals get a
-        // real first-seen date.
-        trustBaseline.record(keys: raw.trustKeysSeen)
+        // lot as the install-time baseline, so it must be a real reading;
+        // afterwards, new arrivals get a real first-seen date.
+        if let trust = scan.trust { trustBaseline.record(keys: trust.keysSeen) }
 
-        let allKeys = Set(raw.persistenceItems.map(\.key))
+        let raw = scan.filling(from: lastRead)
+        lastRead = raw
+        let persistenceItems = raw.persistence.values.flatMap { $0 }
 
         let newItems: [PersistenceItem]
         if baselineSeeded {
-            newItems = raw.persistenceItems
+            newItems = persistenceItems
                 .filter { !baselineKeys.contains($0.key) }
                 .sorted { $0.key < $1.key }
         } else {
             // First run ever: adopt whatever is already installed as the
             // baseline silently, so we only ever alert on things that appear
-            // *after* the user installed Pulse.
-            baseline.seed(keys: allKeys)
+            // *after* the user installed Pulse. A folder that couldn't be read
+            // would make everything in it look new later, so wait for them all.
+            if raw.readAllPersistence { baseline.seed(keys: Set(persistenceItems.map(\.key))) }
             newItems = []
         }
 
@@ -356,14 +401,14 @@ final class SecurityCollector: ObservableObject {
             firewall: raw.firewall,
             autoLogin: raw.autoLogin,
             guestAccount: raw.guestAccount,
-            exposedServices: raw.exposedServices.sorted { $0.port < $1.port },
-            unexpectedListeners: raw.unexpectedListeners.sorted { $0.port < $1.port },
-            suspectProcesses: raw.suspectProcesses.sorted {
+            exposedServices: (raw.listeners?.exposed ?? []).sorted { $0.port < $1.port },
+            unexpectedListeners: (raw.listeners?.unexpected ?? []).sorted { $0.port < $1.port },
+            suspectProcesses: (raw.trust?.suspect ?? []).sorted {
                 // Name, then ignoreKey — a stable order now that one binary can
                 // yield several findings (one per command line).
                 ($0.name.lowercased(), $0.ignoreKey) < ($1.name.lowercased(), $1.ignoreKey)
             },
-            unrecognizedProcesses: raw.unrecognizedProcesses.sorted { $0.name.lowercased() < $1.name.lowercased() },
+            unrecognizedProcesses: (raw.trust?.unrecognized ?? []).sorted { $0.name.lowercased() < $1.name.lowercased() },
             newPersistenceItems: newItems,
             xprotect: cachedXProtect,
             scanned: true
@@ -410,21 +455,16 @@ final class SecurityBaselineStore {
 /// only ever called from a detached task — never on the main actor.
 enum SecurityScanner {
     static func scan(runningApps: [RunningAppRef], includeXProtect: Bool, trust: TrustScanContext) -> RawSecurityScan {
-        let listeners = listeners()
-        let trustResult = trustScan(runningApps: runningApps, context: trust)
-        return RawSecurityScan(
+        RawSecurityScan(
             fileVault: fileVaultState(),
             sip: sipState(),
             gatekeeper: gatekeeperState(),
             firewall: firewallState(),
             autoLogin: autoLoginState(),
             guestAccount: guestAccountState(),
-            exposedServices: listeners.exposed,
-            unexpectedListeners: listeners.unexpected,
-            suspectProcesses: trustResult.suspect,
-            unrecognizedProcesses: trustResult.unrecognized,
-            trustKeysSeen: trustResult.keysSeen,
-            persistenceItems: persistenceItems(),
+            listeners: listeners(),
+            trust: trustScan(runningApps: runningApps, context: trust),
+            persistence: persistenceItems(),
             xprotect: includeXProtect ? xprotectStatus() : nil
         )
     }
@@ -466,17 +506,15 @@ enum SecurityScanner {
     private static func autoLoginState() -> PostureState {
         // `defaults read … autoLoginUser` prints the username when set and
         // exits non-zero (empty stdout) when the key is absent.
-        let out = Shell.run("/usr/bin/defaults",
-            ["read", "/Library/Preferences/com.apple.loginwindow", "autoLoginUser"])
-        guard let out else { return .ok }
+        guard let out = Shell.complete("/usr/bin/defaults",
+            ["read", "/Library/Preferences/com.apple.loginwindow", "autoLoginUser"]) else { return .unknown }
         let t = out.trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? .ok : .problem
     }
 
     private static func guestAccountState() -> PostureState {
-        let out = Shell.run("/usr/bin/defaults",
-            ["read", "/Library/Preferences/com.apple.loginwindow", "GuestEnabled"])
-        guard let out else { return .ok }
+        guard let out = Shell.complete("/usr/bin/defaults",
+            ["read", "/Library/Preferences/com.apple.loginwindow", "GuestEnabled"]) else { return .unknown }
         let t = out.trimmingCharacters(in: .whitespacesAndNewlines)
         return t == "1" ? .problem : .ok
     }
@@ -512,9 +550,9 @@ enum SecurityScanner {
     /// known sharing services (high-signal, handled by ExposedServiceDetector)
     /// and everything else bound externally that isn't allowlisted (noisier,
     /// handled by UnexpectedListenerDetector with per-item muting).
-    private static func listeners() -> (exposed: [ExposedService], unexpected: [ListenerItem]) {
-        guard let out = Shell.run("/usr/sbin/lsof", ["-nP", "-iTCP", "-sTCP:LISTEN"]) else {
-            return ([], [])
+    private static func listeners() -> (exposed: [ExposedService], unexpected: [ListenerItem])? {
+        guard let out = Shell.complete("/usr/sbin/lsof", ["-nP", "-iTCP", "-sTCP:LISTEN"], timeout: 15) else {
+            return nil
         }
         var exposed: [Int: ExposedService] = [:]
         var unexpected: [String: ListenerItem] = [:]
@@ -624,15 +662,15 @@ enum SecurityScanner {
     private static func trustScan(
         runningApps: [RunningAppRef],
         context: TrustScanContext
-    ) -> (suspect: [TrustFinding], unrecognized: [TrustFinding], keysSeen: [String]) {
+    ) -> TrustScanResult? {
         let selfPID = Int(ProcessInfo.processInfo.processIdentifier)
 
         // Universe: every running process's executable path (one `ps` call).
         // `comm` is only the fallback — daemons like redis/nginx rewrite their
         // process title ("redis-server 127.0.0.1:6379"), so the kernel's
         // proc_pidpath is the authoritative source for the on-disk binary.
-        guard let out = Shell.run("/bin/ps", ["-axo", "pid=,ppid=,comm="]) else {
-            return ([], [], [])
+        guard let out = Shell.complete("/bin/ps", ["-axo", "pid=,ppid=,comm="], timeout: 15), !out.isEmpty else {
+            return nil
         }
         var pidsByPath: [String: [Int]] = [:]
         var ppidByPID: [Int: Int] = [:]   // for folding worker trees under their root
@@ -647,11 +685,11 @@ enum SecurityScanner {
             guard pid != selfPID, path.hasPrefix("/"), !isSIPProtected(path) else { continue }
             pidsByPath[path, default: []].append(pid)
         }
-        guard !pidsByPath.isEmpty else { return ([], [], []) }
+        guard !pidsByPath.isEmpty else { return TrustScanResult() }
 
         // Established connections per pid (own-user visibility — the same
         // honest limitation as everywhere else unprivileged).
-        let connectedPIDs = establishedConnectionPIDs()
+        guard let connectedPIDs = establishedConnectionPIDs() else { return nil }
 
         // GUI identity: map an executable back to its app bundle so helpers
         // aggregate under the app and the display name (what the user sees,
@@ -811,7 +849,7 @@ enum SecurityScanner {
             case .recognized: break
             }
         }
-        return (suspect, unrecognized, keysSeen)
+        return TrustScanResult(suspect: suspect, unrecognized: unrecognized, keysSeen: keysSeen)
     }
 
     /// Paths SIP prevents anyone from modifying — Apple's by construction.
@@ -827,9 +865,9 @@ enum SecurityScanner {
 
     /// PIDs with at least one established TCP connection right now, from the
     /// same lsof tooling the listener scan uses (COMMAND PID USER … NAME).
-    private static func establishedConnectionPIDs() -> [Int: Int] {
-        guard let out = Shell.run("/usr/sbin/lsof", ["-nP", "-iTCP", "-sTCP:ESTABLISHED"]) else {
-            return [:]
+    private static func establishedConnectionPIDs() -> [Int: Int]? {
+        guard let out = Shell.complete("/usr/sbin/lsof", ["-nP", "-iTCP", "-sTCP:ESTABLISHED"], timeout: 15) else {
+            return nil
         }
         var counts: [Int: Int] = [:]
         for line in out.split(separator: "\n").dropFirst() {
@@ -868,18 +906,27 @@ enum SecurityScanner {
 
     // MARK: Persistence items
 
-    private static func persistenceItems() -> [PersistenceItem] {
-        let fm = FileManager.default
-        let home = fm.homeDirectoryForCurrentUser
-        let locations: [(String, URL)] = [
-            ("User LaunchAgents", home.appendingPathComponent("Library/LaunchAgents", isDirectory: true)),
-            ("LaunchAgents", URL(fileURLWithPath: "/Library/LaunchAgents", isDirectory: true)),
-            ("LaunchDaemons", URL(fileURLWithPath: "/Library/LaunchDaemons", isDirectory: true))
-        ]
+    static let persistenceLocations: [(name: String, dir: URL)] = [
+        ("User LaunchAgents", FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/LaunchAgents", isDirectory: true)),
+        ("LaunchAgents", URL(fileURLWithPath: "/Library/LaunchAgents", isDirectory: true)),
+        ("LaunchDaemons", URL(fileURLWithPath: "/Library/LaunchDaemons", isDirectory: true))
+    ]
 
-        var items: [PersistenceItem] = []
+    static func persistenceItems(
+        in locations: [(name: String, dir: URL)] = persistenceLocations
+    ) -> [String: [PersistenceItem]] {
+        var found: [String: [PersistenceItem]] = [:]
         for (locName, dir) in locations {
-            guard let entries = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { continue }
+            var items: [PersistenceItem] = []
+            let entries: [URL]
+            do {
+                entries = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+            } catch CocoaError.fileReadNoSuchFile {
+                entries = []   // never created: nothing starts from there
+            } catch {
+                continue
+            }
             for url in entries where url.pathExtension == "plist" {
                 let fileName = url.lastPathComponent
                 let key = "\(locName)|\(fileName)"
@@ -892,8 +939,9 @@ enum SecurityScanner {
                     fingerprint: ToolIdentity.launchFingerprint(program: plist.program, arguments: plist.arguments)
                 ))
             }
+            found[locName] = items
         }
-        return items
+        return found
     }
 
     /// Pull the human label and the launched program path out of a launchd
@@ -938,9 +986,9 @@ enum SecurityScanner {
             + "AND category == \"XPEvent.structured\")"
         // Process passes args directly (no shell), so the predicate's quotes
         // need no escaping here.
-        guard let out = Shell.run("/usr/bin/log",
+        guard let out = Shell.complete("/usr/bin/log",
             ["show", "--predicate", predicate, "--last", "30d", "--style", "ndjson"],
-            timeout: 30) else {
+            timeout: 30, successOnly: true) else {
             return XProtectStatus(
                 available: false, lastScan: nil, detections: [],
                 definitionsVersion: info.version, definitionsDate: info.date,
@@ -948,8 +996,23 @@ enum SecurityScanner {
             )
         }
 
+        let log = parseXProtectLog(out)
+        return XProtectStatus(
+            available: true, lastScan: log.lastScan, detections: log.detections,
+            definitionsVersion: info.version, definitionsDate: info.date,
+            automaticScans: info.autoScans, reportsResults: log.reportsResults
+        )
+    }
+
+    /// Reads `log show --style ndjson` output. A plain-text line counts as a
+    /// scan only once it says the scan finished, and says nothing about what was
+    /// found; only the structured events carry results.
+    static func parseXProtectLog(
+        _ out: String
+    ) -> (lastScan: Date?, detections: [XProtectDetection], reportsResults: Bool) {
         var lastScan: Date?
         var detections: [XProtectDetection] = []
+        var reportsResults = false
 
         for line in out.split(separator: "\n") {
             guard let data = line.data(using: .utf8),
@@ -957,7 +1020,12 @@ enum SecurityScanner {
             guard let tsString = event["timestamp"] as? String,
                   let date = parseLogDate(tsString) else { continue }
 
+            let isResult = event["category"] as? String == "XPEvent.structured"
+            let text = (event["eventMessage"] as? String ?? "").lowercased()
+            guard isResult || (text.contains("finished") && text.contains("scan")) else { continue }
             if date > (lastScan ?? .distantPast) { lastScan = date }
+            guard isResult else { continue }
+            reportsResults = true
 
             let imagePath = (event["processImagePath"] as? String)
                 ?? (event["senderImagePath"] as? String) ?? ""
@@ -981,12 +1049,7 @@ enum SecurityScanner {
                 date: date
             ))
         }
-
-        return XProtectStatus(
-            available: true, lastScan: lastScan, detections: detections,
-            definitionsVersion: info.version, definitionsDate: info.date,
-            automaticScans: info.autoScans
-        )
+        return (lastScan, detections, reportsResults)
     }
 
     /// Read XProtect version, install date, and auto-scan status. Prefers the
@@ -1068,13 +1131,31 @@ enum SecurityScanner {
 /// Not main-actor isolated by design — only called from the detached scan.
 enum Shell {
     static func run(_ path: String, _ args: [String], timeout: TimeInterval = 5) -> String? {
+        execute(path, args, timeout: timeout)?.output
+    }
+
+    /// Like `run`, but nil when the tool had to be stopped, whose output would be
+    /// cut short: for callers that would read missing lines as "nothing there".
+    /// Many tools exit non-zero just to say they found nothing; `successOnly` is
+    /// for the ones where that means failure.
+    static func complete(
+        _ path: String, _ args: [String], timeout: TimeInterval = 5, successOnly: Bool = false
+    ) -> String? {
+        guard let r = execute(path, args, timeout: timeout), r.exit != nil, !successOnly || r.exit == 0 else { return nil }
+        return r.output
+    }
+
+    /// `exit` is nil when the tool was killed rather than finishing.
+    private static func execute(
+        _ path: String, _ args: [String], timeout: TimeInterval
+    ) -> (output: String?, exit: Int32?)? {
         guard FileManager.default.isExecutableFile(atPath: path) else { return nil }
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: path)
         proc.arguments = args
         let outPipe = Pipe()
         proc.standardOutput = outPipe
-        proc.standardError = Pipe()
+        proc.standardError = FileHandle.nullDevice
 
         do {
             try proc.run()
@@ -1092,6 +1173,16 @@ enum Shell {
         let data = outPipe.fileHandleForReading.readDataToEndOfFile()
         proc.waitUntilExit()
         watchdog.cancel()
-        return String(data: data, encoding: .utf8)
+        return (String(data: data, encoding: .utf8),
+                proc.terminationReason == .exit ? proc.terminationStatus : nil)
+    }
+}
+
+extension Publisher where Failure == Never {
+    /// Delivers once the change has taken effect. `@Published` announces a value
+    /// just before storing it, so a subscriber that reads the property back (as
+    /// ours do, through helpers) would act on the old setting.
+    func afterChange() -> some Publisher<Output, Never> {
+        receive(on: DispatchQueue.main)
     }
 }
