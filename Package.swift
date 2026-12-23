@@ -24,6 +24,13 @@ let package = Package(
                 // Makefile embeds it in MojoPulse.app/Contents/Frameworks.
                 .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])
             ]
+        ),
+        // Pure-logic tests only (`swift test`). `swift build` and the Makefile
+        // never build this target, so releases don't depend on it.
+        .testTarget(
+            name: "MojoPulseTests",
+            dependencies: ["MojoPulse"],
+            path: "Tests/MojoPulseTests"
         )
     ]
 )

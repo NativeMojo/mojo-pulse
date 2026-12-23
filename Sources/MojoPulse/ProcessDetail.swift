@@ -41,6 +41,27 @@ enum AppStoreLookup {
 
     @MainActor private static var cache: [String: Outcome] = [:]
 
+    /// The bundle ID worth asking Apple's catalog about — only when the binary's
+    /// own signature is App Store class. A bundle ID is plain text anyone can
+    /// copy into an Info.plist; without this gate a fake would inherit the real
+    /// app's "Verified" seller.
+    static func sellerLookupID(label: TrustLabel, bundleID: String?) -> String? {
+        guard case .macAppStore = label, let bundleID, !bundleID.isEmpty else { return nil }
+        return bundleID
+    }
+
+    /// Catalog seller for the app that owns `path`, or nil unless its signature
+    /// backs the claim.
+    @MainActor
+    static func verifiedSeller(forExecutable path: String) async -> String? {
+        let id = await Task.detached {
+            sellerLookupID(label: ProcessTrust.evaluate(path: path).label,
+                           bundleID: AppBundle.bundleID(forExecutable: path))
+        }.value
+        guard let id, case .found(_, let seller) = await verify(bundleID: id) else { return nil }
+        return seller
+    }
+
     @MainActor
     static func verify(bundleID: String) async -> Outcome {
         if let hit = cache[bundleID] { return hit }
@@ -159,30 +180,25 @@ enum ProcessDetailFetcher {
         guard let out = runMerged("/usr/bin/codesign", ["-dv", "--verbose=2", path]),
               !out.isEmpty else { return "Unknown" }
 
-        if out.contains("not signed at all") { return "Not signed" }
-        if out.contains("adhoc") { return "Ad-hoc (unsigned)" }
+        return signerSummary(codesignReport: out)
+    }
 
-        let lines = out.split(separator: "\n").map(String.init)
-        let authorities = lines.compactMap {
-            $0.hasPrefix("Authority=") ? String($0.dropFirst("Authority=".count)) : nil
+    /// Pure half of `codesignSummary`. Uses ProcessTrust's classifier so the
+    /// two views can't disagree about who signed something.
+    static func signerSummary(codesignReport out: String) -> String {
+        let info = ProcessTrust.classify(codesignReport: out)
+        switch info.label {
+        case .unsigned: return "Not signed"
+        case .adhoc: return "Ad-hoc (unsigned)"
+        case .developerID(let who): return "Developer ID: " + who
+        case .macAppStore: return info.teamID.map { "Mac App Store · Team \($0)" } ?? "Mac App Store"
+        case .apple: return "Apple"
+        case .unknown:
+            // Name the raw leaf — it's the only identity there is.
+            return out.split(separator: "\n")
+                .first { $0.hasPrefix("Authority=") }
+                .map { String($0.dropFirst("Authority=".count)) } ?? "Unknown"
         }
-        let team = lines.first(where: { $0.hasPrefix("TeamIdentifier=") })
-            .map { String($0.dropFirst("TeamIdentifier=".count)) }
-            .flatMap { $0 == "not set" ? nil : $0 }
-        guard let leaf = authorities.first else { return "Unknown" }
-
-        // Exact leaf match — "Apple Mac OS Application Signing" is the App Store
-        // signer (Apple re-signs every App Store app), NOT Apple authoring it, so
-        // it must be checked before any "contains Apple" heuristic. Genuine Apple
-        // system code signs as "Software Signing".
-        if leaf.hasPrefix("Developer ID Application: ") {
-            return "Developer ID: " + String(leaf.dropFirst("Developer ID Application: ".count))
-        }
-        if leaf == "Apple Mac OS Application Signing" {
-            return team.map { "Mac App Store · Team \($0)" } ?? "Mac App Store"
-        }
-        if leaf == "Software Signing" { return "Apple" }
-        return leaf
     }
 
     /// Like `Shell.run` but merges stderr into stdout — `codesign -dv` writes its

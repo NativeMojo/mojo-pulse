@@ -3570,9 +3570,10 @@ struct IncidentDetailView: View {
             appIcon = sized(NSWorkspace.shared.icon(forFile: bundle.path))
         }
 
-        // App Store seller, when the subject resolves to an App Store bundle.
-        if let path = subjectPath, let bid = AppBundle.bundleID(forExecutable: path) {
-            if case .found(_, let s) = await AppStoreLookup.verify(bundleID: bid) { seller = s }
+        // App Store seller, only when the subject's own signature is App Store
+        // class — a matching bundle ID alone proves nothing.
+        if let path = subjectPath {
+            seller = await AppStoreLookup.verifiedSeller(forExecutable: path)
         }
     }
 

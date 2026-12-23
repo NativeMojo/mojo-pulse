@@ -93,9 +93,27 @@ enum ProcessTrust {
     }
 
     private static func compute(_ path: String) -> TrustInfo {
-        guard let out = runMerged("/usr/bin/codesign", ["-dv", "--verbose=2", path]), !out.isEmpty else {
+        guard let out = runMerged("/usr/bin/codesign", ["-dv", "--verbose=2", path]) else {
             return .unknown
         }
+        return classify(codesignReport: out)
+    }
+
+    /// Leaf certificates Apple signs its own code with. macOS 26 moved system
+    /// apps to "macOS Software Signing"; Safari and older releases still carry
+    /// "Software Signing".
+    private static let appleLeaves: Set<String> = ["Software Signing", "macOS Software Signing"]
+
+    /// Leaf certificates Apple re-signs App Store apps with. The second is an
+    /// iOS/iPadOS app running on Apple silicon — still App Store-vouched code
+    /// (WhatsApp et al).
+    private static let appStoreLeaves: Set<String> = [
+        "Apple Mac OS Application Signing", "Apple iPhone OS Application Signing"
+    ]
+
+    /// Pure: turns a `codesign -dv --verbose=2` report into a trust class.
+    static func classify(codesignReport out: String) -> TrustInfo {
+        guard !out.isEmpty else { return .unknown }
         if out.contains("not signed at all") {
             return TrustInfo(label: .unsigned, teamID: nil, hardenedRuntime: false, notarized: false)
         }
@@ -111,20 +129,21 @@ enum ProcessTrust {
         let notarized = out.contains("Notarization Ticket=stapled")
         let adhoc = out.contains("adhoc")
 
+        // Apple and App Store leaves only count when the chain ends at Apple's
+        // root: anyone can self-sign with a certificate *named* "Software
+        // Signing", and the wider the list of accepted names, the more that
+        // matters.
+        let appleRooted = authorities.last == "Apple Root CA"
+
         let label: TrustLabel
         if let leaf = authorities.first {
-            // Exact leaf match, and check App Store BEFORE Apple: a Mac App Store
-            // app's leaf is "Apple Mac OS Application Signing" (Apple re-signs every
-            // App Store app) — that contains "Apple" but the developer is the team,
-            // not Apple. Genuine Apple system code signs as "Software Signing".
+            // Exact leaf match, never "contains Apple": an App Store app's leaf
+            // names Apple too, but the developer is the team, not Apple.
             if leaf.hasPrefix("Developer ID Application: ") {
                 label = .developerID(String(leaf.dropFirst("Developer ID Application: ".count)))
-            } else if leaf == "Apple Mac OS Application Signing"
-                        || leaf == "Apple iPhone OS Application Signing" {
-                // The second leaf is an iOS/iPadOS app running on Apple
-                // silicon — still App Store-vouched code (WhatsApp et al).
+            } else if appStoreLeaves.contains(leaf), appleRooted {
                 label = .macAppStore
-            } else if leaf == "Software Signing" {
+            } else if appleLeaves.contains(leaf), appleRooted {
                 label = .apple
             } else if adhoc {
                 label = .adhoc

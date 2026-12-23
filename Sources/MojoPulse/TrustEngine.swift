@@ -184,8 +184,8 @@ enum TrustEvaluator {
         ("TeamViewer", "H7UGFBUGV6")
     ]
 
-    /// Apple-branded app names that must be signed by Apple itself (system
-    /// "Software Signing") or the Mac App Store. A GUI app wearing one of
+    /// Apple-branded app names that must be signed by Apple itself
+    /// (`TrustLabel.apple`) or the Mac App Store. A GUI app wearing one of
     /// these names with any other signature is impersonating it.
     static let appleBrands: Set<String> = [
         "Safari", "Finder", "Mail", "Messages", "FaceTime", "Photos",
