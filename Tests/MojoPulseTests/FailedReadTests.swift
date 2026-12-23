@@ -70,15 +70,15 @@ private let ssh = ExposedService(name: "Remote Login (SSH)", port: 22)
 /// The collector around those scans, with its baselines in throwaway defaults.
 @MainActor
 @Suite struct SecurityCollectorTests {
-    private let name = "pulse-tests-\(UUID().uuidString)"
+    /// A path rather than a name, so nothing lands in ~/Library/Preferences.
+    private let file = FileManager.default.temporaryDirectory.appendingPathComponent("pulse-tests-\(UUID().uuidString)")
     private let baseline: SecurityBaselineStore
     private let trust: TrustBaselineStore
     private let settings: Settings
     private let collector: SecurityCollector
 
     init() throws {
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defaults.removePersistentDomain(forName: name)
+        let defaults = try #require(UserDefaults(suiteName: file.path))
         baseline = SecurityBaselineStore(defaults: defaults)
         trust = TrustBaselineStore(defaults: defaults)
         settings = Settings(defaults: defaults)
@@ -90,7 +90,10 @@ private let ssh = ExposedService(name: "Remote Login (SSH)", port: 22)
         collector.apply(raw, baselineKeys: baseline.knownKeys(), baselineSeeded: baseline.isSeeded)
     }
 
-    private func cleanUp() { UserDefaults().removePersistentDomain(forName: name) }
+    private func cleanUp() {
+        UserDefaults().removePersistentDomain(forName: file.path)
+        try? FileManager.default.removeItem(at: file.appendingPathExtension("plist"))
+    }
 
     @Test("The first reading is adopted only once everything could be read")
     func seeding() {
