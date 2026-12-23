@@ -174,26 +174,42 @@ extension GeoInfo {
 /// race-free off the main thread. Network concurrency is bounded by the
 /// session's `httpMaximumConnectionsPerHost`, so the model can request many
 /// IPs at once without hammering mojoverify; identical in-flight requests are
-/// coalesced. Failures are negative-cached briefly so a dead/blocked endpoint
-/// isn't retried on every refresh.
+/// coalesced. An address that fails isn't retried for a few minutes, and when
+/// the service itself keeps refusing, `ServiceBackoff` stops asking altogether.
 actor GeoIPClient {
     static let shared = GeoIPClient()
 
-    private let session: URLSession
+    private let send: LookupTransport.Send
+    private let apiKey: @Sendable () -> String
     private let endpoint = "https://api.mojoverify.com/api/system/geoip/lookup"
     private var cache: [String: GeoInfo] = [:]
     private var negativeUntil: [String: Date] = [:]
-    private var inFlight: [String: Task<GeoInfo?, Never>] = [:]
+    private var inFlight: [String: Task<Result<GeoInfo, LookupError>, Never>] = [:]
     private let negativeCooldown: TimeInterval = 300
+    private var backoff = ServiceBackoff()
+    private var log: ServiceLog
     private var database: Database?
 
-    init() {
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.timeoutIntervalForRequest = 6
-        cfg.timeoutIntervalForResource = 12
-        cfg.httpMaximumConnectionsPerHost = 4
-        cfg.waitsForConnectivity = false
-        session = URLSession(configuration: cfg)
+    /// Why lookups are failing right now, nil while they work. For screens that
+    /// want to say so instead of waiting forever.
+    private(set) var currentProblem: LookupError?
+
+    init(send: LookupTransport.Send? = nil,
+         apiKey: @escaping @Sendable () -> String = { Secrets.mojoverifyAPIKey },
+         log: ServiceLog = ServiceLog(name: "MojoVerify address lookups")) {
+        self.apiKey = apiKey
+        self.log = log
+        if let send {
+            self.send = send
+        } else {
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.timeoutIntervalForRequest = 6
+            cfg.timeoutIntervalForResource = 12
+            cfg.httpMaximumConnectionsPerHost = 4
+            cfg.waitsForConnectivity = false
+            let session = URLSession(configuration: cfg)
+            self.send = { try await session.data(for: $0) }
+        }
     }
 
     /// Wire in the SQLite cache (call once at launch). Preloads every non-expired
@@ -213,48 +229,69 @@ actor GeoIPClient {
     /// Synchronous cache peek (no network) — for painting rows we already know.
     func cached(_ ip: String) -> GeoInfo? { cache[ip] }
 
-    /// Returns cached result, an in-flight result, or performs the lookup.
-    /// nil if there's no API key, the IP is being negative-cached, or the
-    /// request fails.
+    /// `result(for:)` for callers that only care whether there's an answer.
     func lookup(_ ip: String) async -> GeoInfo? {
+        try? await result(for: ip).get()
+    }
+
+    /// Returns the cached result, an in-flight one, or performs the lookup.
+    /// `userInitiated` means someone typed this address and is waiting: it always
+    /// gets a real attempt, even while background lookups are on hold.
+    func result(for ip: String, userInitiated: Bool = false, now: Date = Date()) async -> Result<GeoInfo, LookupError> {
         // Defense in depth: the egress chokepoint enforces the privacy invariant
         // itself, so no caller can ever send a private/LAN IP off the Mac even
         // if it forgets to filter.
-        guard IPClass.isPublic(ip) else { return nil }
-        if let hit = cache[ip] { return hit }
-        if let until = negativeUntil[ip], until > Date() { return nil }
+        guard IPClass.isPublic(ip) else { return .failure(.notPublic) }
+        if let hit = cache[ip] { return .success(hit) }
         if let existing = inFlight[ip] { return await existing.value }
 
-        let key = Secrets.mojoverifyAPIKey
-        guard !key.isEmpty else { return nil }
+        let key = apiKey()
+        guard !key.isEmpty else {
+            finish(.noKey)
+            return .failure(.noKey)
+        }
+        if !userInitiated {
+            if let until = negativeUntil[ip], until > now { return .failure(.onHold) }
+            guard backoff.admit(at: now) else { return .failure(.onHold) }
+        }
 
         // Fetch and persist inside one task. Database is thread-safe (@unchecked
         // Sendable, serialized handle), so writing the cache off-actor is fine.
         let db = database
-        let task = Task<GeoInfo?, Never> { [session, endpoint] in
-            guard let f = await Self.fetch(ip: ip, key: key, session: session, endpoint: endpoint) else {
-                return nil
+        let task = Task<Result<GeoInfo, LookupError>, Never> { [send, endpoint] in
+            guard let request = Self.request(ip: ip, key: key, endpoint: endpoint) else { return .failure(.badResponse) }
+            return await LookupTransport.fetch(request, via: send).map { payload in
+                let info = GeoInfo(ip: ip, data: LookupTransport.object(payload))
+                let expires = info.expiresAt ?? Date().addingTimeInterval(30 * 86_400)
+                try? db?.geoipPut(ip: ip, payload: String(decoding: payload, as: UTF8.self), expires: expires)
+                return info
             }
-            let expires = f.info.expiresAt ?? Date().addingTimeInterval(30 * 86_400)
-            try? db?.geoipPut(ip: ip, payload: f.payload, expires: expires)
-            return f.info
         }
         inFlight[ip] = task
         let result = await task.value
         inFlight[ip] = nil
 
-        if let result {
-            cache[ip] = result
-        } else {
-            negativeUntil[ip] = Date().addingTimeInterval(negativeCooldown)
+        switch result {
+        case .success(let info):
+            cache[ip] = info
+            negativeUntil[ip] = nil
+            backoff.succeeded()
+            finish(nil)
+        case .failure(let error):
+            negativeUntil = negativeUntil.filter { $0.value > now }
+            negativeUntil[ip] = now.addingTimeInterval(negativeCooldown)
+            backoff.failed(error, at: now)
+            finish(error)
         }
         return result
     }
 
-    private struct Fetched { let info: GeoInfo; let payload: String }
+    private func finish(_ error: LookupError?) {
+        currentProblem = error
+        log.note(error)
+    }
 
-    private static func fetch(ip: String, key: String,
-                             session: URLSession, endpoint: String) async -> Fetched? {
+    private static func request(ip: String, key: String, endpoint: String) -> URLRequest? {
         guard var comps = URLComponents(string: endpoint) else { return nil }
         comps.queryItems = [URLQueryItem(name: "ip", value: ip)]
         guard let url = comps.url else { return nil }
@@ -262,15 +299,6 @@ actor GeoIPClient {
         req.timeoutInterval = 6
         req.setValue("apikey \(key)", forHTTPHeaderField: "Authorization")
         req.setValue("MojoPulse", forHTTPHeaderField: "User-Agent")
-        guard let (data, resp) = try? await session.data(for: req),
-              let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let d = obj["data"] as? [String: Any] else {
-            return nil
-        }
-        // Re-serialize just the data object for the persistent cache.
-        let payload = (try? JSONSerialization.data(withJSONObject: d))
-            .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-        return Fetched(info: GeoInfo(ip: ip, data: d), payload: payload)
+        return req
     }
 }

@@ -180,41 +180,58 @@ private extension Optional where Wrapped == String {
     }
 }
 
-enum DomainLookupError: Error {
-    case noKey, notAuthorized, network, badResponse
-
-    var message: String {
+extension LookupError {
+    /// What the Domain Lookup window says.
+    var domainMessage: String {
         switch self {
         case .noKey: return "This build has no mojoverify API key."
         case .notAuthorized: return "This build's API key isn't authorized for domain lookups yet."
         case .network: return "Couldn't reach mojoverify — check your connection."
-        case .badResponse: return "No data came back for that domain."
+        // A server error isn't the domain's fault, but saying so needs new
+        // wording, which waits for the redesign.
+        case .server, .rateLimited, .onHold, .notFound, .badResponse, .notPublic:
+            return "No data came back for that domain."
         }
     }
 }
 
 /// Fetches domain reports from mojoverify. Reuses the same `Authorization: apikey`
-/// scheme as the GeoIP client. On-demand only (the user types a domain), with a
-/// small in-memory session cache so re-looking-up the same domain is instant.
+/// scheme as the GeoIP client. On-demand only (the user types a domain), so there
+/// is nothing to back off from: each request is one someone asked for. A small
+/// in-memory session cache makes re-looking-up the same domain instant.
 actor DomainLookupClient {
     static let shared = DomainLookupClient()
 
-    private let session: URLSession
+    private let send: LookupTransport.Send
+    private let apiKey: @Sendable () -> String
     private let endpoint = "https://api.mojoverify.com/api/tools/domain/lookup"
     private var cache: [String: DomainReport] = [:]
+    private var log: ServiceLog
 
-    init() {
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.timeoutIntervalForRequest = 15
-        cfg.timeoutIntervalForResource = 25
-        cfg.waitsForConnectivity = false
-        session = URLSession(configuration: cfg)
+    init(send: LookupTransport.Send? = nil,
+         apiKey: @escaping @Sendable () -> String = { Secrets.mojoverifyAPIKey },
+         log: ServiceLog = ServiceLog(name: "MojoVerify domain lookups")) {
+        self.apiKey = apiKey
+        self.log = log
+        if let send {
+            self.send = send
+        } else {
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.timeoutIntervalForRequest = 15
+            cfg.timeoutIntervalForResource = 25
+            cfg.waitsForConnectivity = false
+            let session = URLSession(configuration: cfg)
+            self.send = { try await session.data(for: $0) }
+        }
     }
 
-    func lookup(_ domain: String) async -> Result<DomainReport, DomainLookupError> {
+    func lookup(_ domain: String) async -> Result<DomainReport, LookupError> {
         if let hit = cache[domain] { return .success(hit) }
-        let key = Secrets.mojoverifyAPIKey
-        guard !key.isEmpty else { return .failure(.noKey) }
+        let key = apiKey()
+        guard !key.isEmpty else {
+            log.note(.noKey)
+            return .failure(.noKey)
+        }
         guard let url = URL(string: endpoint) else { return .failure(.badResponse) }
 
         var req = URLRequest(url: url)
@@ -224,19 +241,18 @@ actor DomainLookupClient {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["domain": domain])
 
-        guard let (data, resp) = try? await session.data(for: req),
-              let http = resp as? HTTPURLResponse else {
-            return .failure(.network)
+        switch await LookupTransport.fetch(req, via: send) {
+        case .failure(let error):
+            // Closing the window or typing another domain cancels the request;
+            // that's not the service failing.
+            if !Task.isCancelled { log.note(error) }
+            return .failure(error)
+        case .success(let payload):
+            log.note(nil)
+            let report = DomainReport(domain: domain, data: LookupTransport.object(payload))
+            cache[domain] = report
+            return .success(report)
         }
-        if http.statusCode == 401 || http.statusCode == 403 { return .failure(.notAuthorized) }
-        guard (200..<300).contains(http.statusCode),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let d = obj["data"] as? [String: Any] else {
-            return .failure(.badResponse)
-        }
-        let report = DomainReport(domain: domain, data: d)
-        cache[domain] = report
-        return .success(report)
     }
 }
 
@@ -265,7 +281,7 @@ final class DomainLookupModel: ObservableObject {
             guard let self, !Task.isCancelled else { return }
             switch result {
             case .success(let report): self.state = .loaded(report)
-            case .failure(let error): self.state = .failed(error.message)
+            case .failure(let error): self.state = .failed(error.domainMessage)
             }
         }
     }

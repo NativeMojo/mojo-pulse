@@ -53,7 +53,7 @@ final class IPLookupModel: ObservableObject {
         task?.cancel()
         state = .loading
         task = Task { [weak self] in
-            let info = await GeoIPClient.shared.lookup(ip)
+            let info = try? await GeoIPClient.shared.result(for: ip, userInitiated: true).get()
             guard let self, !Task.isCancelled else { return }
             self.state = info.map(State.loaded) ?? .failed("Couldn't look up that IP right now.")
         }
