@@ -32,11 +32,42 @@ final class ScanCounters: @unchecked Sendable {
     private var _bytes: Int64 = 0
     private var _path = ""
 
+    /// Per scan, like the tally itself.
+    let shared = SharedStorageLedger()
+
     func add(bytes: Int64) { lock.lock(); _items += 1; _bytes += bytes; lock.unlock() }
     func enter(path: String) { lock.lock(); _path = path; lock.unlock() }
     var snapshot: (items: Int, bytes: Int64, path: String) {
         lock.lock(); defer { lock.unlock() }
         return (_items, _bytes, _path)
+    }
+}
+
+/// Remembers storage already counted in one scan, so files that share blocks add
+/// them once — the way `du` treats hard links, extended to APFS clones.
+///
+/// A clone that has since been edited has content of its own and is counted in
+/// full, even where some blocks are still shared: macOS says how much is shared
+/// but not with whom, and guessing would hide space that's really in use.
+final class SharedStorageLedger: @unchecked Sendable {
+    private struct Key: Hashable {
+        let device: Int32
+        let id: UInt64
+        let isContent: Bool
+    }
+    private let lock = NSLock()
+    private var seen: Set<Key> = []
+
+    /// Whether this file's storage hasn't been counted yet; marks it counted.
+    /// `contentID` is the same for identical clones, nil where the file system
+    /// doesn't clone.
+    func claim(path: String, contentID: Int64?) -> Bool {
+        var st = stat()
+        guard lstat(path, &st) == 0 else { return true }
+        lock.lock(); defer { lock.unlock() }
+        guard seen.insert(Key(device: st.st_dev, id: UInt64(st.st_ino), isContent: false)).inserted else { return false }
+        guard let contentID else { return true }
+        return seen.insert(Key(device: st.st_dev, id: UInt64(bitPattern: contentID), isContent: true)).inserted
     }
 }
 
@@ -46,7 +77,8 @@ final class ScanCounters: @unchecked Sendable {
 enum DiskScanner {
     static let keys: [URLResourceKey] = [
         .isDirectoryKey, .isRegularFileKey, .isPackageKey, .isSymbolicLinkKey,
-        .totalFileAllocatedSizeKey, .fileAllocatedSizeKey
+        .totalFileAllocatedSizeKey, .fileAllocatedSizeKey,
+        .linkCountKey, .mayShareFileContentKey, .fileContentIdentifierKey
     ]
     static let keySet = Set(keys)
 
@@ -101,22 +133,27 @@ enum DiskScanner {
             }
             return makeDir(url: url, name: name, rawChildren: raw)
         } else {
-            let size = isPackage ? bundleSize(url, isCancelled: isCancelled) : allocated(rv)
+            let size = isPackage ? bundleSize(url, counters: counters, isCancelled: isCancelled)
+                : allocated(url, rv, counters.shared)
             counters.add(bytes: size)
             return DiskNode(url: url, name: name, isDirectory: isDir, size: size, children: [])
         }
     }
 
-    private static func allocated(_ rv: URLResourceValues) -> Int64 {
-        Int64(rv.totalFileAllocatedSize ?? rv.fileAllocatedSize ?? 0)
+    /// Bytes this file adds to the total: 0 when its storage was already counted
+    /// under another name.
+    private static func allocated(_ url: URL, _ rv: URLResourceValues, _ shared: SharedStorageLedger) -> Int64 {
+        let size = Int64(rv.totalFileAllocatedSize ?? rv.fileAllocatedSize ?? 0)
+        guard size > 0, (rv.linkCount ?? 1) > 1 || rv.mayShareFileContent == true else { return size }
+        return shared.claim(path: url.path, contentID: rv.fileContentIdentifier) ? size : 0
     }
 
-    private static func bundleSize(_ url: URL, isCancelled: () -> Bool) -> Int64 {
+    private static func bundleSize(_ url: URL, counters: ScanCounters, isCancelled: () -> Bool) -> Int64 {
         var total: Int64 = 0
         if let en = FileManager.default.enumerator(at: url, includingPropertiesForKeys: keys, options: []) {
             for case let f as URL in en {
                 if isCancelled() { break }
-                if let rv = try? f.resourceValues(forKeys: keySet) { total += allocated(rv) }
+                if let rv = try? f.resourceValues(forKeys: keySet) { total += allocated(f, rv, counters.shared) }
             }
         }
         return total
@@ -179,7 +216,7 @@ final class DiskUsageModel: ObservableObject {
     private(set) var rootURL = FileManager.default.homeDirectoryForCurrentUser
     private var task: Task<Void, Never>?
     private var pollTimer: Timer?
-    private let counters = ScanCounters()
+    private var counters = ScanCounters()
 
     // MARK: Lifecycle
 
@@ -211,6 +248,7 @@ final class DiskUsageModel: ObservableObject {
         phase = .scanning
         scanMessage = "Scanning \(rootDisplayName)…"
         items = 0; bytes = 0; currentPath = ""
+        counters = ScanCounters()
         // Keep any existing tree in place while (re)scanning so cancelling a
         // rescan restores what was on screen instead of clearing it.
         startPolling()
