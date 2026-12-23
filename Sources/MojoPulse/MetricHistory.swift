@@ -249,11 +249,16 @@ final class MetricHistoryStore: ObservableObject {
     /// Persisted rollups for a metric over a range, re-bucketed to the range's
     /// granularity. Empty for `.live` (callers use the in-memory series there).
     func rollups(_ key: String, range: HistoryRange, now: Date = Date()) -> [MetricRollupRow] {
-        guard let database, !range.isLive else { return [] }
-        let rows = (try? database.fetchMetricRollups(metric: key, since: now.addingTimeInterval(-range.window))) ?? []
-        guard range.bucket > 60 else { return rows }
+        guard !range.isLive else { return [] }
+        return rollups(key, window: range.window, bucket: range.bucket, now: now)
+    }
 
-        let b = range.bucket
+    /// The same for a chart with its own fixed span rather than a range picker.
+    func rollups(_ key: String, window: TimeInterval, bucket b: TimeInterval, now: Date = Date()) -> [MetricRollupRow] {
+        guard let database else { return [] }
+        let rows = (try? database.fetchMetricRollups(metric: key, since: now.addingTimeInterval(-window))) ?? []
+        guard b > 60 else { return rows }
+
         var grouped: [Int: Acc] = [:]
         var order: [Int] = []
         for r in rows {

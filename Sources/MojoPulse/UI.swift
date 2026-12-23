@@ -1012,16 +1012,9 @@ struct PopoverView: View {
     /// is genuinely busy, name who (the folded app family the user thinks
     /// in), because "what is eating my machine" is the whole question.
     private var cpuRowSub: String {
-        let cpu = system.current.cpuPercent
-        let gpu = system.current.engines.gpuUtilPercent ?? 0
-        if cpu >= 150 {
-            if let top = processes.current.topGroupsByCPU.first, top.cpuPercent >= cpu * 0.4 {
-                return "\(top.name) is most of it"
-            }
-            return "working hard"
-        }
-        if gpu >= 60 { return "GPU busy" }
-        return system.current.engines.gpuUtilPercent != nil ? "both quiet" : "quiet"
+        CPURowAnswer.text(cpuPercent: system.current.cpuPercent,
+                          gpuPercent: system.current.engines.gpuUtilPercent,
+                          processes: processes.current)
     }
 
     private var memoryRowLabel: some View {
@@ -1138,14 +1131,14 @@ struct PopoverView: View {
     }
 
     private var diskRowLabel: some View {
-        let parts = sizeParts(system.current.diskFreeBytes)
+        let parts = StorageSize.parts(system.current.diskFreeBytes)
         let value = Text(parts.0)
             .font(.system(size: 13.5, weight: .semibold).monospacedDigit())
             .foregroundColor(.primary)
             + Text(" \(parts.1) free").font(.system(size: 9)).foregroundColor(.secondary)
         let firing = firingColor(for: .disk)
         let tight = (diskFillRatio ?? 0) >= 0.9
-        let total = sizeParts(system.current.diskTotalBytes)
+        let total = StorageSize.parts(system.current.diskTotalBytes)
         return vitalRowLabel(
             icon: "internaldrive", label: "Disk",
             sub: "of \(total.0) \(total.1)" + (tight ? " · getting full" : ""),
@@ -1456,6 +1449,8 @@ struct PopoverView: View {
         return v < 10 ? String(format: "%.1f GB", v) : "\(Int(v.rounded())) GB"
     }
 
+    /// Memory-style units (1 GB = 1024³), as Activity Monitor uses for RAM and
+    /// swap. Disk space goes through `StorageSize`.
     private func sizeParts(_ bytes: UInt64) -> (String, String) {
         let gb = Double(bytes) / 1_073_741_824
         if gb >= 1024 { return (String(format: "%.1f", gb / 1024), "TB") }
@@ -3610,7 +3605,7 @@ struct IncidentDetailView: View {
         if record.isActive, let evidence = record.evidenceAt {
             return "happened \(RelativeTime.short(from: evidence, to: now))"
         }
-        return record.isActive ? "active now" : "resolved \(RelativeTime.short(from: record.startedAt, to: now))"
+        return record.isActive ? "active now" : "resolved \(RelativeTime.short(from: record.endedAt ?? record.startedAt, to: now))"
     }
     private var statusChip: String { record.isActive ? severityName : "Resolved" }
 

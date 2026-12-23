@@ -164,7 +164,9 @@ final class SignalAggregator {
         system.sample(now: now)
         wifi.sample(now: now)
 
-        history.record(system.current, at: now)
+        // The first moments after launch have no CPU or network rate yet; a
+        // chart shouldn't show that as a dip to zero.
+        if system.hasRates { history.record(system.current, at: now) }
 
         // Per-process sampling is gated: only when the system is busy (so an
         // incident may need to name a culprit) or a process-showing UI surface

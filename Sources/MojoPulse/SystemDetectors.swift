@@ -350,7 +350,7 @@ final class BatteryDetector: Detector {
 final class DiskDetector: Detector {
     let id = "disk.free"
 
-    private let absoluteIssueBytes: UInt64 = 5 * 1_073_741_824  // 5 GB
+    private let absoluteIssueBytes = UInt64(5 * StorageSize.gigabyte)
 
     func evaluate(signals: Signals) -> Incident? {
         let s = signals.system
@@ -368,7 +368,7 @@ final class DiskDetector: Detector {
 
     private func makeIncident(_ sev: IncidentSeverity, _ key: String, signals: Signals) -> Incident {
         let s = signals.system
-        let freeGB = Double(s.diskFreeBytes) / 1_073_741_824
+        let freeGB = Double(s.diskFreeBytes) / StorageSize.gigabyte
         return Incident(
             category: .disk,
             severity: sev,

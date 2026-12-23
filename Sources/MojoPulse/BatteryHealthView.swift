@@ -547,7 +547,7 @@ struct BatteryHealthView: View {
                 name: part.label ?? "Battery",
                 color: seriesColor(part.label),
                 dashed: part.label == "Case",
-                points: metricHistory.rollups(key, range: .day)
+                points: metricHistory.rollups(key, window: 24 * 3600, bucket: 15 * 60)
             )
         }
     }

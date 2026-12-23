@@ -13,9 +13,9 @@ import IOKit.ps
 ///
 /// - **Stateful for delta-based metrics.** CPU% and net bytes/sec require
 ///   comparing two consecutive samples. We hold the previous sample on the
-///   collector and compute the delta inside `sample()`. The first call
-///   after `start()` therefore returns 0% for both — by design, so we never
-///   fabricate a delta against a phantom prior sample.
+///   collector and compute the delta inside `sample()`. Until enough time has
+///   passed for a real one, both read 0 and `hasRates` is false — by design, so
+///   we never fabricate a delta against a phantom prior sample.
 ///
 /// - **Memory pressure via DispatchSource.** The kernel has a real
 ///   "warn/critical" signal we can subscribe to (no polling), and it
@@ -30,8 +30,18 @@ import IOKit.ps
 final class SystemCollector: ObservableObject {
     @Published private(set) var current: SystemSnapshot = .empty
 
-    private var prevCPU: host_cpu_load_info_data_t?
-    private var prevNet: (bytesIn: UInt64, bytesOut: UInt64, ts: Date)?
+    private var prevCPU: (ticks: CPUTicks, at: ContinuousClock.Instant)?
+    private var prevNet: (bytesIn: UInt64, bytesOut: UInt64, at: ContinuousClock.Instant)?
+
+    /// Shortest interval a rate is computed over. The kernel refreshes its CPU
+    /// counters only every few hundred milliseconds, so two reads closer than
+    /// that see no change (which used to chart as 0%) or a meaningless sliver.
+    /// Samples inside the interval repeat the last rate, and the next one covers
+    /// the whole stretch.
+    private static let minRateInterval: Duration = .seconds(1)
+
+    /// Whether `current` holds a measured CPU and network rate yet.
+    private(set) var hasRates = false
 
     /// Cached pressure level updated by the dispatch source. Polled in
     /// `sample()`; the dispatch handler below is the only writer.
@@ -62,11 +72,10 @@ final class SystemCollector: ObservableObject {
         src.activate()
         pressureSource = src
 
-        // Prime delta-based metrics so the first user-visible sample isn't
-        // wildly inaccurate. We discard the result here — sample() will fill
-        // `current` properly on the next call.
-        _ = readCPUTicks()
-        prevNet = readNetBytes(now: Date())
+        // Prime delta-based metrics so the first rate has something to be
+        // measured against.
+        prevCPU = readCPUTicks().map { ($0, .now) }
+        prevNet = readNetBytes().map { ($0.bytesIn, $0.bytesOut, .now) }
     }
 
     func stop() {
@@ -83,7 +92,7 @@ final class SystemCollector: ObservableObject {
         let swap = readSwap()
         let battery = readBattery()
         let disk = readDisk()
-        let net = sampleNet(now: now)
+        let net = sampleNet()
         let thermal = sampleThermal(now: now)
         let engines = engineSampler.sample()
 
@@ -129,20 +138,34 @@ final class SystemCollector: ObservableObject {
 
     // MARK: - CPU
 
-    private func sampleCPU() -> Double {
-        guard let now = readCPUTicks() else { return current.cpuPercent }
-        defer { prevCPU = now }
-        guard let prev = prevCPU else { return 0 }
-        let user   = Double(now.cpu_ticks.0 &- prev.cpu_ticks.0)
-        let system = Double(now.cpu_ticks.1 &- prev.cpu_ticks.1)
-        let idle   = Double(now.cpu_ticks.2 &- prev.cpu_ticks.2)
-        let nice   = Double(now.cpu_ticks.3 &- prev.cpu_ticks.3)
-        let total = user + system + idle + nice
-        guard total > 0 else { return 0 }
-        return ((user + system + nice) / total) * 100.0
+    /// Cumulative CPU ticks since boot. The kernel's counters are 32-bit and
+    /// wrap after a few weeks of uptime, so only differences mean anything.
+    struct CPUTicks: Equatable {
+        var user: UInt32, system: UInt32, idle: UInt32, nice: UInt32
     }
 
-    private func readCPUTicks() -> host_cpu_load_info_data_t? {
+    private func sampleCPU() -> Double {
+        guard let now = readCPUTicks() else { return current.cpuPercent }
+        guard let prev = prevCPU else {
+            prevCPU = (now, .now)
+            return current.cpuPercent
+        }
+        guard .now - prev.at >= Self.minRateInterval,
+              let percent = Self.cpuPercent(from: prev.ticks, to: now) else { return current.cpuPercent }
+        prevCPU = (now, .now)
+        hasRates = true
+        return percent
+    }
+
+    /// Share of the elapsed ticks that weren't idle, 0–100. nil when the
+    /// counters haven't moved: that's "no reading", not an idle Mac.
+    nonisolated static func cpuPercent(from prev: CPUTicks, to now: CPUTicks) -> Double? {
+        let busy = Double(now.user &- prev.user) + Double(now.system &- prev.system) + Double(now.nice &- prev.nice)
+        let total = busy + Double(now.idle &- prev.idle)
+        return total > 0 ? busy / total * 100 : nil
+    }
+
+    private func readCPUTicks() -> CPUTicks? {
         var info = host_cpu_load_info_data_t()
         var count = mach_msg_type_number_t(
             MemoryLayout<host_cpu_load_info_data_t>.size / MemoryLayout<integer_t>.size
@@ -152,7 +175,10 @@ final class SystemCollector: ObservableObject {
                 host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &count)
             }
         }
-        return kr == KERN_SUCCESS ? info : nil
+        guard kr == KERN_SUCCESS else { return nil }
+        // Order: user, system, idle, nice.
+        let t = info.cpu_ticks
+        return CPUTicks(user: t.0, system: t.1, idle: t.2, nice: t.3)
     }
 
     // MARK: - Memory
@@ -172,16 +198,24 @@ final class SystemCollector: ObservableObject {
         // getpagesize() returns Int32. Use it instead of `vm_kernel_page_size`
         // which is a non-Sendable global under Swift 6 strict concurrency.
         let pageSize = UInt64(getpagesize())
-        // Match Activity Monitor's "Memory Used" formula: the pages the
-        // system can't reclaim cheaply. Excludes file-backed cache (external).
-        let used = (UInt64(stats.active_count)
-                  + UInt64(stats.wire_count)
-                  + UInt64(stats.compressor_page_count)) * pageSize
+        let used = Self.memoryUsedPages(
+            anonymous: UInt64(stats.internal_page_count), purgeable: UInt64(stats.purgeable_count),
+            wired: UInt64(stats.wire_count), compressor: UInt64(stats.compressor_page_count)) * pageSize
 
         var totalMem: UInt64 = 0
         var sz = MemoryLayout<UInt64>.size
         sysctlbyname("hw.memsize", &totalMem, &sz, nil, 0)
         return (used, totalMem)
+    }
+
+    /// Activity Monitor's "Memory Used": app memory (anonymous pages the system
+    /// can't simply drop), wired, and compressed. File-backed cache is left out.
+    /// "Active" pages are the wrong basis — they include cache and miss app
+    /// memory that hasn't been touched lately.
+    nonisolated static func memoryUsedPages(
+        anonymous: UInt64, purgeable: UInt64, wired: UInt64, compressor: UInt64
+    ) -> UInt64 {
+        (anonymous > purgeable ? anonymous - purgeable : 0) + wired + compressor
     }
 
     // MARK: - Swap
@@ -405,19 +439,22 @@ final class SystemCollector: ObservableObject {
 
     // MARK: - Network throughput
 
-    /// Sums non-loopback interface byte counters and divides the delta by
-    /// the wall-clock interval. We aggregate across all interfaces because
-    /// what the user wants to see is "how much is this Mac talking to the
-    /// outside world right now," regardless of whether it's Wi-Fi, Ethernet,
-    /// or VPN tunnel.
-    private func sampleNet(now: Date) -> (bytesInPerSec: UInt64, bytesOutPerSec: UInt64) {
-        guard let cur = readNetBytes(now: now) else {
-            return (0, 0)
+    /// Sums the byte counters of the interfaces traffic actually leaves by and
+    /// divides the delta by the elapsed time. We aggregate because what the user
+    /// wants to see is "how much is this Mac talking to the outside world right
+    /// now," regardless of whether it's Wi-Fi, Ethernet, or both.
+    private func sampleNet() -> (bytesInPerSec: UInt64, bytesOutPerSec: UInt64) {
+        let last = (current.netBytesInPerSec, current.netBytesOutPerSec)
+        guard let cur = readNetBytes() else { return last }
+        let now = ContinuousClock.now
+        guard let prev = prevNet else {
+            prevNet = (cur.bytesIn, cur.bytesOut, now)
+            return last
         }
-        defer { prevNet = cur }
-        guard let prev = prevNet else { return (0, 0) }
+        guard now - prev.at >= Self.minRateInterval else { return last }
+        prevNet = (cur.bytesIn, cur.bytesOut, now)
 
-        let dt = max(0.001, cur.ts.timeIntervalSince(prev.ts))
+        let dt = (now - prev.at) / .seconds(1)
         // Use saturating subtraction — counters can wrap (32-bit on some
         // virtualized configs) or interfaces can vanish between samples.
         let inDelta = cur.bytesIn >= prev.bytesIn ? cur.bytesIn - prev.bytesIn : 0
@@ -428,7 +465,17 @@ final class SystemCollector: ObservableObject {
         )
     }
 
-    private func readNetBytes(now: Date) -> (bytesIn: UInt64, bytesOut: UInt64, ts: Date)? {
+    /// Whether an interface's bytes should count. Tunnels, bridges, VLANs and
+    /// virtual-machine links carry traffic that also crosses Wi-Fi or Ethernet,
+    /// so counting them too doubled everything sent through a VPN.
+    nonisolated static func countsTowardThroughput(interface name: String) -> Bool {
+        let carriedByAnother = ["lo", "utun", "ipsec", "ppp", "tun", "tap", "gif", "stf",
+                                "bridge", "vlan", "bond", "vmenet", "vnic", "feth", "zt"]
+        let kind = name.prefix { !$0.isNumber }
+        return !carriedByAnother.contains(String(kind))
+    }
+
+    private func readNetBytes() -> (bytesIn: UInt64, bytesOut: UInt64)? {
         var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&ifaddrPtr) == 0, let first = ifaddrPtr else { return nil }
         defer { freeifaddrs(ifaddrPtr) }
@@ -443,12 +490,13 @@ final class SystemCollector: ObservableObject {
             // Only AF_LINK entries carry the if_data byte counters.
             guard let sa = cur.pointee.ifa_addr,
                   sa.pointee.sa_family == UInt8(AF_LINK) else { continue }
-            guard let dataPtr = cur.pointee.ifa_data else { continue }
+            guard let dataPtr = cur.pointee.ifa_data,
+                  Self.countsTowardThroughput(interface: String(cString: cur.pointee.ifa_name)) else { continue }
             let data = dataPtr.assumingMemoryBound(to: if_data.self).pointee
             totalIn += UInt64(data.ifi_ibytes)
             totalOut += UInt64(data.ifi_obytes)
         }
-        return (totalIn, totalOut, now)
+        return (totalIn, totalOut)
     }
 }
 
