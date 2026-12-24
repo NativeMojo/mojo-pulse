@@ -1,6 +1,6 @@
 # Mojo Pulse
 
-**A calm menu bar companion that tells you when your Mac needs attention — and stays out of the way when it doesn't.**
+**The Mac monitor you don't have to watch.**
 
 **[mojopulse.io](https://mojopulse.io)** · [Download](https://github.com/NativeMojo/mojo-pulse/releases/latest) · [What it shows](https://mojopulse.io/#more) · [Questions](https://mojopulse.io/#questions)
 
@@ -11,98 +11,97 @@
 ![License](https://img.shields.io/github/license/NativeMojo/mojo-pulse?color=555)
 
 <p align="center">
-  <img src="site/assets/shots/hero-popover.jpg" alt="Mojo Pulse popover under the macOS menu bar" width="380" />
+  <img src="site/assets/m/menu-aiodd.webp" alt="The Mojo Pulse menu with one thing to review: Claude is sending a lot of data to a new address" width="360" />
 </p>
 
-Mojo Pulse lives in your menu bar as a single colored dot. When everything's fine, the dot stays quiet. When something deserves your attention — a sustained CPU spike, an open Wi-Fi network without a VPN, a thermal throttle, an offline interface, a near-full disk — the dot changes color and a short label appears next to it ("Hot", "Net", etc.). Click the dot to see what's going on and what to do about it.
+Pulse is one quiet dot in your menu bar. It checks your Mac, your network and your AI tools all day, and only speaks up when something needs you.
 
-The design ethos: **incidents shout, vitals whisper**. The popover stays calm by default; problems make themselves obvious without the rest of the UI yelling.
+- **White:** nothing needs you. This is most days. With your VPN on it is green.
+- **Yellow:** something is worth a look when you have a minute.
+- **Red:** look now. Pulse tells you what is wrong and what to do.
 
-## What it watches
+It is free and open source. No account, no ads, no tracking.
 
-- **CPU** — sustained high utilization, with severity thresholds tuned to avoid noise.
-- **Memory** — both used / total and macOS's real "memory pressure" signal.
-- **Swap** — when the OS starts paging heavily, you find out.
-- **Disk** — root volume free space (using the same accounting Finder and System Settings do, so purgeable space counts).
-- **Battery** — low charge, plus IOKit's explicit "service recommended" / "replace now" condition.
-- **Thermal** — macOS's own throttling state, surfaced as serious / critical.
-- **Network reachability** — distinguishes offline from degraded.
-- **Wi-Fi security** — warns when you're on open or weak Wi-Fi without a VPN.
-- **VPN status** — a debounced check so brief reconnect handshakes don't flicker the dot.
-
-Each incident card explains what's happening, why it matters, and offers a one-click shortcut to the relevant macOS settings pane or Activity Monitor.
-
-## Live charts
+## See what your AI is really doing
 
 <p align="center">
-  <img src="site/assets/shots/network-health.jpg" alt="Mojo Pulse Network Health window" width="540" />
+  <img src="site/assets/m/ai.webp" alt="The AI activity page: Claude, ChatGPT and Gemini, the programs they started and the companies they send data to" width="820" />
 </p>
 
-Click any of CPU, RAM, or Net in the popover to expand a 60-second sparkline inline, or hit **Live charts** at the top of the vitals grid to open a standalone window with a five-minute view, a tabbed switcher, and at-a-glance mini charts for the other metrics. While the popover or detail window is visible, sampling bumps to 2 s for smooth lines — otherwise it runs at the quieter 5 s baseline so battery life isn't impacted.
+- Every AI tool at work on this Mac, the programs it starts and the servers it talks to, live. Pulse knows Claude, ChatGPT, Codex, Gemini, Grok, Cursor, Windsurf, Copilot, OpenCode, Perplexity, Ollama and LM Studio.
+- An alert when an AI sends a lot of data to a new address, or gets a new tool.
+- How much CPU and memory AI is using, and how much of your Claude, ChatGPT, Gemini or Grok plan is left.
+- What each AI may do, and which one can control your screen.
 
-## Why it's different from Activity Monitor / iStat Menus
+Pulse never stores or sends your chats.
 
-Activity Monitor and iStat Menus are great at showing you *everything*, all the time. Pulse is opinionated: it leads with *what's wrong right now* and treats live numbers and graphs as supporting context. Most of the time the menu bar is a single gray dot — only when there's something to know does it speak up.
+## See where your data goes
 
-## Installation
+<p align="center">
+  <img src="site/assets/m/live.webp" alt="Network activity: apps on the left, companies on the right, and data flowing between them" width="820" />
+</p>
 
-**[Download the latest release →](https://github.com/NativeMojo/mojo-pulse/releases/latest)** — open the DMG and drag `Mojo Pulse.app` into `/Applications`. Every release is signed with an Apple Developer ID and **notarized by Apple**, so it opens with no Gatekeeper warnings. Verify it yourself:
+- Which app talks to which company, live, on a globe, and for any hour of the past 30 days.
+- A page for every app: what it sent, when and where to.
+- A network test that checks your Wi‑Fi, router, provider and Mac in about 30 seconds, names the slow part and tells you what to try.
 
-```sh
-spctl -a -vv /Applications/MojoPulse.app   # → accepted · source=Notarized Developer ID
-```
+## And the rest of your Mac
 
-Or with Homebrew:
+- **Security:** disk encryption, firewall, malware protection and more, checked again and again. Alerts for fake apps, new startup items, open ports and unsafe Wi‑Fi.
+- **App Check:** see who made an app and whether Apple checked it, before you open it.
+- **Processes:** everything that is running and the company behind it.
+- **Battery, Disk, Thermal, Performance:** including a warning when your charger can't keep up.
+- **Devices, Bluetooth, Lookup:** who is on your Wi‑Fi, what is near you, and who is behind a website or an address.
+- **History:** everything Pulse told you, and when.
+
+More about each of them on [mojopulse.io](https://mojopulse.io/#more). The pictures show the real app with made-up data.
+
+## Install
+
+**[Download the latest release](https://github.com/NativeMojo/mojo-pulse/releases/latest)**, open it and drag `MojoPulse.app` into Applications. Or use Homebrew:
 
 ```sh
 brew install --cask nativemojo/tap/mojo-pulse
 ```
 
-Toggle **Launch at login** inside the popover so it comes back automatically. More at **[mojopulse.io](https://mojopulse.io)**.
+Pulse updates itself. With Homebrew you can also run `brew upgrade --cask mojo-pulse`.
 
-### Requirements
+Every release is signed by Native Mojo LLC and notarized by Apple. (Up to 1.22.1 the signer was 311 Labs, LLC.) To check it yourself:
 
-- macOS 15 (Sequoia) or later. Tested through macOS 26 (Tahoe).
-- Apple Silicon or Intel.
-- Location permission on first run is requested only so Pulse can read the current Wi-Fi SSID (Apple gates SSID access behind Core Location). Your location is never sent off the device.
+```sh
+spctl -a -vv /Applications/MojoPulse.app   # accepted, source=Notarized Developer ID
+```
+
+Pulse needs macOS 15 or later and runs on Apple silicon and Intel.
+
+## Privacy
+
+What Pulse sees stays on your Mac. It checks for updates, measures your connection with a few small pings and asks our lookup service for your public address. Looking up other addresses is off until you turn it on. [Everything it sends, and to whom](https://mojopulse.io/privacy/).
+
+macOS asks before Pulse may read the name of your Wi‑Fi (Location), your AirPods battery (Bluetooth) or the names of devices around you (Local Network). Say no and everything else still works.
 
 ## Build from source
 
+You need Xcode or its command line tools.
+
 ```sh
-# build, install to /Applications, and run
-make install
-open /Applications/MojoPulse.app
-
-# or build a redistributable DMG into dist/
-make dmg
+swift build                                  # a debug build
+swift test                                   # the tests
+make app SIGN_IDENTITY=-                     # MojoPulse.app, signed for this Mac only
+make install SIGN_IDENTITY=-                 # the same, copied to /Applications
 ```
 
-The `Makefile` auto-increments `CFBundleVersion` on every build and stores the counter in `.build-number` (gitignored). The marketing version (`CFBundleShortVersionString`) lives in `Info.plist` and is bumped manually for releases.
+Without `SIGN_IDENTITY=-`, `make` signs with Native Mojo's certificate. The version is `MARKETING_VERSION` in the `Makefile`, and the build number counts up by itself in `.build-number`, which is not in git. Place lookups need a key that is not in this repository, so they stay off in your own build.
 
-Useful targets:
-
-| target | what it does |
+| Folder | What is in it |
 | --- | --- |
-| `make build` | release Swift build, no bundle |
-| `make app` | release build + `.app` bundle, ad-hoc signed |
-| `make install` | `make app` then copy to `/Applications` |
-| `make dmg` | `make app` then wrap in a compressed DMG |
-| `make print-version` | show current marketing version + build number |
-| `make clean` | wipe `.build/`, `MojoPulse.app`, `dist/` |
+| `Sources/MojoPulse` | the app: measuring, alerts, menu |
+| `Sources/MojoPulse/Window` | the Pulse window and its pages |
+| `Sources/MojoPulse/AI`, `Net`, `Overview` | AI activity, network activity, network overview and test |
+| `Sources/AIModel` | finds AI tools and what they are doing, without any interface |
+| `site` | mojopulse.io |
 
-## How it works (briefly)
-
-```
-ThermalCollector ─┐
-                  ├─► SignalAggregator ──► DetectorEngine ──► UI
-ReachabilityMon. ─┘     (ticks 5 s,         (dedup +
-                         2 s when popover    suppress +
-                         or window is open)  persist)
-```
-
-- Event-driven collectors (thermal, network reachability) call `forceTick()` so the UI reacts in milliseconds, not seconds.
-- The detector engine deduplicates incidents, debounces flapping signals, and writes opens/closes through to a local SQLite log.
-- Every incident card has a feedback menu — Dismiss / Snooze 1 hour / Always ignore — and those clicks are stored as labeled data, so the suppression rules can be tuned without ever phoning home.
+Found something wrong? [Tell us](https://github.com/NativeMojo/mojo-pulse/issues).
 
 ## License
 

@@ -13,10 +13,10 @@ site/
 ├── media.json          where each film and picture is on the live site
 ├── favicon.svg
 └── assets/
-    ├── m/              films and pictures; every one has a -phone (or phone) close-up
+    ├── m/              films and pictures; every one has a -phone (or phone) close-up;
+    │                   the README of the repository uses three of them
     ├── share.jpg       the picture shown when someone shares a link
-    ├── icon.png, icon-512.png
-    └── shots/          two pictures used by the README of the repository
+    └── icon.png, icon-512.png
 ```
 
 ## At every release
