@@ -17,6 +17,10 @@ import Foundation
 final class HistoryStore: ObservableObject {
     @Published private(set) var recent: [IncidentRecord] = []
     @Published private(set) var all: [IncidentRecord] = []
+    /// Events since midnight; nil when that could not be read.
+    @Published private(set) var today: Int?
+    /// The last read did not work, so an empty list means "unknown", not "nothing".
+    @Published private(set) var failed = false
 
     /// How many items to show in the popover's Recent activity screen.
     private let popoverLimit = 10
@@ -46,16 +50,26 @@ final class HistoryStore: ObservableObject {
         guard let database else {
             recent = []
             all = []
+            failed = true
+            today = nil
             return
         }
+        today = try? database.countIncidents(since: Calendar.current.startOfDay(for: Date()))
         do {
             let rows = try database.fetchRecentIncidents(limit: loadsFullLog ? Self.fullLimit : popoverLimit)
             if loadsFullLog { all = rows }
             recent = Array(rows.prefix(popoverLimit))
+            failed = false
         } catch {
             NSLog("MojoPulse: fetchRecentIncidents failed: \(error)")
+            failed = true
             // Leave the current caches in place — stale data beats an
             // empty panel flicker if the DB hiccups momentarily.
         }
     }
+
+    #if DEBUG
+    /// Made-up rows, for page previews.
+    func preview(_ rows: [IncidentRecord], failed: Bool = false) { all = rows; self.failed = failed }
+    #endif
 }

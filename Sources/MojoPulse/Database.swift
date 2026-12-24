@@ -152,6 +152,23 @@ final class Database: @unchecked Sendable {
                 expires INTEGER NOT NULL
             );
         """)
+        // What each AI on this Mac has used, and when it first did: places,
+        // tools, and the AI itself. Powers "New today". `allowed` is the
+        // person's own OK.
+        try exec("""
+            CREATE TABLE IF NOT EXISTS ai_seen (
+                kind TEXT NOT NULL, ai TEXT NOT NULL, name TEXT NOT NULL, detail TEXT NOT NULL,
+                first_ts INTEGER NOT NULL, last_ts INTEGER NOT NULL, allowed INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (kind, ai, name)
+            );
+        """)
+        // Five-minute slots of a day (0…287) in which an AI was busy online.
+        try exec("""
+            CREATE TABLE IF NOT EXISTS ai_slots (
+                day INTEGER NOT NULL, ai TEXT NOT NULL, slot INTEGER NOT NULL,
+                PRIMARY KEY (day, ai, slot)
+            );
+        """)
         // Per-network device baseline for the passive LAN watcher. One row per
         // (ssid, mac); `ssid` is "" for Ethernet/location-off. first_seen powers
         // the "new device" window; is_gateway lets us detect a gateway-MAC change.
@@ -216,6 +233,8 @@ final class Database: @unchecked Sendable {
                 PRIMARY KEY (network, metric)
             );
         """)
+        // Which network this Mac was on, one row per change.
+        try exec("CREATE TABLE IF NOT EXISTS net_log (ts INTEGER PRIMARY KEY, network TEXT NOT NULL);")
     }
 
     /// Total for a rate metric over a window: each rollup row is a one-minute
@@ -436,20 +455,14 @@ final class Database: @unchecked Sendable {
 
     // MARK: - GeoIP cache
 
-    /// All non-expired cached lookups, as (ip, payloadJSON). Loaded once into
-    /// the GeoIPClient's in-memory cache at launch.
-    func geoipLoadAll(now: Date = Date()) throws -> [(ip: String, payload: String)] {
-        let sql = "SELECT ip, payload FROM geoip_cache WHERE expires > ?;"
+    /// The saved answer for one address, also when it is past its date.
+    func geoipLoad(_ ip: String) throws -> (payload: String, expires: Date)? {
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw DBError.prepareFailed }
+        guard sqlite3_prepare_v2(db, "SELECT payload, expires FROM geoip_cache WHERE ip = ?;", -1, &stmt, nil) == SQLITE_OK else { throw DBError.prepareFailed }
         defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_int64(stmt, 1, Int64(now.timeIntervalSince1970))
-        var out: [(String, String)] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            guard let ipC = sqlite3_column_text(stmt, 0), let pC = sqlite3_column_text(stmt, 1) else { continue }
-            out.append((String(cString: ipC), String(cString: pC)))
-        }
-        return out
+        sqlite3_bind_text(stmt, 1, ip, -1, Database.SQLITE_TRANSIENT)
+        guard sqlite3_step(stmt) == SQLITE_ROW, let p = sqlite3_column_text(stmt, 0) else { return nil }
+        return (String(cString: p), Date(timeIntervalSince1970: TimeInterval(sqlite3_column_int64(stmt, 1))))
     }
 
     func geoipPut(ip: String, payload: String, expires: Date) throws {
@@ -460,6 +473,50 @@ final class Database: @unchecked Sendable {
         sqlite3_bind_text(stmt, 1, ip, -1, Database.SQLITE_TRANSIENT)
         sqlite3_bind_text(stmt, 2, payload, -1, Database.SQLITE_TRANSIENT)
         sqlite3_bind_int64(stmt, 3, Int64(expires.timeIntervalSince1970))
+        guard sqlite3_step(stmt) == SQLITE_DONE else { throw DBError.execFailed }
+    }
+
+    // MARK: - AI activity
+
+    func aiSeen() throws -> [AISeen] {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT kind, ai, name, detail, first_ts, last_ts, allowed FROM ai_seen;", -1, &stmt, nil) == SQLITE_OK else { throw DBError.prepareFailed }
+        defer { sqlite3_finalize(stmt) }
+        var out: [AISeen] = []
+        func text(_ i: Int32) -> String { sqlite3_column_text(stmt, i).map { String(cString: $0) } ?? "" }
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let kind = AISeen.Kind(rawValue: text(0)) else { continue }
+            out.append(AISeen(kind: kind, ai: text(1), name: text(2), detail: text(3), first: Date(timeIntervalSince1970: Double(sqlite3_column_int64(stmt, 4))), last: Date(timeIntervalSince1970: Double(sqlite3_column_int64(stmt, 5))), allowed: sqlite3_column_int(stmt, 6) != 0))
+        }
+        return out
+    }
+
+    func aiSave(_ s: AISeen) throws {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO ai_seen (kind, ai, name, detail, first_ts, last_ts, allowed) VALUES (?, ?, ?, ?, ?, ?, ?);", -1, &stmt, nil) == SQLITE_OK else { throw DBError.prepareFailed }
+        defer { sqlite3_finalize(stmt) }
+        for (i, v) in [s.kind.rawValue, s.ai, s.name, s.detail].enumerated() { sqlite3_bind_text(stmt, Int32(i + 1), v, -1, Database.SQLITE_TRANSIENT) }
+        sqlite3_bind_int64(stmt, 5, Int64(s.first.timeIntervalSince1970)); sqlite3_bind_int64(stmt, 6, Int64(s.last.timeIntervalSince1970)); sqlite3_bind_int(stmt, 7, s.allowed ? 1 : 0)
+        guard sqlite3_step(stmt) == SQLITE_DONE else { throw DBError.execFailed }
+    }
+
+    func aiSlots(day: Int) throws -> [String: Set<Int>] {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT ai, slot FROM ai_slots WHERE day = ?;", -1, &stmt, nil) == SQLITE_OK else { throw DBError.prepareFailed }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_int64(stmt, 1, Int64(day)); var out: [String: Set<Int>] = [:]
+        while sqlite3_step(stmt) == SQLITE_ROW { if let a = sqlite3_column_text(stmt, 0) { out[String(cString: a), default: []].insert(Int(sqlite3_column_int(stmt, 1))) } }
+        return out
+    }
+
+    /// Only today is ever shown; a week is kept in case the clock moves.
+    func aiPruneSlots(before day: Int) throws { try exec("DELETE FROM ai_slots WHERE day < \(day);") }
+
+    func aiAddSlot(day: Int, ai: String, slot: Int) throws {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "INSERT OR IGNORE INTO ai_slots (day, ai, slot) VALUES (?, ?, ?);", -1, &stmt, nil) == SQLITE_OK else { throw DBError.prepareFailed }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_int64(stmt, 1, Int64(day)); sqlite3_bind_text(stmt, 2, ai, -1, Database.SQLITE_TRANSIENT); sqlite3_bind_int(stmt, 3, Int32(slot))
         guard sqlite3_step(stmt) == SQLITE_DONE else { throw DBError.execFailed }
     }
 
@@ -497,13 +554,40 @@ final class Database: @unchecked Sendable {
         return rows
     }
 
-    func pruneMetricRollups(before cutoff: Date) throws {
-        let sql = "DELETE FROM metric_rollups WHERE ts < ?;"
+    /// Readings the network history looks back on for a month.
+    static let longMetrics = ["net.rtt.inet", "net.rtt.gw", "net.loss.inet", "net.dns", "net.gw", "netIn", "netOut", "wifi.rssi"]
+
+    /// Everything goes after `cutoff`. The network's readings stay until `longest`,
+    /// with ten minutes in one row instead of ten.
+    func pruneMetricRollups(before cutoff: Date, longest: Date) throws {
+        let keep = Self.longMetrics.map { "'\($0)'" }.joined(separator: ","), cut = Int64(cutoff.timeIntervalSince1970) / 600 * 600
+        var stmt: OpaquePointer?, first: Int64?
+        guard sqlite3_prepare_v2(db, "SELECT MIN(ts) FROM metric_rollups WHERE ts < \(cut) AND ts % 600 != 0 AND metric IN (\(keep));", -1, &stmt, nil) == SQLITE_OK else { throw DBError.prepareFailed }
+        if sqlite3_step(stmt) == SQLITE_ROW, sqlite3_column_type(stmt, 0) != SQLITE_NULL { first = sqlite3_column_int64(stmt, 0) / 600 * 600 }
+        sqlite3_finalize(stmt)
+        var sql = "BEGIN; DELETE FROM metric_rollups WHERE ts < \(cut) AND metric NOT IN (\(keep)); DELETE FROM metric_rollups WHERE ts < \(Int64(longest.timeIntervalSince1970)); DELETE FROM net_log WHERE ts < \(Int64(longest.timeIntervalSince1970)) AND ts < (SELECT MAX(ts) FROM net_log WHERE ts < \(Int64(longest.timeIntervalSince1970)));"
+        if let first { sql += "INSERT OR REPLACE INTO metric_rollups (metric, ts, min, avg, max) SELECT metric, ts / 600 * 600, MIN(min), AVG(avg), MAX(max) FROM metric_rollups WHERE ts >= \(first) AND ts < \(cut) AND metric IN (\(keep)) GROUP BY metric, ts / 600; DELETE FROM metric_rollups WHERE ts >= \(first) AND ts < \(cut) AND ts % 600 != 0 AND metric IN (\(keep));" }
+        guard sqlite3_exec(db, sql + "COMMIT;", nil, nil, nil) == SQLITE_OK else { sqlite3_exec(db, "ROLLBACK;", nil, nil, nil); throw DBError.execFailed }
+    }
+
+    // MARK: - Which network this Mac was on
+
+    /// One row each time it changes. "" is no network at all.
+    func insertNetLog(_ network: String, at: Date) throws {
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw DBError.prepareFailed }
+        guard sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO net_log (ts, network) VALUES (?, ?);", -1, &stmt, nil) == SQLITE_OK else { throw DBError.prepareFailed }
         defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_int64(stmt, 1, Int64(cutoff.timeIntervalSince1970))
+        sqlite3_bind_int64(stmt, 1, Int64(at.timeIntervalSince1970)); sqlite3_bind_text(stmt, 2, network, -1, Database.SQLITE_TRANSIENT)
         guard sqlite3_step(stmt) == SQLITE_DONE else { throw DBError.execFailed }
+    }
+
+    /// Oldest first.
+    func fetchNetLog() throws -> [NetLogEntry] {
+        var stmt: OpaquePointer?, out: [NetLogEntry] = []
+        guard sqlite3_prepare_v2(db, "SELECT ts, network FROM net_log ORDER BY ts;", -1, &stmt, nil) == SQLITE_OK else { throw DBError.prepareFailed }
+        defer { sqlite3_finalize(stmt) }
+        while sqlite3_step(stmt) == SQLITE_ROW { out.append(NetLogEntry(at: Date(timeIntervalSince1970: TimeInterval(sqlite3_column_int64(stmt, 0))), network: String(cString: sqlite3_column_text(stmt, 1)))) }
+        return out
     }
 
     // MARK: - Reachability
@@ -723,6 +807,16 @@ final class Database: @unchecked Sendable {
             ))
         }
         return results
+    }
+
+    /// How many events began at or after a moment.
+    func countIncidents(since: Date) throws -> Int {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM incidents WHERE started_at >= ?;", -1, &stmt, nil) == SQLITE_OK else { throw DBError.prepareFailed }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_int64(stmt, 1, Int64(since.timeIntervalSince1970))
+        guard sqlite3_step(stmt) == SQLITE_ROW else { throw DBError.prepareFailed }
+        return Int(sqlite3_column_int64(stmt, 0))
     }
 
     /// Fetch the most recent incidents (active + closed) ordered by

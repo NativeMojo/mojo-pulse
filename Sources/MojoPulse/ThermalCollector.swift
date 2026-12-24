@@ -44,7 +44,7 @@ final class ThermalCollector {
         observer = nil
     }
 
-    private static func read() -> ThermalState {
+    static func read() -> ThermalState {
         switch ProcessInfo.processInfo.thermalState {
         case .nominal: return .nominal
         case .fair: return .fair

@@ -65,6 +65,12 @@ struct AppCheckGatekeeper: Sendable, Equatable {
     /// nil = assessment unavailable (spctl missing/timed out).
     let accepted: Bool?
     let sourceNote: String        // "Notarized Developer ID", "no usable signature", …
+
+    /// "Unnotarized Developer ID" holds the word too, and means the opposite.
+    var saysNotarized: Bool {
+        let note = sourceNote.lowercased()
+        return note.contains("notarized") && !note.contains("unnotarized")
+    }
 }
 
 struct AppCheckQuarantine: Sendable, Equatable {
@@ -798,7 +804,7 @@ enum AppCheckEngine {
         // verifies notarization against Apple's records (verified live:
         // Ghostty staples nothing yet assesses "Notarized Developer ID").
         let notarized = trust.notarized
-            || gatekeeper.sourceNote.localizedCaseInsensitiveContains("notarized")
+            || gatekeeper.saysNotarized
         var reasons: [AppCheckReason] = []
         var chips: [(String, AppCheckReason.Weight)] = []
 
@@ -819,7 +825,13 @@ enum AppCheckEngine {
         // internet download and broad privacy asks.
         let combo = elevated && (grabby || freshDownload)
 
-        var tier: AppCheckTier = (strong || combo) ? .risky : (elevated ? .caution : .trustworthy)
+        // A named developer is not enough: until Apple has checked the app (or
+        // when macOS won't say whether it has), nobody else vouches for it.
+        var signedByDeveloper = false
+        if case .developerID = trust.label { signedByDeveloper = true }
+        let unchecked = signedByDeveloper && !notarized
+
+        var tier: AppCheckTier = (strong || combo) ? .risky : (elevated || unchecked ? .caution : .trustworthy)
         // Containers are different: an unsigned disk image / installer file
         // is the industry norm even when the app inside is fully notarized —
         // the signature lives on the payload. When we can see inside (the
@@ -855,6 +867,9 @@ enum AppCheckEngine {
         }
         if notarized {
             reasons.append(.init(weight: .good, text: "Notarized — Apple scanned it for malware", tab: "Identity"))
+        }
+        if unchecked {
+            reasons.append(.init(weight: .warn, text: "Not notarized, so Apple hasn't checked it for malware", tab: "Identity"))
         }
         if brokenSeal {
             reasons.append(.init(weight: .bad, text: "Signature no longer matches the files on disk — it changed after signing", tab: "Identity"))
@@ -900,7 +915,7 @@ enum AppCheckEngine {
             if !notarized { chips.append(("Not notarized", .bad)) }
             if grabby { chips.append(("Broad access", .warn)) }
         case .caution:
-            chips.append((trust.label == .adhoc ? "Ad-hoc signed" : "Unsigned", .warn))
+            if !unchecked { chips.append((trust.label == .adhoc ? "Ad-hoc signed" : "Unsigned", .warn)) }
             if !notarized { chips.append(("Not notarized", .warn)) }
         case .trustworthy:
             if notarized { chips.append(("Notarized", .good)) }
@@ -922,7 +937,9 @@ enum AppCheckEngine {
             if freshDownload { s += " It's a fresh download, so macOS will run its usual first-open check." }
             sentence = s
         case .caution:
-            if isContainer {
+            if unchecked {
+                sentence = "Signed by a verified developer, but Apple hasn't checked it. Only open it if you know where it came from."
+            } else if isContainer {
                 sentence = "The \(t.kind.rawValue.lowercased()) itself carries no signature — common even for legitimate downloads; the real signature lives on the app inside. Only continue if you trust where it came from."
             } else {
                 sentence = "No developer identity behind this \(t.kind.rawValue.lowercased()) — normal for open-source and locally built tools, but nobody vouches for it. Only open it if you know where it came from."

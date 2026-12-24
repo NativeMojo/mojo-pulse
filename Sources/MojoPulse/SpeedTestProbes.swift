@@ -475,60 +475,57 @@ enum DNSProbe {
 
 // MARK: - Edge trace + gateway
 
-/// Cloudflare's `/cdn-cgi/trace` — tells us the public IP and which edge PoP
-/// (colo) the throughput phases will actually talk to. Free metadata from the
-/// same host we're about to measure, so no extra parties are involved.
-enum EdgeTrace {
-    struct Info: Sendable {
-        let publicIP: String?
-        let colo: String?
-    }
-
-    static func fetch() async -> Info? {
-        guard let url = URL(string: "https://speed.cloudflare.com/cdn-cgi/trace") else { return nil }
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 6
-        guard let (data, response) = try? await URLSession.shared.data(for: req),
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            return nil
-        }
-        var fields: [String: String] = [:]
-        for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
-            let parts = line.split(separator: "=", maxSplits: 1)
-            if parts.count == 2 { fields[String(parts[0])] = String(parts[1]) }
-        }
-        return Info(publicIP: fields["ip"], colo: fields["colo"])
-    }
-}
-
 enum GatewayFinder {
-    /// The default IPv4 gateway + interface, from the routing table.
+    /// The default IPv4 gateway + interface, from the routing table. Behind a
+    /// VPN the default way out is the VPN itself, so the router is asked for on
+    /// the Wi-Fi or cable underneath it.
     static func defaultGateway() async -> (ip: String, interface: String)? {
         await withCheckedContinuation { cont in
             DispatchQueue.global(qos: .utility).async {
-                guard let out = Shell.run("/sbin/route", ["-n", "get", "default"], timeout: 3) else {
-                    cont.resume(returning: nil)
-                    return
-                }
-                var gateway: String?
-                var iface: String?
-                for line in out.split(separator: "\n") {
-                    let trimmed = line.trimmingCharacters(in: .whitespaces)
-                    if trimmed.hasPrefix("gateway:") {
-                        gateway = trimmed.dropFirst("gateway:".count).trimmingCharacters(in: .whitespaces)
-                    } else if trimmed.hasPrefix("interface:") {
-                        iface = trimmed.dropFirst("interface:".count).trimmingCharacters(in: .whitespaces)
-                    }
-                }
-                // "gateway:" can be a hostname on some setups; only accept a v4 literal.
-                var v4 = in_addr()
-                if let gw = gateway, inet_pton(AF_INET, gw, &v4) == 1 {
-                    cont.resume(returning: (gw, iface ?? "?"))
-                } else {
-                    cont.resume(returning: nil)
-                }
+                func ask(_ scope: [String]) -> (ip: String, interface: String)? { Shell.run("/sbin/route", ["-n", "get"] + scope + ["default"], timeout: 3).flatMap(parse) }
+                if let g = ask([]), !NetLinks.isTunnel(g.interface) { cont.resume(returning: g); return }
+                for i in physicalLinks() { if let g = ask(["-ifscope", i]) { cont.resume(returning: g); return } }
+                cont.resume(returning: nil)
             }
         }
+    }
+
+    static func parse(_ out: String) -> (ip: String, interface: String)? {
+        var gateway: String?, interface: String?
+        for line in out.split(separator: "\n") {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("gateway:") { gateway = t.dropFirst(8).trimmingCharacters(in: .whitespaces) } else if t.hasPrefix("interface:") { interface = t.dropFirst(10).trimmingCharacters(in: .whitespaces) }
+        }
+        // It can be a name on some setups; only an address is any use here.
+        var v4 = in_addr(); guard let gateway, inet_pton(AF_INET, gateway, &v4) == 1 else { return nil }
+        return (gateway, interface ?? "?")
+    }
+
+    /// The Wi-Fi or cable that carries the traffic, also behind a VPN. Quick
+    /// enough to ask every few seconds.
+    static func mainLink() -> String? {
+        guard let store = SCDynamicStoreCreate(nil, "MojoPulse" as CFString, nil, nil) else { return nil }
+        func read(_ key: String) -> [String: Any]? { SCDynamicStoreCopyValue(store, key as CFString) as? [String: Any] }
+        if let first = read("State:/Network/Global/IPv4")?["PrimaryInterface"] as? String, !NetLinks.isTunnel(first) { return first }
+        for id in read("Setup:/Network/Global/IPv4")?["ServiceOrder"] as? [String] ?? [] {
+            if let s = read("State:/Network/Service/\(id)/IPv4"), s["Router"] != nil, let n = s["InterfaceName"] as? String, !NetLinks.isTunnel(n) { return n }
+        }
+        return nil
+    }
+
+    /// Bytes this Mac has put on one link. Starts over at 4 GB, so subtract with `&-`.
+    static func sent(_ link: String) -> UInt32? {
+        var list: UnsafeMutablePointer<ifaddrs>?; guard getifaddrs(&list) == 0 else { return nil }; defer { freeifaddrs(list) }; var p = list
+        while let c = p { p = c.pointee.ifa_next; if c.pointee.ifa_addr?.pointee.sa_family == UInt8(AF_LINK), String(cString: c.pointee.ifa_name) == link, let d = c.pointee.ifa_data { return d.assumingMemoryBound(to: if_data.self).pointee.ifi_obytes } }
+        return nil
+    }
+
+    /// Wi-Fi and cables that are up and have an address, such as "en0".
+    private static func physicalLinks() -> [String] {
+        var list: UnsafeMutablePointer<ifaddrs>?, out: [String] = []; guard getifaddrs(&list) == 0 else { return [] }; defer { freeifaddrs(list) }
+        var p = list
+        while let c = p { p = c.pointee.ifa_next; let n = String(cString: c.pointee.ifa_name); if n.hasPrefix("en"), Int32(c.pointee.ifa_flags) & IFF_RUNNING != 0, c.pointee.ifa_addr?.pointee.sa_family == UInt8(AF_INET), !out.contains(n) { out.append(n) } }
+        return out
     }
 
     /// RFC 1918 / CGNAT classification, used to label discovered hops.

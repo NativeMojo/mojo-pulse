@@ -16,12 +16,13 @@ import Sparkle
 final class Updater {
     private let controller: SPUStandardUpdaterController
 
-    init() {
+    /// `starting: false` builds it idle, for previews.
+    init(starting: Bool = true) {
         // startingUpdater: true wires up Sparkle's scheduled-check machinery.
         // A missing/placeholder feed or key surfaces as an error only when the
         // user actually checks, so startup stays clean.
         controller = SPUStandardUpdaterController(
-            startingUpdater: true,
+            startingUpdater: starting,
             updaterDelegate: nil,
             userDriverDelegate: nil
         )

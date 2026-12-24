@@ -246,12 +246,17 @@ final class AppCheckModel: ObservableObject {
 // MARK: - View
 
 struct AppCheckView: View {
-    @StateObject private var model = AppCheckModel()
+    @StateObject private var model: AppCheckModel
     @State private var dropTargeted = false
     let initialURL: URL?
+    /// Shows a check someone else runs, as the full report behind the App Check
+    /// page: that page then owns what is being checked.
+    private let borrowed: Bool
 
-    init(initialURL: URL? = nil) {
+    init(initialURL: URL? = nil, model: AppCheckModel? = nil) {
         self.initialURL = initialURL
+        borrowed = model != nil
+        _model = StateObject(wrappedValue: model ?? AppCheckModel())
     }
 
     var body: some View {
@@ -273,7 +278,7 @@ struct AppCheckView: View {
         }
         .onAppear { if let url = initialURL { model.check(url: url) } }
         .onReceive(NotificationCenter.default.publisher(for: .pulseAppCheck)) { note in
-            if let url = note.object as? URL { model.check(url: url) }
+            if !borrowed, let url = note.object as? URL { model.check(url: url) }
         }
     }
 
@@ -606,7 +611,7 @@ struct AppCheckView: View {
                 // Stapled ticket OR Gatekeeper's "Notarized …" source — a
                 // missing staple alone doesn't mean un-notarized.
                 let notarized = s.trust.notarized
-                    || (model.gatekeeper?.sourceNote.localizedCaseInsensitiveContains("notarized") ?? false)
+                    || (model.gatekeeper?.saysNotarized ?? false)
                 kv("Notarized", notarized ? "Yes — Apple scanned it for malware" : "No",
                    color: notarized ? SeverityColors.good : nil)
             }

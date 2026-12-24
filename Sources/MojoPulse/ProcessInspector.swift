@@ -272,12 +272,13 @@ extension ProcessConnections {
     /// set (comma list), each row tagged with its owning pid. Uses lsof's
     /// machine-readable field mode (`-F`) — the columnar output can't be
     /// split safely when a command name contains spaces ("Google Chrome H").
-    static func fetchFamily(pids: Set<Int>) -> [(pid: Int, conn: Connection)] {
+    /// nil when `lsof` did not finish, which is not the same as no connections.
+    static func fetchFamily(pids: Set<Int>) -> [(pid: Int, conn: Connection)]? {
         guard !pids.isEmpty else { return [] }
         let list = pids.sorted().map(String.init).joined(separator: ",")
-        guard let out = Shell.run("/usr/sbin/lsof",
-                                  ["-nP", "-i", "-a", "-p", list, "-F", "pPnT"],
-                                  timeout: 10) else { return [] }
+        guard let out = Shell.complete("/usr/sbin/lsof",
+                                       ["-nP", "-i", "-a", "-p", list, "-F", "pPnT"],
+                                       timeout: 10) else { return nil }
 
         var result: [(Int, Connection)] = []
         var seen = Set<String>()
@@ -351,6 +352,9 @@ struct HostGroup: Sendable, Equatable, Identifiable {
     let inRate: Double
     let outRate: Double
     let listening: Bool
+    /// Connections whose public address has not been looked up, so nothing is
+    /// known about them, good or bad.
+    var unchecked = 0
 
     var id: String { key }
 }
@@ -665,6 +669,8 @@ final class ProcessInspectorModel: ObservableObject {
     @Published private(set) var memTarget = MetricSeries(capacity: 90)
     @Published private(set) var netIn = MetricSeries(capacity: 90)
     @Published private(set) var netOut = MetricSeries(capacity: 90)
+    /// Download plus upload of the target alone.
+    @Published private(set) var netTarget = MetricSeries(capacity: 90)
 
     // Network state.
     @Published private(set) var procRates: [Int: (inRate: Double, outRate: Double)] = [:]
@@ -675,6 +681,12 @@ final class ProcessInspectorModel: ObservableObject {
     @Published private(set) var hostGroups: [HostGroup] = []
     @Published private(set) var connectionCount = 0
     @Published private(set) var listeningCount = 0
+    /// False until the first list of connections is in, and when macOS did not
+    /// answer: an empty list then means "not read", not "no connections".
+    @Published private(set) var connectionsRead = false
+    /// Whether public addresses may be sent for lookup. Off means only answers
+    /// Pulse already has are used.
+    var allowsLookups = true
 
     /// Per-host traffic history (total bytes/sec, download + upload), keyed by
     /// the same domain key as `hostGroups`. Advanced ONLY on nettop ticks, so
@@ -688,6 +700,7 @@ final class ProcessInspectorModel: ObservableObject {
     @Published private(set) var tabsAccess: BrowserTabs.Access = .unavailable
     @Published private(set) var tabs: [BrowserTab] = []
     @Published private(set) var tabsFetchedOnce = false
+    @Published private(set) var tabsFailed = false
 
     // Target identity (the slow, once-per-target facts).
     @Published private(set) var detail: ProcessDetail?
@@ -757,6 +770,7 @@ final class ProcessInspectorModel: ObservableObject {
         scope = (pid == rootPID) ? .family : .single
         cpuTarget = MetricSeries(capacity: 90)
         memTarget = MetricSeries(capacity: 90)
+        netTarget = MetricSeries(capacity: 90)
         exited = false
         detail = nil
         trust = nil
@@ -781,6 +795,9 @@ final class ProcessInspectorModel: ObservableObject {
         memTarget = MetricSeries(capacity: 90)
         netIn = MetricSeries(capacity: 90)
         netOut = MetricSeries(capacity: 90)
+        netTarget = MetricSeries(capacity: 90)
+        connectionsRead = false
+        tabsFailed = false
         procRates = [:]
         netInRate = nil
         netOutRate = nil
@@ -991,6 +1008,7 @@ final class ProcessInspectorModel: ObservableObject {
         let now = Date()
         netIn.append(MetricSample(timestamp: now, value: totalIn))
         netOut.append(MetricSample(timestamp: now, value: totalOut))
+        if let t = rates[target.pid] { netTarget.append(MetricSample(timestamp: now, value: t.inRate + t.outRate)) }
 
         // Per-socket rates for the host list.
         var prevByKey: [String: SocketSample] = [:]
@@ -1030,8 +1048,9 @@ final class ProcessInspectorModel: ObservableObject {
         let rows = await Task.detached(priority: .utility) {
             ProcessConnections.fetchFamily(pids: pids)
         }.value
-        guard root == rootPID else { return }
+        guard root == rootPID, let rows else { return }
         lastConnections = rows
+        connectionsRead = true
 
         // Geo enrich: cached hits are free; cap new lookups per pass so a
         // busy browser doesn't fire a burst of API calls (same discipline as
@@ -1039,21 +1058,33 @@ final class ProcessInspectorModel: ObservableObject {
         var wantIPs: [String] = []
         for (_, conn) in rows {
             guard let remote = conn.remote else { continue }
-            let ip = String(remote[..<(remote.range(of: ":", options: .backwards)?.lowerBound ?? remote.endIndex)])
+            let ip = Self.address(remote)
             if geoByIP[ip] == nil, IPClass.isPublic(ip), !wantIPs.contains(ip) { wantIPs.append(ip) }
         }
         if !wantIPs.isEmpty {
-            let batch = Array(wantIPs.prefix(8))
+            // Known answers cost nothing, so only new lookups are capped.
+            var batch: [String] = []
+            for ip in wantIPs {
+                if let known = await GeoIPClient.shared.cached(ip) { geoByIP[ip] = known }
+                else if allowsLookups, batch.count < 8 { batch.append(ip) }
+            }
+            let asked = batch
             let found: [(String, GeoInfo)] = await Task.detached(priority: .utility) {
                 var out: [(String, GeoInfo)] = []
-                for ip in batch {
-                    if let info = await GeoIPClient.shared.lookup(ip) { out.append((ip, info)) }
+                for ip in asked {
+                    if let info = await GeoIPClient.shared.lookup(ip, for: .page) { out.append((ip, info)) }
                 }
                 return out
             }.value
             for (ip, info) in found { geoByIP[ip] = info }
         }
         rebuildHostGroups()
+    }
+
+    /// "1.2.3.4:443" → "1.2.3.4", "[2606:4700::1]:443" → "2606:4700::1".
+    nonisolated static func address(_ endpoint: String) -> String {
+        let host = endpoint.range(of: ":", options: .backwards).map { String(endpoint[..<$0.lowerBound]) } ?? endpoint
+        return host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
     }
 
     /// lsof rows (authoritative list) + nettop sockets (hostnames, rates,
@@ -1064,7 +1095,7 @@ final class ProcessInspectorModel: ObservableObject {
         for s in lastSockets { socketByLocalPort["\(s.proto.prefix(3))|\(s.localPort)"] = s }
 
         var listening = 0
-        var groups: [String: (host: String, endpoints: [HostGroup.Endpoint], geo: GeoInfo?, listening: Bool)] = [:]
+        var groups: [String: (host: String, endpoints: [HostGroup.Endpoint], geo: GeoInfo?, unchecked: Int)] = [:]
 
         for (pid, conn) in lastConnections {
             if conn.isListening {
@@ -1072,8 +1103,7 @@ final class ProcessInspectorModel: ObservableObject {
                 continue
             }
             guard let remote = conn.remote else { continue }
-            let sepIdx = remote.range(of: ":", options: .backwards)?.lowerBound ?? remote.endIndex
-            let ip = String(remote[..<sepIdx])
+            let ip = Self.address(remote)
 
             let localPort = String(conn.local[(conn.local.range(of: ":", options: .backwards)?.upperBound ?? conn.local.startIndex)...])
             let sock = socketByLocalPort["\(conn.proto.lowercased().prefix(3))|\(localPort)"]
@@ -1091,8 +1121,9 @@ final class ProcessInspectorModel: ObservableObject {
                 rttMs: sock?.rttMs,
                 inRate: rates?.inRate, outRate: rates?.outRate)
 
-            var g = groups[key] ?? (host: key, endpoints: [], geo: nil, listening: false)
+            var g = groups[key] ?? (host: key, endpoints: [], geo: nil, unchecked: 0)
             g.endpoints.append(endpoint)
+            if geo == nil, IPClass.isPublic(ip) { g.unchecked += 1 }
             if g.geo == nil { g.geo = geo }
             else if let geo, geo.risk.rawValue > (g.geo?.risk.rawValue ?? 0) { g.geo = geo }
             groups[key] = g
@@ -1114,7 +1145,8 @@ final class ProcessInspectorModel: ObservableObject {
                 endpoints: g.endpoints.sorted { ($0.inRate ?? 0) + ($0.outRate ?? 0) > ($1.inRate ?? 0) + ($1.outRate ?? 0) },
                 inRate: inRate,
                 outRate: outRate,
-                listening: false)
+                listening: false,
+                unchecked: g.unchecked)
         }
         .sorted {
             if $0.risk.rawValue != $1.risk.rawValue { return $0.risk.rawValue > $1.risk.rawValue }
@@ -1131,10 +1163,15 @@ final class ProcessInspectorModel: ObservableObject {
     /// visible) and consent exists.
     private func refreshTabsIfWatching() async {
         guard selectedTab == .network, let kind = browserKind, tabsAccess == .granted else { return }
-        if let fetched = BrowserTabs.fetch(kind: kind) {
-            tabs = fetched
-            tabsFetchedOnce = true
-        }
+        readTabs(kind)
+    }
+
+    private func readTabs(_ kind: BrowserTabs.Kind) {
+        let fetched = BrowserTabs.fetch(kind: kind)
+        tabsFailed = fetched == nil
+        guard let fetched else { return }
+        tabs = fetched
+        tabsFetchedOnce = true
     }
 
     /// Explicit "Show tabs" click — the only path that can fire the TCC prompt.
@@ -1155,12 +1192,9 @@ final class ProcessInspectorModel: ObservableObject {
         }
     }
 
-    private func forceTabsRefresh() async {
+    func forceTabsRefresh() async {
         guard let kind = browserKind, tabsAccess == .granted else { return }
-        if let fetched = BrowserTabs.fetch(kind: kind) {
-            tabs = fetched
-            tabsFetchedOnce = true
-        }
+        readTabs(kind)
     }
 
     // MARK: Identity

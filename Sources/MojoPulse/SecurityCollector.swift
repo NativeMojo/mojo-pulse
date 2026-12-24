@@ -121,6 +121,9 @@ struct SecuritySnapshot: Sendable, Equatable {
     var newPersistenceItems: [PersistenceItem]
     var xprotect: XProtectStatus
     var scanned: Bool
+    /// What the latest scan could not read. The values above may then be older,
+    /// so a screen must not call these fine.
+    var unread: Set<SecurityRead> = []
 
     static let empty = SecuritySnapshot(
         fileVault: .unknown,
@@ -137,6 +140,11 @@ struct SecuritySnapshot: Sendable, Equatable {
         xprotect: .unknown,
         scanned: false
     )
+}
+
+/// The separate readings one scan makes, for saying which of them failed.
+enum SecurityRead: String, Sendable, CaseIterable {
+    case fileVault, sip, gatekeeper, firewall, autoLogin, guestAccount, listeners, apps, startup
 }
 
 /// What the process sweep found.
@@ -171,6 +179,18 @@ struct RawSecurityScan: Sendable {
 
     var readAllPersistence: Bool { persistence.count == SecurityScanner.persistenceLocations.count }
     var isComplete: Bool { listeners != nil && trust != nil && readAllPersistence }
+
+    /// The readings that failed this time.
+    var unread: Set<SecurityRead> {
+        var u: Set<SecurityRead> = []
+        for (read, state) in [(SecurityRead.fileVault, fileVault), (.sip, sip), (.gatekeeper, gatekeeper),
+                              (.firewall, firewall), (.autoLogin, autoLogin), (.guestAccount, guestAccount)]
+        where state == .unknown { u.insert(read) }
+        if listeners == nil { u.insert(.listeners) }
+        if trust == nil { u.insert(.apps) }
+        if !readAllPersistence { u.insert(.startup) }
+        return u
+    }
 
     /// This scan, with whatever it couldn't read carried over from the one
     /// before. A tool that times out on a busy Mac isn't an all-clear.
@@ -223,6 +243,9 @@ final class SecurityCollector: ObservableObject {
     /// When everything was last read successfully — drives the "last checked"
     /// line in Settings. Updated whether or not the snapshot changed.
     @Published private(set) var lastScanAt: Date?
+
+    /// True while a scan is running.
+    @Published private(set) var isScanning = false
 
     /// Called when a scan changes the snapshot. Wired to
     /// SignalAggregator.forceTick() so a newly-detected posture issue or
@@ -336,6 +359,7 @@ final class SecurityCollector: ObservableObject {
         let now = Date()
         let includeXProtect = lastXProtectAt.map { now.timeIntervalSince($0) >= xprotectInterval } ?? true
         if includeXProtect { lastXProtectAt = now }
+        isScanning = true
 
         Task.detached(priority: .utility) {
             let raw = SecurityScanner.scan(
@@ -345,6 +369,7 @@ final class SecurityCollector: ObservableObject {
             )
             await MainActor.run { [weak self] in
                 guard let self else { return }
+                self.isScanning = false
                 self.apply(raw, baselineKeys: known, baselineSeeded: seeded)
             }
         }
@@ -411,7 +436,8 @@ final class SecurityCollector: ObservableObject {
             unrecognizedProcesses: (raw.trust?.unrecognized ?? []).sorted { $0.name.lowercased() < $1.name.lowercased() },
             newPersistenceItems: newItems,
             xprotect: cachedXProtect,
-            scanned: true
+            scanned: true,
+            unread: scan.unread
         )
 
         if snapshot != current {

@@ -36,6 +36,10 @@ final class SignalAggregator {
     private let sentinel: NetworkSentinel
     private let networkSafety: NetworkSafetyModel
     private let history: MetricHistoryStore
+    /// Set once at launch; nil in previews and tests.
+    weak var ai: AIMonitor?
+    /// Which network this Mac was on, and how strong its signal was.
+    var journal: NetJournal?
 
     private var task: Task<Void, Never>?
     private var fastConsumerCount: Int = 0
@@ -167,6 +171,7 @@ final class SignalAggregator {
         // The first moments after launch have no CPU or network rate yet; a
         // chart shouldn't show that as a dip to zero.
         if system.hasRates { history.record(system.current, at: now) }
+        journal?.note(wifi.current, wired: reachability.state != .offline, at: now)
 
         // Per-process sampling is gated: only when the system is busy (so an
         // incident may need to name a culprit) or a process-showing UI surface
@@ -188,7 +193,8 @@ final class SignalAggregator {
             lan: arp.current,
             connections: connectionWatch.current,
             sentinel: sentinel.current,
-            safety: networkSafety.report
+            safety: networkSafety.report,
+            ai: ai?.signal ?? AISignal()
         )
         engine.tick(signals: signals)
     }

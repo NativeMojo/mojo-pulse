@@ -61,6 +61,18 @@ if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--appcheck" {
     exit(0)
 }
 
+#if DEBUG
+// `MojoPulse --render <folder> --db <copy of the database> [page …]` draws
+// pages of the Pulse window to image files and exits. Debug builds only.
+if CommandLine.arguments.count >= 5, CommandLine.arguments[1] == "--render" {
+    PagePreview.run(folder: CommandLine.arguments[2], database: CommandLine.arguments[4], pages: Array(CommandLine.arguments.dropFirst(5)))
+}
+// `MojoPulse --film <folder> <name> …` films scenes with made-up data for the website.
+if CommandLine.arguments.count >= 4, CommandLine.arguments[1] == "--film" {
+    Film.run(folder: CommandLine.arguments[2], names: Array(CommandLine.arguments.dropFirst(3)))
+}
+#endif
+
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate

@@ -1,0 +1,76 @@
+#if DEBUG
+import Foundation
+
+/// Made-up alerts and events for the Alerts and History pages.
+@MainActor enum AlertPreviews {
+    private static func at(_ daysAgo: Int, _ h: Int, _ m: Int) -> Date {
+        let cal = Calendar.current
+        return cal.date(bySettingHour: h, minute: m, second: 0, of: cal.date(byAdding: .day, value: -daysAgo, to: Date())!)!
+    }
+    private static func make(_ key: String, _ cat: IncidentCategory, _ sev: IncidentSeverity = .watch, _ c: [String: String] = [:], _ from: Date, _ sig: String? = nil) -> Incident {
+        Incident(category: cat, severity: sev, detectorID: key, templateKey: key, context: c, signature: sig ?? "\(key):\(c["name"] ?? c["process"] ?? c["app"] ?? "")", startedAt: from)
+    }
+    private static let home = NSHomeDirectory()
+
+    /// Names for the website's pictures: tools anyone might have.
+    static let server = Film.on ? "media-server" : "livekit-server", crashed = Film.on ? "ffmpeg" : "eza"
+    static let startups = ["com.docker.helper": "/Applications/Docker.app/Contents/MacOS/com.docker.helper", "sh.brew.redis": "/opt/homebrew/opt/redis/bin/redis-server", "com.example.sync.agent": "/usr/local/bin/sync"]
+    static func alerts(_ state: String, _ router: PulseRouter, _ s: PulseServices) {
+        s.engine.activeIncidents.forEach { s.engine.recordFeedback(.dismissed, for: $0) }
+        let server = make("security.unexpectedListener", .security, .watch, ["process": server, "port": Film.on ? "8096" : "52685, 52688, 52754", "path": home + "/Library/Caches/\(server)", "pid": "1"], at(7, 21, 10))
+        let startup = (Film.on ? startups : ["sh.brew.redis": "/opt/homebrew/opt/redis/bin/redis-server", "sh.brew.postgresql@17": "/opt/homebrew/opt/postgresql@17/bin/postgres", "com.nativemojo.maestro-job-observer.501": "/usr/bin/python3", "com.nativemojo.maestro-host-care.501": "/usr/bin/nice", "com.mojomaestro.api.nightly-extended": home + "/Projects/api/bin/nightly", "com.docker.helper": "/Applications/Docker.app/Contents/MacOS/com.docker.helper", "com.example.sync.agent": home + "/bin/sync"])
+            .sorted { $0.key > $1.key }.map { make("security.persistenceNew", .security, .watch, ["name": $0.key, "path": $0.value, "location": "User LaunchAgents"], at(7, 21, 12)) }
+        let updates = make("system.updatesPending", .security, .watch, ["count": "3"], at(7, 21, 14))
+        let crash = make("event.crash", .app, .watch, ["app": crashed, "count": "1", "reason": "Shut itself down after a fatal internal error", "rawReason": "EXC_CRASH (SIGABRT) · Abort trap: 6", "crashedIn": crashed, "evidence_ts": "\(Int(at(1, 18, 58).timeIntervalSince1970))", "report": "/etc/hosts"], at(1, 18, 58))
+        let fake = make("security.impersonation", .security, .issue, ["name": "Google Chrome", "brand": "Google Chrome", "signer": "Unsigned", "path": home + "/Downloads/Google Chrome.app/Contents/MacOS/Google Chrome", "pid": "1", "runBy": "Finder"], Date().addingTimeInterval(-125))
+        AlertLook.preview[server.signature] = AlertLive(pid: 1, running: true, openedAt: at(7, 21, 9), signer: .nobody, startedBy: "Terminal")
+        AlertLook.preview[fake.signature] = AlertLive(pid: 1, running: true, openedAt: Date().addingTimeInterval(-130), signer: .nobody, startedBy: "Finder", connections: .count(2, flagged: 0, unchecked: 0))
+        let board = [server] + startup + [updates, crash]
+        switch state {
+        case "empty": break
+        case "serious": s.engine.resume(board + [fake])
+        case "startup", "updates", "crash": s.engine.resume(board); router.alert = ["startup": startup[0], "updates": updates, "crash": crash][state]?.signature
+        case "suspect":
+            let odd = make("security.suspectProcess", .security, .watch, ["name": "python3.12", "signer": "Ad-hoc", "path": "/private/tmp/work/env/bin/python3.12", "cmd": "/private/tmp/work/env/bin/python3.12 \(home)/Projects/app/tools/watch.py --seconds 180", "script": home + "/Projects/app/tools/watch.py", "runBy": "claude ‹ iTerm2", "reasons": "no developer identity (ad-hoc signature), running from a temporary folder, first seen in the last day", "procs": "4", "exact_sig": "x"], Date().addingTimeInterval(-400))
+            AlertLook.preview[odd.signature] = AlertLive(pid: 1, running: true, signer: .nobody)
+            s.engine.resume(board + [odd]); router.alert = odd.signature
+        case "ai", "aiTool":
+            let place = make("ai.newPlace", .security, .watch, ["name": "Codex", "program": "python", "place": "203.0.113.66", "sent": "240 MB"], at(0, 0, 5))
+            let tool = make("ai.newTool", .security, .watch, ["name": "Codex", "tool": "computer-use", "screen": "yes"], at(0, 0, 4))
+            s.engine.resume(board + [place, tool]); router.alert = (state == "ai" ? place : tool).signature
+        case "charger", "chargerbad", "chargerblind":
+            var p = ProcessSnapshot.empty; p.sampledAt = Date()
+            p.topGroupsByCPU = ["Xcode", "Claude", "Python"].enumerated().map { ProcGroup(root: ProcInfo(pid: $0 + 2, name: $1, path: "/", cpuPercent: 90, memoryBytes: 0), cpuPercent: 90, memoryBytes: 0, count: 1) }
+            let b = PreviewFakes.charger(state == "charger" ? "losing" : state == "chargerbad" ? "almostempty" : "blind")!, f = b.fall!
+            let i = make(f.isAlmostEmpty ? "battery.chargerCritical" : "battery.charger", .battery, f.isAlmostEmpty ? .issue : .watch, ChargerDetector.context(b, f, p, Date()), f.since)
+            s.engine.resume(board.filter { $0.templateKey != "event.crash" } + [i]); router.alert = i.signature
+        case "many":
+            let names = (1...120).map { "a-very-long-program-name-that-keeps-going-and-going-number-\($0)" }
+            s.engine.resume(names.enumerated().map { make("cpu.runaway", .cpu, .watch, ["name": $1, "pct": "104", "launchedBy": "Visual Studio Code Insiders"], at(1, 9, $0 % 60)) } + (1...40).map { make("security.persistenceNew", .security, .watch, ["name": "com.example.tool-\($0)", "path": "/usr/bin/true"], at(2, 9, $0)) })
+            if let f = s.engine.activeIncidents.first(where: { $0.templateKey == "security.persistenceNew" }) { router.alert = f.signature }
+        default: s.engine.resume(board)
+        }
+    }
+
+    static func history(_ state: String, _ s: PulseServices) {
+        func row(_ key: String, _ cat: IncidentCategory, _ sev: IncidentSeverity = .watch, _ c: [String: String] = [:], _ from: Date, _ seconds: TimeInterval? = 60) -> IncidentRecord {
+            IncidentRecord(id: UUID(), signature: "preview:\(key):\(c["name"] ?? "")", category: cat, severity: sev, detectorID: key, templateKey: key, startedAt: from, endedAt: seconds.map(from.addingTimeInterval), context: c)
+        }
+        switch state {
+        case "empty": s.history.preview([])
+        case "failed": s.history.preview([], failed: true)
+        case "charger": s.history.preview([row("battery.chargerCritical", .battery, .issue, ["from": "63", "low": "6", "pct": "8"], at(0, 0, 5), 140 * 60), row("network.lan.newDevice", .network, .watch, ["who": "Unknown device", "ssid": "Home Wi-Fi"], at(0, 0, 3))])
+        case "board":
+            var rows = (0..<14).map { row("cpu.runaway", .cpu, .watch, ["name": "rustc", "launchedBy": "cargo", "pct": "180"], at(0, 0, 50 - $0), $0 == 3 ? 48 : 31) }
+            rows += [row("network.lan.newDevice", .network, .watch, ["who": "Unknown device", "ssid": "Home Wi-Fi"], at(0, 0, 30)), row("system.updatesPending", .security, .watch, ["count": "3"], at(0, 0, 20))]
+            rows += [row("battery.critical", .battery, .issue, ["pct": "9"], at(1, 21, 4)), row("event.crash", .app, .watch, ["app": crashed, "reason": "Shut itself down after a fatal internal error"], at(1, 18, 58)), row("network.offline", .network, .issue, [:], at(1, 9, 12), 28 * 60 + 8)]
+            rows += ["Slack", "Xcode", "node"].enumerated().map { row("cpu.runaway", .cpu, .watch, ["name": $1, "pct": "101"], at(1, 8, 40 - $0)) }
+            if Film.on {
+                rows += [row("security.unexpectedListener", .security, .watch, ["process": server, "port": "8096"], at(2, 16, 20)), row("network.offline", .network, .issue, [:], at(2, 11, 3), 4 * 60), row("cpu.runaway", .cpu, .watch, ["name": "Photos", "pct": "140"], at(2, 9, 41), 380), row("network.lan.newDevice", .network, .watch, ["who": "Printer", "ssid": "Home Wi-Fi"], at(3, 18, 12)), row("system.updatesPending", .security, .watch, ["count": "1"], at(5, 10, 5)), row("event.crash", .app, .watch, ["app": "Notely", "reason": "Shut itself down after a fatal internal error"], at(6, 15, 30))]
+            } else { for (day, n) in [(2, 9), (3, 4), (4, 2), (5, 5), (6, 3)] { rows += (0..<n).map { row("security.suspectProcess", .security, .watch, ["name": "tool-\($0)", "reasons": "unsigned, running from a hidden folder"], at(day, 12, 59 - $0)) } } }
+            s.history.preview(rows)
+        default: break
+        }
+    }
+}
+#endif

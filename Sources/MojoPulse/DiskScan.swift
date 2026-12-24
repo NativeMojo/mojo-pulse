@@ -108,6 +108,16 @@ enum DiskScanner {
         return makeDir(url: url, name: url.lastPathComponent, rawChildren: children)
     }
 
+    /// The Home folder plus the shared Applications folder, shown side by side.
+    /// Sizes share one ledger, so nothing is counted twice.
+    static func scanHome(_ home: URL, applications: URL = URL(fileURLWithPath: "/Applications"), counters: ScanCounters,
+                         isCancelled: @escaping @Sendable () -> Bool) async -> DiskNode? {
+        guard let tree = await scanRoot(home, counters: counters, isCancelled: isCancelled) else { return nil }
+        guard let apps = await scanRoot(applications, counters: counters, isCancelled: isCancelled) else { return isCancelled() ? nil : tree }
+        return DiskNode(url: tree.url, name: tree.name, isDirectory: true, size: tree.size + apps.size,
+                        children: (tree.children + [apps]).sorted { $0.size > $1.size })
+    }
+
     /// Scan `url` into a tree synchronously (run off the main thread). Returns
     /// nil if cancelled or if the root itself is unreadable.
     static func scan(_ url: URL, counters: ScanCounters, isCancelled: () -> Bool) -> DiskNode? {
@@ -214,6 +224,8 @@ final class DiskUsageModel: ObservableObject {
     @Published private(set) var current: DiskNode?
 
     private(set) var rootURL = FileManager.default.homeDirectoryForCurrentUser
+    /// Whether this is the whole-disk scan, not one chosen folder.
+    var scansHome: Bool { rootURL == FileManager.default.homeDirectoryForCurrentUser }
     private var task: Task<Void, Never>?
     private var pollTimer: Timer?
     private var counters = ScanCounters()
@@ -253,9 +265,10 @@ final class DiskUsageModel: ObservableObject {
         // rescan restores what was on screen instead of clearing it.
         startPolling()
 
-        let counters = self.counters
+        let counters = self.counters, atHome = scansHome
         task = Task.detached(priority: .utility) { [weak self] in
-            let node = await DiskScanner.scanRoot(url, counters: counters) { Task.isCancelled }
+            let node = atHome ? await DiskScanner.scanHome(url, counters: counters) { Task.isCancelled }
+                : await DiskScanner.scanRoot(url, counters: counters) { Task.isCancelled }
             let cancelled = Task.isCancelled
             await MainActor.run { [weak self] in
                 guard let self else { return }
@@ -361,3 +374,12 @@ final class DiskUsageModel: ObservableObject {
             ? "your Home folder" : rootURL.lastPathComponent
     }
 }
+
+#if DEBUG
+extension DiskUsageModel {
+    /// Puts the model in a state to draw it, without reading the disk.
+    func preview(_ phase: Phase, root: DiskNode? = nil, items: Int = 0, bytes: Int64 = 0) {
+        self.phase = phase; self.root = root; current = root; self.items = items; self.bytes = bytes
+    }
+}
+#endif

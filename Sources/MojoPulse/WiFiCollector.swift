@@ -51,7 +51,8 @@ final class WiFiCollector: ObservableObject {
             security: wifi.security,
             rssi: wifi.rssi,
             vpnActive: vpn.active,
-            vpnInterface: vpn.interface
+            vpnInterface: vpn.interface,
+            cable: (wifi.rssi != nil || wifi.ssid != nil) && GatewayFinder.mainLink().map { $0 != wifi.interfaceName } ?? false
         )
 
         // Update debounced VPN state.
@@ -202,6 +203,8 @@ struct WiFiSnapshot: Sendable, Equatable {
     let rssi: Int?
     let vpnActive: Bool
     let vpnInterface: String?
+    /// Wi-Fi is on, but a cable carries the traffic, as on many desks.
+    var cable = false
 
     static let initial = WiFiSnapshot(
         interfaceName: nil,
@@ -218,6 +221,11 @@ struct WiFiSnapshot: Sendable, Equatable {
     var hasWiFiLink: Bool {
         rssi != nil || ssid != nil
     }
+
+    /// Wi-Fi is what this Mac reaches the internet over.
+    var onWiFi: Bool { hasWiFiLink && !cable }
+    /// What readings about the connection are kept under.
+    var network: String { onWiFi ? ssid ?? "wifi" : "ethernet" }
 
     /// Display string for the popover security line — chooses the most
     /// useful fragment given what's known.

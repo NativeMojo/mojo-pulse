@@ -81,7 +81,7 @@ import Testing
     @Test("One process is named only when it's really most of the load")
     func attribution() {
         #expect(CPURowAnswer.text(cpuPercent: 90, gpuPercent: 0, processes: processes(top: 900, total: 1500))
-                == "Builder is most of it")
+                == "mostly Builder")
         #expect(CPURowAnswer.text(cpuPercent: 90, gpuPercent: 0, processes: processes(top: 100, total: 1500))
                 == "working hard")
     }

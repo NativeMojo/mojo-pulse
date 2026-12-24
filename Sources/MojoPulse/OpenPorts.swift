@@ -41,33 +41,59 @@ final class OpenPortsModel: ObservableObject {
     @Published private(set) var ports: [OpenPort] = []
     @Published private(set) var scanning = false
     @Published private(set) var scannedOnce = false
+    /// Whether the last read covered every user's programs, not only this one's.
+    @Published private(set) var complete = false
+    /// The last read failed. `ports` then still holds the one before it.
+    @Published private(set) var failed = false
+    @Published private(set) var readAt: Date?
 
     var networkCount: Int { ports.lazy.filter { $0.exposure == .network }.count }
 
     func refresh() {
         scanning = true
         Task.detached(priority: .userInitiated) {
-            let result = PortScanner.scan()
-            await MainActor.run { [weak self] in
-                guard let self else { return }
-                self.ports = result
-                self.scanning = false
-                self.scannedOnce = true
-            }
+            let result = PortScanner.read()
+            result?.ports.forEach { _ = PortsReport.displayName($0) }   // reads app names from disk, so not on the main thread
+            await MainActor.run { [weak self] in self?.show(result) }
         }
     }
+
+    /// Internal so tests and page previews can stand in for the Mac.
+    func show(_ result: PortReading?) {
+        scanning = false
+        scannedOnce = true
+        failed = result == nil
+        guard let result else { return }
+        ports = result.ports
+        complete = result.complete
+        readAt = Date()
+    }
+}
+
+/// What one look at the listening ports found.
+struct PortReading: Sendable, Equatable {
+    var ports: [OpenPort]
+    /// False when only this user's own programs could be seen. Remote login,
+    /// screen sharing and file sharing are run by the system, so without this
+    /// nothing can be said about them.
+    var complete: Bool
 }
 
 // MARK: - Scanner (off-main)
 
 enum PortScanner {
-    /// Enumerate every TCP listener. Unprivileged: `lsof` shows the user's own
-    /// processes fully; some root daemons may appear with limited detail, and we
-    /// never escalate to read more (no admin prompt, by design). We pair it with
-    /// one `ps` call to recover full executable paths (lsof truncates COMMAND to
-    /// ~9 chars) so names read nicely and Apple-system binaries are classified.
-    static func scan() -> [OpenPort] {
-        guard let out = Shell.run("/usr/sbin/lsof", ["-nP", "-iTCP", "-sTCP:LISTEN"]) else { return [] }
+    /// Every TCP listener, or none when the list couldn't be read.
+    static func scan() -> [OpenPort] { read()?.ports ?? [] }
+
+    /// Enumerate every TCP listener; nil when the list couldn't be read.
+    /// Unprivileged: `lsof` shows only the user's own processes, so `netstat`,
+    /// which lists every socket, adds the ones the system and other users hold.
+    /// We never escalate to read more (no admin prompt, by design). One `ps` call
+    /// recovers full executable paths (lsof truncates COMMAND to ~9 chars) so
+    /// names read nicely and Apple-system binaries are classified.
+    static func read() -> PortReading? {
+        guard let out = Shell.complete("/usr/sbin/lsof", ["-nP", "-iTCP", "-sTCP:LISTEN"], timeout: 15) else { return nil }
+        let everyone = Shell.complete("/usr/sbin/netstat", ["-anv", "-p", "tcp"], timeout: 10, successOnly: true).flatMap(parseNetstat)
         let pathByPid = pidPaths()
 
         var seen = Set<String>()
@@ -94,10 +120,53 @@ enum PortScanner {
             if seen.insert(item.id).inserted { result.append(item) }
         }
 
-        return result.sorted { a, b in
+        let own = Set(result.map { "\($0.pid)-\($0.port)" }), ownPorts = Set(result.map(\.port))
+        for l in everyone ?? [] {
+            if let pid = l.pid { if own.contains("\(pid)-\(l.port)") { continue } } else if ownPorts.contains(l.port) { continue }
+            let path = l.pid.flatMap { pathByPid[$0] }
+            let name = path.map { ($0 as NSString).lastPathComponent } ?? l.process
+            let item = OpenPort(
+                process: name.isEmpty ? "Unknown" : name, pid: l.pid ?? 0, port: l.port, address: l.address,
+                exposure: isLoopback(l.address) || l.address.hasSuffix("%lo0") ? .loopback : .network,
+                isAppleSystem: path.map(isAppleSystemPath) ?? false, path: path
+            )
+            if seen.insert(item.id).inserted { result.append(item) }
+        }
+
+        return PortReading(ports: result.sorted { a, b in
             if a.exposure != b.exposure { return a.exposure == .network }   // reachable first
             if a.port != b.port { return a.port < b.port }
             return a.process.localizedCaseInsensitiveCompare(b.process) == .orderedAscending
+        }, complete: everyone != nil)
+    }
+
+    struct Listener: Equatable { let address: String, port: Int, process: String, pid: Int? }
+
+    /// The listening rows of `netstat -anv -p tcp`. macOS names the owner either
+    /// as "process:pid" or, in older releases, as a bare pid; the heading says
+    /// which. nil when the output isn't the table we know.
+    static func parseNetstat(_ out: String) -> [Listener]? {
+        let lines = out.split(separator: "\n")
+        guard let head = lines.first(where: { $0.contains("(state)") }), let state = head.range(of: "(state)") else { return nil }
+        let after = head[state.upperBound...].split(separator: " ").map(String.init)
+        let named = after.firstIndex(of: "process:pid"), bare = after.firstIndex(of: "pid")
+        return lines.compactMap { line in
+            let t = line.split(separator: " ").map(String.init)
+            guard t.count > 5, t[0].hasPrefix("tcp"), t[5] == "LISTEN",
+                  let dot = t[3].lastIndex(of: "."), let port = Int(t[3][t[3].index(after: dot)...]) else { return nil }
+            var process = "", pid: Int?
+            let rest = Array(t[6...])
+            if let named, named < rest.count {
+                // A program name may hold spaces: read on to the "name:123" part.
+                var words: [String] = []
+                for w in rest[named...] {
+                    words.append(w)
+                    if let c = w.lastIndex(of: ":"), let n = Int(w[w.index(after: c)...]) {
+                        pid = n; words[words.count - 1] = String(w[..<c]); process = words.joined(separator: " "); break
+                    }
+                }
+            } else if let bare, bare < rest.count { pid = Int(rest[bare]) }
+            return Listener(address: String(t[3][..<dot]), port: port, process: process, pid: pid)
         }
     }
 

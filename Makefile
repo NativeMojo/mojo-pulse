@@ -1,12 +1,11 @@
 APP_NAME         := MojoPulse
-# We ship a universal (arm64 + x86_64) binary. SwiftPM emits each slice into its
-# own triple-named dir; the `build` target lipos them into BUILD_DIR, and every
+# We ship a universal (arm64 + x86_64) binary. The `build` target builds each
+# slice, asks SwiftPM where it put it (the folder changed in Swift 6.4, and a
+# fixed path would silently ship an old build), and lipos them into BUILD_DIR. Every
 # downstream target (app/install/dmg/notarize/release) consumes BUILD_DIR as
 # before. The single-command `swift build --arch arm64 --arch x86_64` form needs
 # full Xcode's xcbuild, so we build each arch natively and fuse with lipo — that
 # works on a Command Line Tools-only box too.
-ARM64_DIR        := .build/arm64-apple-macosx/release
-X86_64_DIR       := .build/x86_64-apple-macosx/release
 BUILD_DIR        := .build/universal
 APP_BUNDLE       := $(APP_NAME).app
 DIST_DIR         := dist
@@ -16,22 +15,22 @@ DIST_DIR         := dist
 # display version can stay fixed across builds without breaking auto-update.
 MARKETING_VERSION := 1.22.1
 BUILD_NUMBER_FILE := .build-number
-# Code-signing identity. The Developer ID Application cert for 311 Labs, LLC.
-# (Team 7UURCYAQ8Y) is the default so `make app/install/release` sign for real.
+# Code-signing identity. The Developer ID Application cert for Native Mojo LLC
+# (Team 8P27W6M6U9), the same account My Maestro ships from, is the default so
+# `make app/install/release` sign for real. Versions up to 1.22.1 were signed by
+# 311 Labs, LLC. (7UURCYAQ8Y); Sparkle still updates them because the update key
+# (SUPublicEDKey) is unchanged. Never change both in one release.
 # Override with SIGN_IDENTITY="-" to fall back to ad-hoc (e.g. a machine without
 # the cert); the hardened-runtime flags below auto-disable for ad-hoc.
-SIGN_IDENTITY    := Developer ID Application: 311 Labs, LLC. (7UURCYAQ8Y)
-# Notarization credential. A keychain profile (`notarytool store-credentials`)
-# works, but the login keychain relocks during the multi-minute `--wait` and the
-# submit then fails with "No Keychain password item found", killing the release
-# mid-flight. So we pass the App Store Connect API key (.p8) directly — no
-# keychain involved. The .p8 is the only secret and stays out of the repo in
-# ~/mojopulse-signing; the key-id and issuer are non-secret identifiers.
-NOTARY_PROFILE   := mojopulse-notary
-NOTARY_KEY       := $(HOME)/mojopulse-signing/AuthKey_D56868A4PH.p8
-NOTARY_KEY_ID    := D56868A4PH
-NOTARY_ISSUER    := 69a6de7e-f152-47e3-e053-5b8c7c11a4d1
-NOTARY_AUTH      := --key $(NOTARY_KEY) --key-id $(NOTARY_KEY_ID) --issuer $(NOTARY_ISSUER)
+SIGN_IDENTITY    := Developer ID Application: Native Mojo LLC (8P27W6M6U9)
+# Notarization credential: Native Mojo's App Store Connect API key, shared with
+# My Maestro's bin/release. The env file (mode 0600, outside the repo) sets
+# APPLE_API_KEY_PATH, APPLE_API_KEY and APPLE_API_ISSUER. It is read in the
+# recipe's own shell and never printed. A key file rather than a keychain
+# profile, because the login keychain relocks during the multi-minute `--wait`.
+NOTARY_ENV       := $(HOME)/nativemojo-signing/release.env
+NOTARY_LOAD      := set -e; . "$(NOTARY_ENV)"
+NOTARY_AUTH      := --key "$$APPLE_API_KEY_PATH" --key-id "$$APPLE_API_KEY" --issuer "$$APPLE_API_ISSUER"
 
 # Hardened runtime + a secure timestamp are required for notarization, but only
 # work with a real Developer ID identity (ad-hoc "-" can't timestamp). Toggle
@@ -42,18 +41,21 @@ else
 CODESIGN_OPTS    := --options runtime --timestamp
 endif
 
-.PHONY: build debug run app install dmg notarize release clean print-version
+.PHONY: notary-check build debug run app install dmg notarize release clean print-version
 
 build:
-	swift build -c release --arch x86_64
-	swift build -c release --arch arm64
 	@mkdir -p $(BUILD_DIR)
+	@# Copy each slice out before building the next: both land in one folder.
+	swift build -c release --arch x86_64
+	@cp "$$(swift build -c release --arch x86_64 --show-bin-path)/$(APP_NAME)" $(BUILD_DIR)/$(APP_NAME)-x86_64
+	swift build -c release --arch arm64
+	@cp "$$(swift build -c release --arch arm64 --show-bin-path)/$(APP_NAME)" $(BUILD_DIR)/$(APP_NAME)-arm64
 	@# Fuse the two thin executables into one universal Mach-O.
-	@lipo -create $(ARM64_DIR)/$(APP_NAME) $(X86_64_DIR)/$(APP_NAME) -output $(BUILD_DIR)/$(APP_NAME)
+	@lipo -create $(BUILD_DIR)/$(APP_NAME)-arm64 $(BUILD_DIR)/$(APP_NAME)-x86_64 -output $(BUILD_DIR)/$(APP_NAME)
 	@# Sparkle ships a prebuilt universal binary artifact, so its framework is
 	@# already arm64+x86_64 in either per-arch dir — copy it through unchanged.
 	@rm -rf $(BUILD_DIR)/Sparkle.framework
-	@cp -R $(ARM64_DIR)/Sparkle.framework $(BUILD_DIR)/Sparkle.framework
+	@cp -R "$$(swift build -c release --arch arm64 --show-bin-path)/Sparkle.framework" $(BUILD_DIR)/Sparkle.framework
 	@echo "Universal binary: $$(lipo -info $(BUILD_DIR)/$(APP_NAME) | sed 's/.*are: //')"
 
 debug:
@@ -72,6 +74,8 @@ app: build
 	@cp Resources/PulseMark.png $(APP_BUNDLE)/Contents/Resources/
 	@cp Resources/WorldOutline.json $(APP_BUNDLE)/Contents/Resources/
 	@cp Resources/oui.csv $(APP_BUNDLE)/Contents/Resources/
+	@cp Resources/HaloRingDark.webp Resources/HaloRingLight.webp Resources/MyMaestro.webp $(APP_BUNDLE)/Contents/Resources/
+	@cp -R Resources/Art $(APP_BUNDLE)/Contents/Resources/
 	@# Auto-increment the build counter (gitignored file) and stamp the bundle's
 	@# COPY of Info.plist: CFBundleShortVersionString = the marketing version,
 	@# CFBundleVersion = the rising build number Sparkle compares. We patch only
@@ -135,12 +139,12 @@ dmg: app
 
 # Notarize the signed app: zip it, submit to Apple's notary service, wait for
 # the result, then staple the ticket onto the .app so it validates even offline.
-# Requires a Developer ID SIGN_IDENTITY and the NOTARY_PROFILE credential.
+# Requires a Developer ID SIGN_IDENTITY and the NOTARY_ENV credential.
 notarize: app
 	@mkdir -p $(DIST_DIR)
 	@ditto -c -k --keepParent $(APP_BUNDLE) $(DIST_DIR)/$(APP_NAME)-notarize.zip
 	@echo "Submitting to Apple notary service (can take a few minutes)…"
-	xcrun notarytool submit $(DIST_DIR)/$(APP_NAME)-notarize.zip \
+	@$(NOTARY_LOAD); xcrun notarytool submit $(DIST_DIR)/$(APP_NAME)-notarize.zip \
 		$(NOTARY_AUTH) --wait
 	@xcrun stapler staple $(APP_BUNDLE)
 	@rm -f $(DIST_DIR)/$(APP_NAME)-notarize.zip
@@ -168,7 +172,7 @@ release: notarize
 			-srcfolder $(DIST_DIR)/staging -ov -format UDZO "$$DMG_PATH" >/dev/null; \
 		rm -rf $(DIST_DIR)/staging; \
 		echo "Submitting DMG to notary service…"; \
-		xcrun notarytool submit "$$DMG_PATH" $(NOTARY_AUTH) --wait; \
+		( $(NOTARY_LOAD); xcrun notarytool submit "$$DMG_PATH" $(NOTARY_AUTH) --wait ) || exit 1; \
 		xcrun stapler staple "$$DMG_PATH"; \
 		SHA=$$(shasum -a 256 "$$DMG_PATH" | cut -d' ' -f1); \
 		echo ""; \
@@ -176,6 +180,10 @@ release: notarize
 		echo "DMG:     $$DMG_PATH"; \
 		echo "Version: $$FULL_VERSION"; \
 		echo "SHA256:  $$SHA"
+
+# Proves the notarization key works without uploading anything.
+notary-check:
+	@$(NOTARY_LOAD); xcrun notarytool history $(NOTARY_AUTH) >/dev/null && echo "Notary key accepted by Apple"
 
 print-version:
 	@BUILD_NUM=$$(cat $(BUILD_NUMBER_FILE) 2>/dev/null || echo 0); \

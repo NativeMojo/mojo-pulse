@@ -1,7 +1,7 @@
 import Foundation
 
 /// Disk space in the units Finder and System Settings use (1 GB = 1000³), so
-/// the popover, Disk Usage and alerts all agree with them. Memory stays in
+/// the menu, the Disk page and alerts all agree with them. Memory stays in
 /// binary units, as Activity Monitor shows it.
 enum StorageSize {
     static let gigabyte = 1_000_000_000.0
@@ -28,7 +28,7 @@ enum CPURowAnswer {
             // whole-Mac figure above.
             if let top = processes.topGroupsByCPU.first, processes.totalCPUPercent > 0,
                top.cpuPercent > processes.totalCPUPercent / 2 {
-                return "\(top.name) is most of it"
+                return "mostly \(top.name)"
             }
             return "working hard"
         }

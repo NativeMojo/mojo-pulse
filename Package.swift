@@ -8,9 +8,13 @@ let package = Package(
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.6.0")
     ],
     targets: [
+        // What AI tools on this Mac are doing. No UI and no network calls of
+        // its own beyond name lookups, so it can be tested alone.
+        .target(name: "AIModel", path: "Sources/AIModel", linkerSettings: [.linkedLibrary("sqlite3")]),
         .executableTarget(
             name: "MojoPulse",
             dependencies: [
+                "AIModel",
                 .product(name: "Sparkle", package: "Sparkle")
             ],
             path: "Sources/MojoPulse",
@@ -31,6 +35,7 @@ let package = Package(
             name: "MojoPulseTests",
             dependencies: ["MojoPulse"],
             path: "Tests/MojoPulseTests"
-        )
+        ),
+        .testTarget(name: "AIModelTests", dependencies: ["AIModel"], path: "Tests/AIModelTests")
     ]
 )

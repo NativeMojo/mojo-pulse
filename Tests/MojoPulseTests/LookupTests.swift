@@ -148,6 +148,55 @@ private final class FakeService: @unchecked Sendable {
         #expect(waits.last == ServiceBackoff.longestPause)
     }
 
+    @Test("A page full of new addresses stays under the limit and leaves room for the rest")
+    func pace() async {
+        let service = FakeService(status: 200), client = service.geo()
+        for i in 1...60 { _ = await client.result(for: "8.8.8.\(i)", purpose: .page, now: t0) }
+        #expect(service.calls == LookupPace.Purpose.page.most)
+        for i in 1...60 { _ = await client.result(for: "8.8.4.\(i)", now: t0 + 1) }
+        #expect(service.calls == LookupPace.Purpose.background.most)
+        let typed = await client.result(for: "1.1.1.1", userInitiated: true, now: t0 + 2)
+        #expect((try? typed.get()) != nil && service.calls < 30)
+        let held = await client.result(for: "8.8.8.60", purpose: .page, now: t0 + 30), problem = await client.currentProblem
+        #expect(held == .failure(.onHold) && problem == nil)
+        let next = await client.result(for: "8.8.8.60", purpose: .page, now: t0 + LookupPace.window + 3)
+        #expect((try? next.get()) != nil)
+    }
+
+    @Test("Too many requests: a short rest, and the address itself is not to blame")
+    func tooMany() async {
+        let service = FakeService(status: 429), client = service.geo()
+        for i in 1...20 { _ = await client.result(for: "8.8.8.\(i)", now: t0) }
+        #expect(service.calls == 1)
+        service.status = 200
+        let ready = await client.ready(["8.8.8.1"], now: t0 + 1); #expect(ready == ["8.8.8.1"])
+        let later = await client.result(for: "8.8.8.1", now: t0 + ServiceBackoff.busyPause + 1)
+        #expect((try? later.get()) != nil)
+        let after = await client.result(for: "8.8.8.2", now: t0 + ServiceBackoff.busyPause + 2)
+        #expect((try? after.get()) != nil)
+    }
+
+    @Test("A full minute doesn't use up the one trial after a pause")
+    func paceDuringRecovery() async {
+        let service = FakeService(status: 200), client = service.geo()
+        for i in 1...24 { _ = await client.result(for: "8.8.8.\(i)", now: t0) }
+        service.status = 401; _ = await client.result(for: "1.1.1.1", userInitiated: true, now: t0)
+        service.status = nil
+        let at = t0 + ServiceBackoff.firstPause + 1
+        for i in 1...24 { _ = await client.result(for: "9.9.9.\(i)", userInitiated: true, now: at - 5) }
+        service.status = 200
+        let full = await client.result(for: "8.8.4.4", now: at); #expect(full == .failure(.onHold))
+        let later = await client.result(for: "8.8.4.4", now: at + LookupPace.window); #expect((try? later.get()) != nil)
+    }
+
+    @Test("Addresses that just failed don't keep others waiting")
+    func failedOnesStepAside() async {
+        let service = FakeService(status: 404), client = service.geo()
+        _ = await client.result(for: "8.8.8.1", now: t0)
+        let soon = await client.ready(["8.8.8.1", "8.8.8.2"], now: t0 + 1), later = await client.ready(["8.8.8.1"], now: t0 + 301)
+        #expect(soon == ["8.8.8.2"] && later == ["8.8.8.1"])
+    }
+
     @Test("Being offline doesn't put lookups on hold")
     func offline() {
         var backoff = ServiceBackoff()
@@ -178,5 +227,46 @@ private final class FakeService: @unchecked Sendable {
         let service = FakeService(status: 200)
         _ = await service.geo().result(for: "8.8.8.8")
         #expect(service.lines.isEmpty)
+    }
+}
+
+/// Addresses rarely move, so a saved answer beats asking, and beats no answer.
+@Suite struct SavedPlaceTests {
+    let now = Date(timeIntervalSince1970: 1_800_000_000), day = 86_400.0
+    private func saved(_ service: FakeService, daysPast: Double, city: String = "Shelbyville", country: String? = "DE") async throws -> (GeoIPClient, Database) {
+        let db = try Database.open(at: FileManager.default.temporaryDirectory.appendingPathComponent("geo-\(UUID().uuidString).sqlite3"))
+        try db.geoipPut(ip: "8.8.8.8", payload: #"{"city":"\#(city)"\#(country.map { #","country_code":"\#($0)""# } ?? "")}"#, expires: now.addingTimeInterval(-daysPast * day))
+        let c = service.geo(); await c.configure(database: db); return (c, db)
+    }
+
+    @Test func screensUseASavedAnswerForSixMonthsWithoutAsking() async throws {
+        let s = FakeService(status: 200), (c, _) = try await saved(s, daysPast: 89)
+        #expect(await c.cached("8.8.8.8")?.city == "Shelbyville"); #expect(await c.outdated(["8.8.8.8"], now: now).isEmpty)
+        #expect(try await c.result(for: "8.8.8.8", purpose: .page, now: now).get().city == "Shelbyville"); #expect(s.calls == 0)
+    }
+    @Test func afterThatTheyShowItAndAskAgain() async throws {
+        let s = FakeService(status: 200), (c, db) = try await saved(s, daysPast: 91)
+        #expect(await c.outdated(["8.8.8.8", "9.9.9.9"], now: now) == ["8.8.8.8"])
+        #expect(try await c.result(for: "8.8.8.8", purpose: .page, now: now).get().city == "Shelbyville")
+        #expect(await c.renew("8.8.8.8", now: now)?.city == "Springfield"); #expect(await c.cached("8.8.8.8")?.city == "Springfield"); #expect(await c.outdated(["8.8.8.8"], now: now).isEmpty)
+        #expect(try db.geoipLoad("8.8.8.8")?.expires == now.addingTimeInterval(90 * day))
+    }
+    @Test func alertsAskAgainAfterThreeMonths() async throws {
+        let s = FakeService(status: 200), (c, _) = try await saved(s, daysPast: 1)
+        #expect(await c.recent("8.8.8.8", now: now) == nil)
+        #expect(try await c.result(for: "8.8.8.8", now: now).get().city == "Springfield"); #expect(s.calls == 1)
+        #expect(try await c.result(for: "8.8.8.8", now: now.addingTimeInterval(89 * day)).get().city == "Springfield"); #expect(s.calls == 1)
+        #expect(await c.recent("8.8.8.8", now: now)?.city == "Springfield")
+    }
+    @Test func anOldAnswerIsKeptWhenAskingFails() async throws {
+        let s = FakeService(status: 503), (c, _) = try await saved(s, daysPast: 400)
+        #expect(try await c.result(for: "8.8.8.8", now: now).get().city == "Shelbyville"); #expect(s.calls == 1)
+        #expect(await c.renew("8.8.8.8", now: now) == nil); #expect(await c.cached(["8.8.8.8", "9.9.9.9"]).keys.sorted() == ["8.8.8.8"])
+    }
+    @Test func anAnswerWithoutACountryIsAskedAgainWithinAWeek() async throws {
+        let (c, _) = try await saved(FakeService(status: 200), daysPast: 1, country: nil); #expect(await c.outdated(["8.8.8.8"], now: now) == ["8.8.8.8"])
+        #expect(SavedPlace.expires(GeoInfo(ip: "8.8.8.8", data: [:]), now: now) == now.addingTimeInterval(7 * day))
+        #expect(SavedPlace.expires(GeoInfo(ip: "8.8.8.8", data: ["expires_at": 1_800_003_600]), now: now) == now.addingTimeInterval(3600))
+        #expect(SavedPlace.expires(GeoInfo(ip: "8.8.8.8", data: ["country_code": "US", "expires_at": 1_800_003_600]), now: now) == now.addingTimeInterval(90 * day))
     }
 }

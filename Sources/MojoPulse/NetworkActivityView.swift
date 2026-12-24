@@ -146,6 +146,23 @@ final class NetworkActivityModel: ObservableObject {
         if changed { publish() }
     }
 
+    /// "Try again": ask about one address even while lookups are on hold, and
+    /// about the rest only if that one is answered.
+    func retryLookups() async {
+        guard geoEnabled else { return }
+        var needed = Array(Set(lastActive.values.compactMap(\.conn.remoteIP).filter { IPClass.isPublic($0) && geoByIP[$0] == nil }))
+        guard let first = needed.popLast(), case .success(let info) = await GeoIPClient.shared.result(for: first, userInitiated: true) else { return }
+        // Lookups may have been turned off while the first one was out.
+        guard geoEnabled else { geoByIP.removeAll(); return }
+        geoByIP[first] = info
+        await withTaskGroup(of: (String, GeoInfo?).self) { group in
+            for ip in needed { group.addTask { (ip, try? await GeoIPClient.shared.result(for: ip, userInitiated: true).get()) } }
+            for await (ip, info) in group { if let info { geoByIP[ip] = info } }
+        }
+        guard settings.geoLookupEnabled else { geoByIP.removeAll(); return }
+        publish()
+    }
+
     /// Fetch our own location (the "you" pin + arc origin) once it succeeds.
     /// Latches on success only, so a transient failure is retried next tick
     /// rather than silently giving up forever.

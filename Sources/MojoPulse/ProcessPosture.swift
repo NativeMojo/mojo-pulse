@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// A low-noise "worth a look" signal about a process, all from unprivileged
 /// on-device checks. These are WARN/INFO, never hard alarms — Pulse is a posture
@@ -42,10 +43,18 @@ enum PostureFlag: Sendable, Equatable, Identifiable {
 }
 
 enum ProcessPosture {
+    /// The Developer mode setting. On, the folders development tools use are
+    /// ordinary places to run from. Off, they are judged like any other folder.
+    static var developerMode: Bool {
+        get { developer.withLock { $0 } }
+        set { developer.withLock { $0 = newValue } }
+    }
+    private static let developer = OSAllocatedUnfairLock(initialState: true)
+
     /// Instant, pure-string checks (no I/O) — cheap enough for a list row.
-    static func quickFlags(path: String, name: String) -> [PostureFlag] {
+    static func quickFlags(path: String, name: String, developer: Bool = developerMode) -> [PostureFlag] {
         var flags: [PostureFlag] = []
-        if let reason = suspiciousLocation(path) { flags.append(.suspiciousLocation(reason)) }
+        if let reason = suspiciousLocation(path, developer: developer) { flags.append(.suspiciousLocation(reason)) }
         if hasHiddenChars(name) || hasHiddenChars(path) { flags.append(.invisibleUnicode) }
         return flags
     }
@@ -57,9 +66,9 @@ enum ProcessPosture {
         return flags
     }
 
-    private static func suspiciousLocation(_ path: String) -> String? {
+    private static func suspiciousLocation(_ path: String, developer: Bool) -> String? {
         guard path.hasPrefix("/") else { return nil }
-        if isTempPath(path), buildOutputRoot(path) == nil, !isDevToolScratch(path) {
+        if isTempPath(path), !developer || (buildOutputRoot(path) == nil && !isDevToolScratch(path)) {
             return "Running from a temporary folder."
         }
         if path.contains("/AppTranslocation/") {
@@ -69,10 +78,25 @@ enum ProcessPosture {
             return "Running from your Downloads folder."
         }
         if path.split(separator: "/").contains(where: { $0.hasPrefix(".") && $0 != ".." }),
-           !isDevToolchainPath(path) {
+           !developer || !isDevToolchainPath(path) {
             return "Running from a hidden folder."
         }
         return nil
+    }
+
+    private static let compilers: Set<String> = [
+        "clang", "clang++", "cc1", "cc1plus", "gcc", "g++", "ld", "lld", "ld64.lld", "swift-frontend", "swift-build", "swiftc", "SourceKitService",
+        "rustc", "cargo", "rust-analyzer", "go", "compile", "link", "javac", "kotlinc", "tsc", "esbuild", "cmake", "ninja", "make", "metal", "ibtool", "actool"
+    ]
+    private static let toolRoots = ["/Applications/Xcode", "/Library/Developer/", "/usr/bin/", "/usr/libexec/", "/usr/local/", "/opt/homebrew/"]
+
+    /// A compiler or build tool where those are normally installed. The name
+    /// alone is not enough: anything can call itself clang.
+    static func isCompiler(name: String, path: String) -> Bool {
+        guard compilers.contains(name) else { return false }
+        if toolRoots.contains(where: path.hasPrefix) || path.contains("/node_modules/") { return true }
+        let home = NSHomeDirectory() + "/"
+        return path.hasPrefix(home) && devToolchainRoots.contains { path.dropFirst(home.count).hasPrefix($0) }
     }
 
     private static func isTempPath(_ path: String) -> Bool {

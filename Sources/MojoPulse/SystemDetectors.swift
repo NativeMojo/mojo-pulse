@@ -245,6 +245,47 @@ final class SwapDetector: Detector {
 
 // MARK: - Battery
 
+/// Plugged in, and still running down: the Mac uses more than the charger
+/// gives. `FallWatch` decides when; this puts it into an incident. Its own
+/// detector, so a worn battery's standing notice never hides it.
+@MainActor
+final class ChargerDetector: Detector {
+    let id = "charger"
+    /// The readings move all the time; the alert's numbers once a minute.
+    private var shown: (context: [String: String], at: Date, fall: ChargeFall)?
+
+    func evaluate(signals: Signals) -> Incident? {
+        guard let b = signals.system.battery, b.isPluggedIn, let fall = b.fall else { shown = nil; return nil }
+        let now = signals.timestamp
+        if shown == nil || shown!.fall.low != fall.low || shown!.fall.isAlmostEmpty != fall.isAlmostEmpty || shown!.fall.since != fall.since || now.timeIntervalSince(shown!.at) >= 60 {
+            shown = (Self.context(b, fall, signals.processes, now), now, fall)
+        }
+        return Incident(category: .battery, severity: fall.isAlmostEmpty ? .issue : .watch, detectorID: id,
+                        templateKey: fall.isAlmostEmpty ? "battery.chargerCritical" : "battery.charger",
+                        context: shown!.context, signature: "battery:charger", startedAt: fall.since, reopenWindow: 15 * 60)
+    }
+
+    static func context(_ b: BatterySnapshot, _ fall: ChargeFall, _ processes: ProcessSnapshot, _ now: Date) -> [String: String] {
+        // Dismissing it holds until the next fall, or until 10%.
+        var c = ["pct": String(b.percent), "from": String(fall.from), "low": String(fall.low), "evidence_ts": String(Int((fall.almostEmptyAt ?? fall.since).timeIntervalSince1970))]
+        c["left"] = fall.minutesLeft.map(String.init); c["charger"] = b.adapterWatts.map(String.init)
+        if let i = fall.incoming, let u = fall.used, u.rounded() > i.rounded() {
+            c["in"] = String(Int(i.rounded())); c["used"] = String(Int(u.rounded()))
+            c["advice"] = ChargerAdvice.watts(using: u, have: b.adapterWatts).map(String.init)
+        }
+        let apps = busiest(processes, now)
+        if !apps.isEmpty { c["apps"] = apps.joined(separator: "\n") }
+        return c
+    }
+
+    /// Up to three programs using a good part of a core, that a person can quit.
+    static func busiest(_ p: ProcessSnapshot, _ now: Date) -> [String] {
+        guard let at = p.sampledAt, now.timeIntervalSince(at) < 300 else { return [] }
+        let system: Set<String> = ["kernel_task", "WindowServer", "launchd"]
+        return p.topGroupsByCPU.filter { $0.cpuPercent >= 20 && !system.contains($0.name) }.map(\.name).reduce(into: []) { if !$0.contains($1), $0.count < 3 { $0.append($1) } }
+    }
+}
+
 /// Battery alerts come in two flavors:
 ///
 ///   1. Charge level — discharging and getting low.
@@ -416,12 +457,12 @@ final class RunawayProcessDetector: MultiDetector {
         var isRunaway = false
     }
 
-    private let isEnabled: @MainActor () -> Bool
+    private let isEnabled: @MainActor () -> Bool, quietAboutCompilers: @MainActor () -> Bool
     private var tracks: [Int: Track] = [:]
     private var lastSample: Date?
 
-    init(isEnabled: @escaping @MainActor () -> Bool) {
-        self.isEnabled = isEnabled
+    init(isEnabled: @escaping @MainActor () -> Bool, quietAboutCompilers: @escaping @MainActor () -> Bool = { false }) {
+        self.isEnabled = isEnabled; self.quietAboutCompilers = quietAboutCompilers
     }
 
     func evaluateAll(signals: Signals) -> [Incident] {
@@ -435,7 +476,8 @@ final class RunawayProcessDetector: MultiDetector {
         // Ticks outnumber samples; only a new sample moves the clocks.
         if sampledAt != lastSample { advance(hot, at: sampledAt) }
 
-        let running = hot.filter { tracks[$0.pid]?.isRunaway == true }
+        let quiet = quietAboutCompilers()
+        let running = hot.filter { tracks[$0.pid]?.isRunaway == true && !(quiet && ProcessPosture.isCompiler(name: $0.name, path: $0.path)) }
         return Dictionary(grouping: running, by: \.name).values.map { same in
             incident(for: same.max { $0.cpuPercent < $1.cpuPercent }!, now: signals.timestamp)
         }

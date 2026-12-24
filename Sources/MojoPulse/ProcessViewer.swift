@@ -208,6 +208,10 @@ final class ProcessViewerModel: ObservableObject {
     /// live and this fills the rest.
     private var threadsByPID: [Int: Int] = [:]
     private var topTick = 0
+    /// Off for screens without a Threads column: `top` takes over a second.
+    var readsThreads = true
+    /// The last try to list processes got nothing back. Older rows stay in place.
+    @Published private(set) var readFailed = false
 
     // App Store seller verification (user-initiated, cached).
     @Published private(set) var verifyingSellers = false
@@ -236,12 +240,20 @@ final class ProcessViewerModel: ObservableObject {
         // Complete thread counts from `top` at open, then every ~30 s (15×2 s)
         // — too heavy to run every refresh. The syscall already covers the
         // user's own processes live; this fills root/other-user ones.
-        if threadsByPID.isEmpty || topTick % 15 == 0 {
+        if readsThreads, threadsByPID.isEmpty || topTick % 15 == 0 {
             threadsByPID = await Task.detached(priority: .utility) { ProcessViewerSampler.threadCountsFromTop() }.value
         }
         topTick += 1
 
+        #if DEBUG
+        if PreviewFakes.processRead == .never { return }
+        if PreviewFakes.processRead == .fails { readFailed = true; return }
+        if PreviewFakes.processRead == .sample { (rows, guiPIDs) = PreviewFakes.sampleProcesses; return }
+        #endif
         let raw = await Task.detached(priority: .userInitiated) { ProcessViewerSampler.sample() }.value
+        guard !Task.isCancelled else { return }
+        readFailed = raw.isEmpty
+        guard !raw.isEmpty else { return }
         rows = raw.map {
             var r = $0
             r.trust = knownTrust[$0.path]
@@ -249,15 +261,20 @@ final class ProcessViewerModel: ObservableObject {
             return r
         }
 
-        let missing = Array(Set(rows.filter { $0.trust == nil }.map(\.path)))
-        guard !missing.isEmpty else { return }
-        let evaluated = await Task.detached(priority: .utility) {
-            var m: [String: TrustInfo] = [:]
-            for p in missing { m[p] = ProcessTrust.evaluate(path: p) }
-            return m
-        }.value
-        for (p, info) in evaluated { knownTrust[p] = info }
-        rows = rows.map { var r = $0; if r.trust == nil { r.trust = knownTrust[$0.path] }; return r }
+        // Apps first, in small batches, so the names people look for fill in
+        // right away. Stops when the page goes away.
+        var paths = Set<String>()
+        let missing = (rows.filter { guiPIDs.contains($0.pid) } + rows)
+            .filter { $0.trust == nil && paths.insert($0.path).inserted }.map(\.path)
+        for start in stride(from: 0, to: missing.count, by: 40) {
+            guard !Task.isCancelled else { return }
+            let batch = Array(missing[start..<min(start + 40, missing.count)])
+            let evaluated = await Task.detached(priority: .utility) {
+                batch.map { ($0, ProcessTrust.evaluate(path: $0)) }
+            }.value
+            for (p, info) in evaluated { knownTrust[p] = info }
+            rows = rows.map { var r = $0; if r.trust == nil { r.trust = knownTrust[$0.path] }; return r }
+        }
     }
 
     // MARK: Classification + company

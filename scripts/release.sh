@@ -17,8 +17,9 @@
 # parsed DMG/sha256) without touching git, GitHub, or the Homebrew tap.
 #
 # Assumes: the change being released is already committed on a clean `main`;
-# this script's first commit is the version bump itself. Requires the notary
-# .p8 and Sparkle EdDSA key under ~/mojopulse-signing/, a homebrew-tap
+# this script's first commit is the version bump itself. Requires Native Mojo's
+# notary settings in ~/nativemojo-signing/release.env (shared with My Maestro),
+# the Sparkle EdDSA key under ~/mojopulse-signing/, a homebrew-tap
 # checkout as a sibling directory (override with TAP_DIR=/path env var), and
 # a `gh` login isolated to GH_CONFIG_DIR below (see setup note there) — this
 # script never depends on or touches your machine's default `gh` session, so
@@ -31,7 +32,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 TAP_DIR="${TAP_DIR:-$REPO_ROOT/../homebrew-tap}"
-NOTARY_KEY_FILE="$HOME/mojopulse-signing/AuthKey_D56868A4PH.p8"
+NOTARY_ENV_FILE="$HOME/nativemojo-signing/release.env"
 SPARKLE_KEY_FILE="$HOME/mojopulse-signing/sparkle_eddsa_private_key.txt"
 GH_REPO="NativeMojo/mojo-pulse"
 
@@ -98,7 +99,8 @@ command -v gh >/dev/null || { echo "gh CLI not found"; exit 1; }
 # inactive one — not what we want. Exercise the active credential directly.
 # (GH_CONFIG_DIR above already scopes this to the isolated per-repo login.)
 gh api user >/dev/null 2>&1 || { echo "gh not authenticated in \$GH_CONFIG_DIR ($GH_CONFIG_DIR) — see the setup note above"; exit 1; }
-[[ -f "$NOTARY_KEY_FILE" ]] || { echo "Missing notary key: $NOTARY_KEY_FILE"; exit 1; }
+[[ -f "$NOTARY_ENV_FILE" ]] || { echo "Missing notary settings: $NOTARY_ENV_FILE"; exit 1; }
+make -s notary-check || { echo "Apple did not accept the notary key in $NOTARY_ENV_FILE"; exit 1; }
 [[ -f "$SPARKLE_KEY_FILE" ]] || { echo "Missing Sparkle EdDSA key: $SPARKLE_KEY_FILE"; exit 1; }
 [[ -d "$TAP_DIR/.git" ]] || { echo "Homebrew tap not found at $TAP_DIR (override with TAP_DIR=)"; exit 1; }
 [[ -z "$(cd "$TAP_DIR" && git status --porcelain)" ]] || { echo "$TAP_DIR working tree not clean — aborting."; exit 1; }

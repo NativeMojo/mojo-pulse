@@ -200,18 +200,21 @@ extension LookupError {
 /// is nothing to back off from: each request is one someone asked for. A small
 /// in-memory session cache makes re-looking-up the same domain instant.
 actor DomainLookupClient {
-    static let shared = DomainLookupClient()
+    static let shared = DomainLookupClient(onAnswer: { LookupClock.note() })
 
     private let send: LookupTransport.Send
     private let apiKey: @Sendable () -> String
     private let endpoint = "https://api.mojoverify.com/api/tools/domain/lookup"
     private var cache: [String: DomainReport] = [:]
     private var log: ServiceLog
+    private let onAnswer: @Sendable () -> Void
 
     init(send: LookupTransport.Send? = nil,
          apiKey: @escaping @Sendable () -> String = { Secrets.mojoverifyAPIKey },
-         log: ServiceLog = ServiceLog(name: "MojoVerify domain lookups")) {
+         log: ServiceLog = ServiceLog(name: "MojoVerify domain lookups"),
+         onAnswer: @escaping @Sendable () -> Void = {}) {
         self.apiKey = apiKey
+        self.onAnswer = onAnswer
         self.log = log
         if let send {
             self.send = send
@@ -249,6 +252,7 @@ actor DomainLookupClient {
             return .failure(error)
         case .success(let payload):
             log.note(nil)
+            onAnswer()
             let report = DomainReport(domain: domain, data: LookupTransport.object(payload))
             cache[domain] = report
             return .success(report)
@@ -288,7 +292,7 @@ final class DomainLookupModel: ObservableObject {
 
     /// Pull a bare domain out of whatever the user typed — a URL, an email
     /// address, or a domain with a path. Returns nil if there's no dot.
-    static func normalize(_ raw: String) -> String? {
+    nonisolated static func normalize(_ raw: String) -> String? {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !s.isEmpty else { return nil }
         if let at = s.lastIndex(of: "@") { s = String(s[s.index(after: at)...]) }   // email → domain

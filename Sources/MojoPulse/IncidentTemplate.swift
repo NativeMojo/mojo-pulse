@@ -42,6 +42,8 @@ enum IncidentTemplates {
     /// Pulse's own Network Safety window — the risky-network cards open the
     /// full checklist there (all seven checks, live re-check, per-SSID trust).
     static let networkSafetyURL = URL(string: "mojopulse://networksafety")!
+    /// Pulse's own AI activity page.
+    static let aiURL = URL(string: "mojopulse://ai")!
     static let batterySettingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.battery")
     static let storageSettingsURL = URL(string: "x-apple.systempreferences:com.apple.settings.Storage")
     static let wifiSettingsURL = URL(string: "x-apple.systempreferences:com.apple.wifi-settings-extension")
@@ -140,7 +142,7 @@ enum IncidentTemplates {
                 title: "Internet latency climbing",
                 what: "Round-trips to the internet have been running well above your usual on \(ctx["net"] ?? "this network") for \(ctx["mins"] ?? "several") minutes (\(ctx["from"] ?? "—") → \(ctx["to"] ?? "—") ms).",
                 why: "Latency creeping up while nothing changed on your Mac usually means congestion — on your Wi-Fi, at your router, or at your provider.",
-                action: "Run a Speed Test to pinpoint which hop is queuing.",
+                action: "Test your network to pinpoint which hop is queuing.",
                 actionURL: speedTestURL
             )
 
@@ -149,7 +151,7 @@ enum IncidentTemplates {
                 title: "Packets going missing",
                 what: "\(ctx["pct"] ?? "?")% of probes to the internet are being lost on \(ctx["net"] ?? "this network") (sustained \(ctx["mins"] ?? "?") min).",
                 why: "Loss at this level makes calls garble and pages stall — usually Wi-Fi interference or an unhappy link upstream.",
-                action: "Run a Speed Test to see which hop is dropping.",
+                action: "Test your network to see which hop is dropping.",
                 actionURL: speedTestURL
             )
 
@@ -158,7 +160,7 @@ enum IncidentTemplates {
                 title: "Line queues under load",
                 what: "When your own traffic runs, latency on \(ctx["net"] ?? "this network") jumps by about \(ctx["delta"] ?? "?") ms — measured passively from your normal usage.",
                 why: "That's bufferbloat: a buffer ahead of you fills up and everything waits behind it. It's why calls stutter while something uploads or downloads.",
-                action: "Run a Speed Test to pinpoint the queue (router SQM usually fixes it).",
+                action: "Test your network to pinpoint the queue (router SQM usually fixes it).",
                 actionURL: speedTestURL
             )
 
@@ -167,7 +169,7 @@ enum IncidentTemplates {
                 title: "Your router hop is slowing",
                 what: "Round-trips to your own router have climbed to \(ctx["to"] ?? "—") ms on \(ctx["net"] ?? "this network") (usually \(ctx["from"] ?? "—") ms).",
                 why: "The first hop lives inside your home — Wi-Fi interference, a busy router, or radio congestion, before your ISP is even involved.",
-                action: "Run a Speed Test to confirm, or try another Wi-Fi band/channel.",
+                action: "Test your network to confirm, or try another Wi-Fi band/channel.",
                 actionURL: speedTestURL
             )
 
@@ -176,7 +178,7 @@ enum IncidentTemplates {
                 title: "This network runs rough",
                 what: "\(ctx["net"] ?? "This network") is like this by nature — about \(ctx["rtt"] ?? "?") ms round-trips\((ctx["loss"].flatMap(Double.init).map { $0 >= 1 } == true) ? " and \(ctx["loss"] ?? "?")% packet loss" : "") since you joined. Nothing is degrading; it's just a slow network.",
                 why: "Expect laggy video calls and slow page starts here. Downloads may still run fine — latency and bandwidth are different things.",
-                action: "Run a Speed Test for the full picture, or Always Ignore to never hear about this network again.",
+                action: "Test your network for the full picture, or Always Ignore to never hear about this network again.",
                 actionURL: speedTestURL
             )
 
@@ -185,7 +187,7 @@ enum IncidentTemplates {
                 title: "DNS answers slowing",
                 what: "Your DNS resolver is taking \(ctx["to"] ?? "—") ms to answer (usually \(ctx["from"] ?? "—") ms).",
                 why: "Every new site name waits on DNS before anything loads — slow answers make browsing feel laggy even when bandwidth is fine.",
-                action: "A Speed Test times DNS along the way; switching to 1.1.1.1 or 9.9.9.9 usually cures a slow resolver.",
+                action: "The network test times this too; switching to 1.1.1.1 or 9.9.9.9 usually cures a slow resolver.",
                 actionURL: speedTestURL
             )
 
@@ -194,8 +196,8 @@ enum IncidentTemplates {
                 .compactMap { $0 }
                 .joined(separator: " / ")
             return IncidentCopy(
-                title: rates.isEmpty ? "Speed test" : "Speed test: \(rates) Mbps",
-                what: ctx["headline"] ?? "Speed test completed.",
+                title: rates.isEmpty ? "Network test" : "Network test: \(rates) Mbps",
+                what: ctx["headline"] ?? "Network test finished.",
                 why: ctx["detail"]
             )
 
@@ -210,6 +212,23 @@ enum IncidentTemplates {
             )
 
         // MARK: Security
+
+        case "ai.newPlace":
+            return IncidentCopy(
+                title: "\(ctx["name"] ?? "An AI") is sending a lot of data",
+                what: "\(ctx["program"] ?? "It") sent over \(ctx["sent"] ?? "50 MB") to \(ctx["place"] ?? "a new address") in the past 10 minutes.",
+                why: "No AI on this Mac has used that address before.",
+                action: "Check where it goes. If you don't expect it, quit the program.",
+                actionURL: aiURL
+            )
+        case "ai.newTool":
+            return IncidentCopy(
+                title: "\(ctx["name"] ?? "An AI") added a tool, \(ctx["tool"] ?? "unknown")",
+                what: ctx["screen"] == "yes" ? "It can see and control the screen." : "\(ctx["name"] ?? "The AI") can use it from now on.",
+                why: nil,
+                action: "If you didn't add it, remove it in \(ctx["name"] ?? "the AI")'s settings.",
+                actionURL: aiURL
+            )
 
         case "security.riskyNetwork.arp":
             return IncidentCopy(
@@ -560,6 +579,16 @@ enum IncidentTemplates {
                 actionURL: batterySettingsURL
             )
 
+        case "battery.charger", "battery.chargerCritical":
+            let bad = incident.templateKey == "battery.chargerCritical", pct = ctx["pct"].map { "\($0)%" } ?? (bad ? "under 10%" : "falling")
+            return IncidentCopy(
+                title: bad ? "Battery is almost empty" : "Your charger can't keep up",
+                what: "The battery is at \(pct), even though this Mac is plugged in. It uses more power than its charger can give.",
+                why: nil,
+                action: bad ? "Save your work, then pause or quit your busiest apps." : "Use a stronger charger, or pause your busiest apps.",
+                actionURL: batterySettingsURL
+            )
+
         case "battery.serviceNeeded":
             let cond = ctx["condition"] ?? "degraded"
             return IncidentCopy(
@@ -724,6 +753,10 @@ enum IncidentTemplates {
         }
 
         switch key {
+        case "ai.newPlace":
+            return join(v("program"), v("place"))
+        case "ai.newTool":
+            return c["screen"] == "yes" ? "It can see and control the screen" : nil
         // Security — process, connection, listener
         case "security.unexpectedListener":
             return join(v("process"), v("port").map { "port \($0)" })
@@ -769,7 +802,7 @@ enum IncidentTemplates {
             return join(v("mins").map { "\($0) min" }, v("watts"))
 
         // Battery / disk
-        case "battery.low", "battery.critical":
+        case "battery.low", "battery.critical", "battery.charger", "battery.chargerCritical":
             return join(v("pct").map { "\($0)%" }, v("timeRemaining").map { "~\($0) left" })
         case "battery.serviceNeeded":
             return v("condition")

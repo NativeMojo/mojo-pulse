@@ -202,9 +202,10 @@ final class NetworkSentinel: ObservableObject {
             // Offline has its own (louder) events; degradation findings close.
             resetAll()
             setQuality(state: .offline, network: "")
+            await noteRouterWhileOffline()
             return
         }
-        if isSpeedTestActive() { setPaused("while a Speed Test runs"); return }
+        if isSpeedTestActive() { setPaused("while a network test runs"); return }
         if ProcessInfo.processInfo.isLowPowerModeEnabled { setPaused("in Low Power Mode"); return }
         if settings.sentinelPauseOnBattery, system.current.battery?.isPluggedIn == false {
             setPaused("on battery power")
@@ -213,7 +214,7 @@ final class NetworkSentinel: ObservableObject {
 
         cycleCount += 1
         let now = Date()
-        let networkKey = wifi.current.ssid ?? (wifi.current.hasWiFiLink ? "wifi" : "ethernet")
+        let networkKey = wifi.current.network
         if networkKey != baselinesNetwork {
             // New context: old samples and rule state are about a different
             // network — start clean, load (or begin learning) its baselines.
@@ -306,6 +307,15 @@ final class NetworkSentinel: ObservableObject {
             network: networkKey)
     }
 
+    /// With the internet gone, whether the router still answers tells whose
+    /// problem it was. Kept, so the history can say so later.
+    private func noteRouterWhileOffline() async {
+        let now = Date(); guard let gateway = await GatewayFinder.defaultGateway()?.ip else { return }
+        let answers = await ICMPPinger.oneShot(host: gateway, count: 3, intervalMs: 250, timeoutMs: 1200).compactMap { $0 }
+        rollup("net.gw", [answers.isEmpty ? 0 : 1]); if !answers.isEmpty { rollup("net.rtt.gw", answers) }
+        flushRollupsIfMinuteRolled(now: now)
+    }
+
     private func setQuality(state: SentinelQualityState, network: String) {
         let next = SentinelQuality(state: state, rttMs: nil, gwMs: nil,
                                    baselineMs: nil, gwBaselineMs: nil,
@@ -314,7 +324,7 @@ final class NetworkSentinel: ObservableObject {
     }
 
     private func setPaused(_ reason: String) {
-        let network = wifi.current.ssid ?? (wifi.current.hasWiFiLink ? "wifi" : "ethernet")
+        let network = wifi.current.network
         let next = SentinelQuality(state: .paused, rttMs: nil, gwMs: nil,
                                    baselineMs: nil, gwBaselineMs: nil,
                                    lossPct: nil, network: network, reason: reason)
@@ -475,7 +485,7 @@ final class NetworkSentinel: ObservableObject {
     // MARK: Rules
 
     private func evaluateRules(network: String, now: Date) {
-        let onWiFi = wifi.current.hasWiFiLink
+        let onWiFi = wifi.current.onWiFi
         let inetBase = baselines["rtt.inet"]
         let gwBase = baselines["rtt.gw"]
         let dnsBase = baselines["dns"]

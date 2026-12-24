@@ -131,6 +131,8 @@ final class MetricHistoryStore: ObservableObject {
         static let gpu = "gpu"
         /// Swap in use (bytes).
         static let swap = "swap"
+        /// CPU temperature (°C), for the Thermal page's last hour.
+        static let temp = "temp"
     }
 
     private let database: Database?
@@ -143,7 +145,7 @@ final class MetricHistoryStore: ObservableObject {
         mutating func add(_ v: Double) { sum += v; n += 1; lo = Swift.min(lo, v); hi = Swift.max(hi, v) }
     }
     private var accCPU = Acc(), accMem = Acc(), accIn = Acc(), accOut = Acc()
-    private var accBatt = Acc(), accGPU = Acc(), accSwap = Acc()
+    private var accBatt = Acc(), accGPU = Acc(), accSwap = Acc(), accTemp = Acc()
     private var currentMinute: Int?
     private var lastPruneAt: Date?
 
@@ -189,7 +191,7 @@ final class MetricHistoryStore: ObservableObject {
         let minute = Int(timestamp.timeIntervalSince1970 / 60) * 60
         if let cm = currentMinute, cm != minute {
             flush(minute: cm)
-            accCPU = Acc(); accMem = Acc(); accIn = Acc(); accOut = Acc(); accBatt = Acc(); accGPU = Acc(); accSwap = Acc()
+            accCPU = Acc(); accMem = Acc(); accIn = Acc(); accOut = Acc(); accBatt = Acc(); accGPU = Acc(); accSwap = Acc(); accTemp = Acc()
             currentMinute = minute
             refreshHourTotals(now: timestamp)
             pruneIfNeeded(now: timestamp)
@@ -210,6 +212,7 @@ final class MetricHistoryStore: ObservableObject {
             accGPU.add(g)
         }
         accSwap.add(Double(snapshot.swapUsedBytes))
+        if let c = snapshot.thermal.cpuTempC { accTemp.add(c) }
     }
 
     private func flush(minute: Int) {
@@ -226,6 +229,7 @@ final class MetricHistoryStore: ObservableObject {
         write(Key.batt, accBatt)
         write(Key.gpu, accGPU)
         write(Key.swap, accSwap)
+        write(Key.temp, accTemp)
     }
 
     /// Recompute the rolling last-hour byte totals from the persisted rollups.
@@ -241,7 +245,7 @@ final class MetricHistoryStore: ObservableObject {
     private func pruneIfNeeded(now: Date) {
         if let last = lastPruneAt, now.timeIntervalSince(last) < 3600 { return }
         lastPruneAt = now
-        try? database?.pruneMetricRollups(before: now.addingTimeInterval(-retention))
+        try? database?.pruneMetricRollups(before: now.addingTimeInterval(-retention), longest: now.addingTimeInterval(-31 * 24 * 3600))
     }
 
     // MARK: - History read

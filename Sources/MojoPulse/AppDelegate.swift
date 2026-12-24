@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var speedTestEngine: SpeedTestEngine?
     private var detectorEngine: DetectorEngine?
     private var signalAggregator: SignalAggregator?
+    private var aiMonitor: AIMonitor?, netMonitor: NetMonitor?
     private var networkInfo: NetworkInfo?
     private var historyStore: HistoryStore?
     private var metricHistory: MetricHistoryStore?
@@ -206,6 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MemoryDetector(),
             SwapDetector(),
             BatteryDetector(),
+            ChargerDetector(),
             DiskDetector(),
             InsecureNetworkDetector(),
             DiskHealthDetector(),
@@ -226,11 +228,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             SuspectConnectionDetector(),
             UnexpectedListenerDetector(isIgnored: isIgnored),
             XProtectDetectionDetector(),
-            RunawayProcessDetector(isEnabled: { settings.runawayAlertsEnabled }),
+            RunawayProcessDetector(isEnabled: { settings.runawayAlertsEnabled }, quietAboutCompilers: { settings.developerMode }),
             CrashDetector(),
             NewDeviceDetector(settings: settings),
             DegradationDetector(),
-            RiskyNetworkDetector(trust: networkTrust)
+            RiskyNetworkDetector(trust: networkTrust),
+            AIDetector()
         ]
 
         // Engine and aggregator. Persistence flows straight into SQLite when
@@ -316,6 +319,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let updater = Updater()
         self.updater = updater
 
+        // AI tools: what they run and where they connect. Runs all day, so
+        // the AI page can look back an hour the moment it opens.
+        let ai = AIMonitor(database: db)
+        self.aiMonitor = ai
+        aggregator.ai = ai
+        aggregator.journal = db.map(NetJournal.init)
+        // Every other app's use of the network, kept in a file of its own.
+        let net = NetMonitor(reader: ai.reader, store: try? NetStore(at: NetStore.url()), settings: settings, wifi: wifi, arp: arp, info: info)
+        self.netMonitor = net
+        engine.onAllowed = { [weak ai] signature, yes in ai?.allowed(signature, yes) }
+        // What the network test wants to know about everything else on this Mac.
+        speedTest.appUse = { [weak net] in net?.others() ?? [] }
+        speedTest.watchApps = { [weak net] on in on ? net?.pageOpened() : net?.pageClosed() }
+        speedTest.providerName = { [weak info] in info?.egress.flatMap { $0.looksLikeVPNExit ? nil : $0.isp ?? $0.asnOrg } }
+        speedTest.vpnName = { await Task.detached { NetLinks.connectedVPN() }.value }
+
         // UI.
         let login = LoginItem()
         self.loginItem = login
@@ -338,7 +357,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             sentinel: sentinel,
             networkSafety: networkSafety,
             networkTrust: networkTrust,
-            notifications: notifications
+            notifications: notifications,
+            ai: ai, net: net
         )
 
         // Single composite reachability handler. ReachabilityMonitor has
@@ -368,7 +388,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // sees real state instead of defaults.
         thermal.start()
         reach.start()
+        system.fallStore = .standard
         system.start()
+        ai.start(); net.start()
         aggregator.start()
         // Security scans on its own slow schedule; start it after the
         // aggregator so its onChange (set in aggregator.start) is wired before
@@ -412,6 +434,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        netMonitor?.stop()
         signalAggregator?.stop()
         thermalCollector?.stop()
         reachabilityMonitor?.stop()

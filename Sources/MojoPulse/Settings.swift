@@ -1,8 +1,8 @@
 import Foundation
 
 /// How Mojo Pulse draws its menu-bar mark. Color always encodes severity
-/// (quiet / VPN / watch / issue); this only changes the *shape*. Heartbeat is
-/// the default — a single beat that reads as "Pulse" while staying minimal.
+/// (quiet / VPN / watch / issue); this only changes the *shape*. The dot is the
+/// default.
 enum MenuBarIconStyle: String, CaseIterable, Identifiable, Sendable {
     case heartbeat
     case dot
@@ -34,6 +34,7 @@ final class Settings: ObservableObject {
         static let securityMonitoring = "security.monitoringEnabled"
         static let notifications = "notifications.enabled"
         static let runawayAlerts = "process.runawayAlertsEnabled"
+        static let developerMode = "process.developerMode"
         static let menuBarIcon = "ui.menuBarIconStyle"
         static let geoLookup = "network.geoLookupEnabled"
         static let connectionAlerts = "network.connectionAlertsEnabled"
@@ -75,8 +76,13 @@ final class Settings: ObservableObject {
         didSet { defaults.set(runawayAlertsEnabled, forKey: Key.runawayAlerts) }
     }
 
+    /// Stay quiet about compilers, package folders and local builds.
+    @Published var developerMode: Bool {
+        didSet { defaults.set(developerMode, forKey: Key.developerMode); ProcessPosture.developerMode = developerMode }
+    }
+
     /// Which mark to draw in the menu bar. Purely cosmetic — color still encodes
-    /// severity in every style. Defaults to `.heartbeat`.
+    /// severity in every style. Defaults to `.dot`.
     @Published var menuBarIconStyle: MenuBarIconStyle {
         didSet { defaults.set(menuBarIconStyle.rawValue, forKey: Key.menuBarIcon) }
     }
@@ -198,7 +204,8 @@ final class Settings: ObservableObject {
             Key.securityMonitoring: true,
             Key.notifications: true,
             Key.runawayAlerts: true,
-            Key.menuBarIcon: MenuBarIconStyle.heartbeat.rawValue,
+            Key.developerMode: true,
+            Key.menuBarIcon: MenuBarIconStyle.dot.rawValue,
             Key.geoLookup: false,
             Key.connectionAlerts: false,
             Key.sentinel: true,
@@ -218,8 +225,10 @@ final class Settings: ObservableObject {
         self.securityMonitoringEnabled = defaults.bool(forKey: Key.securityMonitoring)
         self.notificationsEnabled = defaults.bool(forKey: Key.notifications)
         self.runawayAlertsEnabled = defaults.bool(forKey: Key.runawayAlerts)
+        self.developerMode = defaults.bool(forKey: Key.developerMode)
+        ProcessPosture.developerMode = defaults.bool(forKey: Key.developerMode)
         self.menuBarIconStyle = MenuBarIconStyle(rawValue: defaults.string(forKey: Key.menuBarIcon) ?? "")
-            ?? .heartbeat
+            ?? .dot
         self.geoLookupEnabled = defaults.bool(forKey: Key.geoLookup)
         self.connectionAlertsEnabled = defaults.bool(forKey: Key.connectionAlerts)
         self.appCheckWatchDownloads = defaults.bool(forKey: Key.appCheckWatchDownloads)

@@ -57,6 +57,8 @@ enum LookupError: Error, Equatable, Sendable {
 /// to see whether things have changed, doubling the wait each time they haven't.
 struct ServiceBackoff: Sendable {
     static let firstPause: TimeInterval = 5 * 60
+    /// "Too many requests" is over as soon as the minute is.
+    static let busyPause: TimeInterval = LookupPace.window
     static let longestPause: TimeInterval = 6 * 3600
     /// A refused key is conclusive. A 404 or a server error can be about one
     /// item, so those take a few in a row.
@@ -89,10 +91,29 @@ struct ServiceBackoff: Sendable {
         // that's one failure, not many.
         if let pausedUntil, now < pausedUntil { return }
         streak += 1
-        guard pauses > 0 || error == .notAuthorized || streak >= Self.failuresBeforePause else { return }
-        pausedUntil = now.addingTimeInterval(min(Self.firstPause * pow(2, Double(pauses)), Self.longestPause))
+        guard pauses > 0 || error == .notAuthorized || error == .rateLimited || streak >= Self.failuresBeforePause else { return }
+        let first = error == .rateLimited ? Self.busyPause : Self.firstPause
+        pausedUntil = now.addingTimeInterval(min(first * pow(2, Double(pauses)), Self.longestPause))
         pauses += 1
     }
+}
+
+/// Keeps address lookups under what MojoVerify allows: 30 a minute from one
+/// internet address, refused ones included. Asking faster only gets refusals,
+/// so the rest wait their turn. A page full of new addresses can't use it all
+/// up: the connection watch and addresses someone types always have room.
+struct LookupPace: Sendable {
+    enum Purpose: Sendable {
+        case page, background, typed
+        var most: Int { switch self { case .page: 18; case .background: 24; case .typed: .max } }
+    }
+    /// A little over a minute, for the time a request is on its way.
+    static let window: TimeInterval = 62
+    private var sent: [Date] = []
+
+    func hasRoom(_ p: Purpose, at now: Date) -> Bool { recent(now).count < p.most }
+    mutating func note(at now: Date) { sent = recent(now) + [now] }
+    private func recent(_ now: Date) -> [Date] { sent.filter { abs(now.timeIntervalSince($0)) < Self.window } }
 }
 
 /// Logs a service's state when it changes, and only then.
@@ -133,4 +154,12 @@ enum LookupTransport {
     static func object(_ payload: Data) -> [String: Any] {
         (try? JSONSerialization.jsonObject(with: payload) as? [String: Any]) ?? [:]
     }
+}
+
+/// When MojoVerify last answered a lookup, kept across launches, so a screen can
+/// say how long it has been failing. Only the time is kept.
+enum LookupClock {
+    private static let key = "lookup.lastWorked"
+    static var lastWorked: Date? { UserDefaults.standard.object(forKey: key) as? Date }
+    static func note(_ at: Date = Date()) { UserDefaults.standard.set(at, forKey: key) }
 }

@@ -189,6 +189,8 @@ struct Signals: Sendable {
     /// a switch, the previous network's report lingers until the async
     /// re-check lands.
     let safety: NetworkSafetyReport?
+    /// What AI tools did that is worth a look. Empty when nothing is.
+    var ai = AISignal()
 }
 
 /// Our own enum mirroring ProcessInfo.ThermalState so detectors don't

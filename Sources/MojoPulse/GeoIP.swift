@@ -31,7 +31,7 @@ struct GeoInfo: Sendable, Equatable {
     let isSuspicious: Bool
     let threatLevel: String?     // "low" / "medium" / "high"
     let riskScore: Int?
-    let expiresAt: Date?         // server's expires_at — drives the persistent cache TTL
+    let expiresAt: Date?         // server's expires_at, only used for answers without a country
 
     /// Worth-a-look: a routing/anonymity flag or a non-low threat reading.
     /// Datacenter/cloud alone is NOT flagged — lots of legitimate traffic is
@@ -170,6 +170,26 @@ extension GeoInfo {
     }
 }
 
+/// An answer Pulse already has. Addresses rarely move, so it is never thrown
+/// away: once it is old Pulse asks again, and keeps using it until that works.
+struct SavedPlace: Sendable {
+    let info: GeoInfo
+    /// When alerts ask again. An address can turn bad, so that is as often as
+    /// MojoVerify itself checks one.
+    let expires: Date
+    static let alerts: TimeInterval = 90 * 86_400, screens: TimeInterval = 180 * 86_400
+
+    /// An answer that names no country is often one the service could not get, so
+    /// that one is asked again within days.
+    static func expires(_ info: GeoInfo, now: Date) -> Date {
+        info.countryCode != nil ? now.addingTimeInterval(alerts) : min(info.expiresAt.map { max($0, now) } ?? .distantFuture, now.addingTimeInterval(7 * 86_400))
+    }
+    func isRecent(_ now: Date) -> Bool { expires > now }
+    func isGood(for purpose: LookupPace.Purpose, _ now: Date) -> Bool {
+        purpose == .page && info.countryCode != nil ? expires.addingTimeInterval(Self.screens - Self.alerts) > now : isRecent(now)
+    }
+}
+
 /// Caches and fetches `GeoInfo` for remote IPs. An actor so the cache is
 /// race-free off the main thread. Network concurrency is bounded by the
 /// session's `httpMaximumConnectionsPerHost`, so the model can request many
@@ -177,17 +197,21 @@ extension GeoInfo {
 /// coalesced. An address that fails isn't retried for a few minutes, and when
 /// the service itself keeps refusing, `ServiceBackoff` stops asking altogether.
 actor GeoIPClient {
-    static let shared = GeoIPClient()
+    static let shared = GeoIPClient(onAnswer: { LookupClock.note() })
 
     private let send: LookupTransport.Send
     private let apiKey: @Sendable () -> String
     private let endpoint = "https://api.mojoverify.com/api/system/geoip/lookup"
-    private var cache: [String: GeoInfo] = [:]
+    private var cache: [String: SavedPlace] = [:]
+    /// Not saved on this Mac either, so the database isn't read again and again.
+    private var absent: Set<String> = []
     private var negativeUntil: [String: Date] = [:]
     private var inFlight: [String: Task<Result<GeoInfo, LookupError>, Never>] = [:]
     private let negativeCooldown: TimeInterval = 300
     private var backoff = ServiceBackoff()
+    private var pace = LookupPace()
     private var log: ServiceLog
+    private let onAnswer: @Sendable () -> Void
     private var database: Database?
 
     /// Why lookups are failing right now, nil while they work. For screens that
@@ -196,8 +220,10 @@ actor GeoIPClient {
 
     init(send: LookupTransport.Send? = nil,
          apiKey: @escaping @Sendable () -> String = { Secrets.mojoverifyAPIKey },
-         log: ServiceLog = ServiceLog(name: "MojoVerify address lookups")) {
+         log: ServiceLog = ServiceLog(name: "MojoVerify address lookups"),
+         onAnswer: @escaping @Sendable () -> Void = {}) {
         self.apiKey = apiKey
+        self.onAnswer = onAnswer
         self.log = log
         if let send {
             self.send = send
@@ -212,38 +238,64 @@ actor GeoIPClient {
         }
     }
 
-    /// Wire in the SQLite cache (call once at launch). Preloads every non-expired
-    /// cached lookup into memory so the map is instant on reopen and we never
-    /// re-hit the API for an IP we already resolved.
-    func configure(database: Database) {
-        self.database = database
-        guard let rows = try? database.geoipLoadAll() else { return }
-        for (ip, payload) in rows {
-            if let data = payload.data(using: .utf8),
-               let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                cache[ip] = GeoInfo(ip: ip, data: d)
-            }
-        }
+    /// Wire in the SQLite cache (call once at launch). Answers are read from it
+    /// one by one, when an address turns up.
+    func configure(database: Database) { self.database = database; absent = [] }
+
+    /// What Pulse has for this address, however old.
+    private func saved(_ ip: String) -> SavedPlace? {
+        if let hit = cache[ip] { return hit }
+        guard let database, !absent.contains(ip) else { return nil }
+        guard let row = try? database.geoipLoad(ip), let d = try? JSONSerialization.jsonObject(with: Data(row.payload.utf8)) as? [String: Any] else { absent.insert(ip); return nil }
+        let place = SavedPlace(info: GeoInfo(ip: ip, data: d), expires: row.expires); cache[ip] = place
+        return place
     }
 
-    /// Synchronous cache peek (no network) — for painting rows we already know.
-    func cached(_ ip: String) -> GeoInfo? { cache[ip] }
+    /// What is already known, without asking anyone — for painting rows.
+    func cached(_ ip: String) -> GeoInfo? { saved(ip)?.info }
+    func cached(_ ips: [String]) -> [String: GeoInfo] { Dictionary(ips.compactMap { ip in cached(ip).map { (ip, $0) } }) { a, _ in a } }
+    /// The same, but only if it is recent enough to call an address clean.
+    func recent(_ ip: String, now: Date = Date()) -> GeoInfo? { saved(ip).flatMap { $0.isRecent(now) ? $0.info : nil } }
+
+    /// Known, but long enough ago to ask again when there is time.
+    func outdated(_ ips: [String], now: Date = Date()) -> [String] { ips.filter { saved($0).map { !$0.isGood(for: .page, now) } ?? false } }
+    /// Asks again. Nil when that didn't work.
+    func renew(_ ip: String, now: Date = Date()) async -> GeoInfo? { try? await ask(ip, purpose: .page, now: now).get() }
 
     /// `result(for:)` for callers that only care whether there's an answer.
-    func lookup(_ ip: String) async -> GeoInfo? {
-        try? await result(for: ip).get()
+    func lookup(_ ip: String, for purpose: LookupPace.Purpose = .background) async -> GeoInfo? {
+        try? await result(for: ip, purpose: purpose).get()
     }
 
-    /// Returns the cached result, an in-flight one, or performs the lookup.
+    /// Without the ones that failed moments ago, so they don't keep others waiting.
+    func ready(_ ips: [String], now: Date = Date()) -> [String] {
+        ips.filter { negativeUntil[$0].map { $0 <= now } ?? true }
+    }
+
+    /// What is saved comes first. Screens show it at once, however old, and ask
+    /// again behind it. Everyone else waits for a new answer when the saved one is
+    /// old, and gets the old one if that fails.
     /// `userInitiated` means someone typed this address and is waiting: it always
     /// gets a real attempt, even while background lookups are on hold.
-    func result(for ip: String, userInitiated: Bool = false, now: Date = Date()) async -> Result<GeoInfo, LookupError> {
+    func result(for ip: String, userInitiated: Bool = false, purpose: LookupPace.Purpose = .background, now: Date = Date()) async -> Result<GeoInfo, LookupError> {
         // Defense in depth: the egress chokepoint enforces the privacy invariant
         // itself, so no caller can ever send a private/LAN IP off the Mac even
         // if it forgets to filter.
         guard IPClass.isPublic(ip) else { return .failure(.notPublic) }
-        if let hit = cache[ip] { return .success(hit) }
-        if let existing = inFlight[ip] { return await existing.value }
+        guard let old = saved(ip) else { return await ask(ip, userInitiated: userInitiated, purpose: purpose, now: now) }
+        if old.isGood(for: purpose, now) { return .success(old.info) }
+        if purpose == .page, !userInitiated { Task { await self.renew(ip, now: now) }; return .success(old.info) }
+        if case .success(let new) = await ask(ip, userInitiated: userInitiated, purpose: purpose, now: now) { return .success(new) }
+        return .success(old.info)
+    }
+
+    private func ask(_ ip: String, userInitiated: Bool = false, purpose: LookupPace.Purpose, now: Date) async -> Result<GeoInfo, LookupError> {
+        guard IPClass.isPublic(ip) else { return .failure(.notPublic) }
+        if let existing = inFlight[ip] {
+            // Whoever wakes up first keeps the answer, so the next look finds it.
+            let r = await existing.value; if case .success(let info) = r { keep(ip, info, now) }
+            return r
+        }
 
         let key = apiKey()
         guard !key.isEmpty else {
@@ -252,8 +304,9 @@ actor GeoIPClient {
         }
         if !userInitiated {
             if let until = negativeUntil[ip], until > now { return .failure(.onHold) }
-            guard backoff.admit(at: now) else { return .failure(.onHold) }
+            guard pace.hasRoom(purpose, at: now), backoff.admit(at: now) else { return .failure(.onHold) }
         }
+        pace.note(at: now)
 
         // Fetch and persist inside one task. Database is thread-safe (@unchecked
         // Sendable, serialized handle), so writing the cache off-actor is fine.
@@ -262,8 +315,7 @@ actor GeoIPClient {
             guard let request = Self.request(ip: ip, key: key, endpoint: endpoint) else { return .failure(.badResponse) }
             return await LookupTransport.fetch(request, via: send).map { payload in
                 let info = GeoInfo(ip: ip, data: LookupTransport.object(payload))
-                let expires = info.expiresAt ?? Date().addingTimeInterval(30 * 86_400)
-                try? db?.geoipPut(ip: ip, payload: String(decoding: payload, as: UTF8.self), expires: expires)
+                try? db?.geoipPut(ip: ip, payload: String(decoding: payload, as: UTF8.self), expires: SavedPlace.expires(info, now: now))
                 return info
             }
         }
@@ -273,18 +325,22 @@ actor GeoIPClient {
 
         switch result {
         case .success(let info):
-            cache[ip] = info
+            keep(ip, info, now)
             negativeUntil[ip] = nil
             backoff.succeeded()
             finish(nil)
+            onAnswer()
         case .failure(let error):
             negativeUntil = negativeUntil.filter { $0.value > now }
-            negativeUntil[ip] = now.addingTimeInterval(negativeCooldown)
+            // Too many requests says nothing about this address.
+            if error != .rateLimited { negativeUntil[ip] = now.addingTimeInterval(negativeCooldown) }
             backoff.failed(error, at: now)
             finish(error)
         }
         return result
     }
+
+    private func keep(_ ip: String, _ info: GeoInfo, _ now: Date) { cache[ip] = SavedPlace(info: info, expires: SavedPlace.expires(info, now: now)); absent.remove(ip) }
 
     private func finish(_ error: LookupError?) {
         currentProblem = error

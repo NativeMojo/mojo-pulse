@@ -67,7 +67,7 @@ enum TrustSignal: Sendable, Equatable, Hashable, Identifiable {
     }
 }
 
-private extension String {
+extension String {
     var lowercasedFirst: String {
         guard let f = first else { return self }
         return f.lowercased() + dropFirst()

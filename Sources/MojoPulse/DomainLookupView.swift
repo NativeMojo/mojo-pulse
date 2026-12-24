@@ -9,6 +9,8 @@ struct DomainLookupView: View {
     @StateObject private var model = DomainLookupModel()
     @FocusState private var searchFocused: Bool
     @State private var tab: Tab = .overview
+    /// Set by the Lookup page, which has its own search field: show only this report.
+    var report: DomainReport?
 
     enum Tab: String, CaseIterable, Identifiable {
         case overview = "Overview", email = "Email", dns = "DNS", ssl = "SSL"
@@ -16,13 +18,17 @@ struct DomainLookupView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            searchBar
-            content
-            Spacer(minLength: 0)
+        if let report {
+            VStack(alignment: .leading, spacing: 14) { loaded(report) }
+        } else {
+            VStack(alignment: .leading, spacing: 14) {
+                searchBar
+                content
+                Spacer(minLength: 0)
+            }
+            .padding(16)
+            .frame(minWidth: 540, minHeight: 480)
         }
-        .padding(16)
-        .frame(minWidth: 540, minHeight: 480)
     }
 
     // MARK: - Search

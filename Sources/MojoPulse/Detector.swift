@@ -96,6 +96,8 @@ final class DetectorEngine: ObservableObject {
     /// incident closes). UI uses this to refresh the "Recent events" view
     /// without having to poll the DB.
     var onHistoryChange: (() -> Void)?
+    /// A signature was allowed for good, or that was undone.
+    var onAllowed: ((_ signature: String, _ allowed: Bool) -> Void)?
 
     /// Called exactly once per genuinely *new* incident (the same place we
     /// log the opening to persistence), not on every tick the condition
@@ -310,6 +312,7 @@ final class DetectorEngine: ObservableObject {
     /// still holds, so the user starts seeing it again right away.
     func unmute(signature: String) {
         feedback.removeSuppression(signature: signature)
+        onAllowed?(signature, false)
     }
 
     /// Permanently ignore a signature from anywhere — including a *historical*
@@ -362,6 +365,7 @@ final class DetectorEngine: ObservableObject {
             recordFeedback(fb, for: active, now: now)
         } else {
             feedback.record(fb, signature: signature, evidenceAt: evidenceAt, now: now)
+            if fb == .mutedForever { onAllowed?(signature, true) }
         }
     }
 
@@ -381,6 +385,7 @@ final class DetectorEngine: ObservableObject {
             }
         } else {
             feedback.record(fb, signature: incident.signature, evidenceAt: incident.evidenceAt, now: now)
+            if fb == .mutedForever { onAllowed?(incident.signature, true) }
         }
 
         switch fb {

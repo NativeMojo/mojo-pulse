@@ -47,81 +47,34 @@ final class MenuBarController: NSObject {
     /// the menu-bar mark when the user changes its style in Settings).
     private var cancellables = Set<AnyCancellable>()
 
-    /// The popover's drill-in route, owned here so it can be reset to home
-    /// whenever the popover closes (the SwiftUI view is created once and reused).
-    private let popoverNavigation = PopoverNavigation()
-
-    /// Retained reference to the history window so we reuse the same
-    /// window across "Show all" clicks instead of spawning a new one
-    /// every time. Nilled on close via the delegate.
-    private var historyWindow: NSWindow?
-
-    /// Retained reference to the metrics detail window — same lifecycle
-    /// pattern as `historyWindow`. The window also bumps the aggregator
-    /// into fast-sampling mode while it's visible.
-    private var detailWindow: NSWindow?
+    /// What the menu shows while it is open, owned here because the SwiftUI
+    /// view is created once and reused.
+    private let home = HomeModel()
 
     /// Retained reference to the About window, reused across opens and nilled
     /// on close (same pattern as the other windows).
     private var aboutWindow: NSWindow?
 
+    /// The one Pulse window: a sidebar and a page. Everything except Top
+    /// Processes, About and a few screens not redesigned yet opens in it.
+    private var pulseWindow: NSWindow?
+    private var pulseButtons: WindowButtons?
+    private let router = PulseRouter()
+    private lazy var services = makeServices()
+    /// Whether the current page asked for the fast sampling tick.
+    private var pulseWindowConsumingFastTick = false
+
     /// Retained reference to the malware-protection info window.
     private var malwareWindow: NSWindow?
-
-    /// Retained reference to the security-posture detail window.
-    private var postureWindow: NSWindow?
-
-    /// Retained reference to the Settings window.
-    private var settingsWindow: NSWindow?
 
     /// Retained reference to the "Ignored items" manager window.
     private var mutedItemsWindow: NSWindow?
 
-    /// Retained reference to the "Open ports" inventory window.
-    private var openPortsWindow: NSWindow?
-
-    /// Retained reference to the "Devices on your network" inventory window.
-    private var lanDevicesWindow: NSWindow?
-
-    /// Retained reference to the "Connection history" window.
-
     /// Retained reference to the Top Processes window, which bumps the
     /// aggregator into fast-sampling mode (so the list refreshes live) while open.
     private var processesWindow: NSWindow?
-    private var processViewerWindow: NSWindow?
     private var processesWindowConsumingFastTick = false
 
-    /// Retained reference to the Process Inspector — the live, re-targetable
-    /// per-process window. Self-sampling (own 1 s loop while open), so it
-    /// needs no aggregator fast tick; clicking another process re-targets the
-    /// same window via `.pulseInspectProcess`.
-    private var inspectorWindow: NSWindow?
-
-    /// Retained reference to the Network Activity (map/list connections) window.
-    private var networkActivityWindow: NSWindow?
-    private var networkWindowConsumingFastTick = false
-
-    /// Retained reference to the Thermal detail window (live temps + fans).
-    /// Self-sampling, so it needs no aggregator fast tick.
-    private var thermalWindow: NSWindow?
-
-    /// Retained reference to the Network Visibility window (what this Mac
-    /// broadcasts + exposes to others). Reads on open, so no fast tick.
-    private var networkVisibilityWindow: NSWindow?
-
-    /// Retained reference to the App Check window — the "check an app before
-    /// you open it" trust report. Re-targets in place via `.pulseAppCheck`.
-    private var appCheckWindow: NSWindow?
-
-    /// Retained references to the Disk Usage, Battery Health, and Domain Lookup
-    /// windows (opened from their vitals tiles / the Network screen).
-    private var diskWindow: NSWindow?
-    private var batteryWindow: NSWindow?
-    private var domainWindow: NSWindow?
-    private var ipLookupWindow: NSWindow?
-    private var speedTestWindow: NSWindow?
-    private var networkHealthWindow: NSWindow?
-    private var bluetoothWindow: NSWindow?
     // Owned here (not by the view) so windowWillClose can stop the radio even
     // though the window is kept alive across closes. Creating it is cheap and
     // does NOT touch the Bluetooth permission — that waits for the first Scan.
@@ -150,20 +103,13 @@ final class MenuBarController: NSObject {
 
     /// Network Sentinel — feeds the Network tile's quality dot + RTT.
     private let sentinel: NetworkSentinel
-
-    /// Retained reference to the single event-detail window (content replaced
-    /// per click rather than spawning one window per event).
-    private var eventWindow: NSWindow?
+    private let ai: AIMonitor, net: NetMonitor
 
     /// Whether we've registered the popover as a fast-tick consumer. We
     /// add on show, remove on close, and use this flag as the source of
     /// truth so we never double-add or double-remove (would unbalance the
     /// reference count on the aggregator).
     private var popoverConsumingFastTick = false
-
-    /// Same role as `popoverConsumingFastTick` but for the detail window.
-    /// Tracked separately because they have independent lifecycles.
-    private var detailWindowConsumingFastTick = false
 
     /// Observer token for the popover window's resize notification. The
     /// popover content grows when the user expands a vital cell to show a
@@ -197,8 +143,10 @@ final class MenuBarController: NSObject {
         sentinel: NetworkSentinel,
         networkSafety: NetworkSafetyModel,
         networkTrust: NetworkTrustStore,
-        notifications: NotificationManager
+        notifications: NotificationManager,
+        ai: AIMonitor, net: NetMonitor
     ) {
+        self.ai = ai; self.net = net
         self.engine = engine
         self.networkInfo = networkInfo
         self.history = history
@@ -224,50 +172,18 @@ final class MenuBarController: NSObject {
         super.init()
 
         popover.behavior = .transient
-        popover.contentSize = NSSize(width: 340, height: 480)
+        popover.contentSize = NSSize(width: HomeMenu.width, height: 560)
+        popover.hasFullSizeContent = true   // the arrow takes the menu's color
         popover.delegate = self
         popover.contentViewController = NSHostingController(
-            rootView: PopoverView(
-                engine: engine,
-                networkInfo: networkInfo,
-                history: history,
-                metricHistory: metricHistory,
-                loginItem: loginItem,
-                wifi: wifi,
-                system: system,
-                security: security,
-                networkSafety: networkSafety,
-                processes: processes,
-                arp: arp,
-                sentinel: sentinel,
-                settings: settings,
-                peripherals: peripherals,
-                navigation: popoverNavigation,
-                database: database,
-                onShowFullHistory: { [weak self] in self?.showHistoryWindow() },
-                onShowDetail: { [weak self] kind in self?.showDetailWindow(initial: kind) },
-                onShowAbout: { [weak self] in self?.showAboutWindow() },
-                onShare: { [weak self] in self?.showSharePicker() },
-                onShowMalwareInfo: { [weak self] in self?.showMalwareWindow() },
-                onShowPosture: { [weak self] in self?.showPostureWindow() },
-                onShowSettings: { [weak self] in self?.showSettingsWindow() },
-                onShowProcesses: { [weak self] in self?.showProcessesWindow() },
-                onShowProcessViewer: { [weak self] in self?.showProcessViewerWindow() },
-                onSelectEvent: { [weak self] record in self?.showEventWindow(record) },
-                onShowPorts: { [weak self] in self?.showOpenPortsWindow() },
-                onShowNetwork: { [weak self] in self?.showNetworkActivityWindow() },
-                onShowDevices: { [weak self] in self?.showLANDevicesWindow() },
-                onShowThermal: { [weak self] in self?.showThermalWindow() },
-                onShowNetworkHealth: { [weak self] in self?.showNetworkHealthWindow() },
-                onShowNetworkVisibility: { [weak self] in self?.showNetworkVisibilityWindow() },
-                onShowDomain: { [weak self] in self?.showDomainLookupWindow() },
-                onShowIP: { [weak self] in self?.showIPLookupWindow() },
-                onShowSafety: { [weak self] in self?.showNetworkSafetyWindow() },
-                onShowBluetooth: { [weak self] in self?.showBluetoothWindow() },
-                onShowSpeedTest: { [weak self] in self?.showSpeedTestWindow() },
-                onShowDisk: { [weak self] in self?.showDiskWindow() },
-                onShowBattery: { [weak self] in self?.showBatteryWindow() }
-            )
+            rootView: HomeMenu(s: services, model: home, actions: HomeActions(
+                open: { [weak self] in self?.open($0) },
+                openAlert: { [weak self] incident in self?.open(.alerts) { $0.alert = incident.signature } },
+                performance: { [weak self] kind in self?.open(.performance) { $0.metric = kind } },
+                topProcesses: { [weak self] in self?.showProcessesWindow() },
+                share: { [weak self] in self?.showSharePicker() },
+                quit: { Self.confirmQuit() }
+            ))
         )
 
         if let button = statusItem.button {
@@ -343,7 +259,7 @@ final class MenuBarController: NSObject {
         // the same window the Network screen opens.
         NotificationCenter.default.publisher(for: .pulseShowSpeedTest)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.showSpeedTestWindow() }
+            .sink { [weak self] _ in self?.open(.network) { $0.overview.tab = .test } }
             .store(in: &cancellables)
 
         // Risky-network incident cards open the Network Safety checklist —
@@ -353,15 +269,20 @@ final class MenuBarController: NSObject {
             .sink { [weak self] _ in self?.showNetworkSafetyWindow() }
             .store(in: &cancellables)
 
+        NotificationCenter.default.publisher(for: .pulseShowAI)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.open(.ai) }
+            .store(in: &cancellables)
+
         NotificationCenter.default.publisher(for: .pulseShowProcessViewer)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
                 // The object is either a filter string (path/name) or a ProcTab
                 // (e.g. Security's "Review suspects" opens the Unverified tab).
                 if let tab = note.object as? ProcTab {
-                    self?.showProcessViewerWindow(tab: tab)
+                    self?.open(.processes) { $0.processTab = tab }
                 } else {
-                    self?.showProcessViewerWindow(filter: note.object as? String)
+                    self?.open(.processes) { $0.processFilter = note.object as? String }
                 }
             }
             .store(in: &cancellables)
@@ -372,7 +293,7 @@ final class MenuBarController: NSObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
                 guard let proc = note.object as? ProcInfo else { return }
-                self?.showProcessInspectorWindow(proc: proc)
+                self?.open(.processes) { $0.inspect = proc }
             }
             .store(in: &cancellables)
 
@@ -384,7 +305,7 @@ final class MenuBarController: NSObject {
         NotificationCenter.default.publisher(for: .pulseAppCheck)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
-                self?.showAppCheckWindow(initialURL: note.object as? URL)
+                self?.open(.appCheck) { $0.checkURL = note.object as? URL }
             }
             .store(in: &cancellables)
     }
@@ -604,6 +525,7 @@ final class MenuBarController: NSObject {
         if popover.isShown {
             popover.performClose(sender)
         } else {
+            home.opened(services)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
             closeMenuBarGapIfNeeded(button: button)
@@ -730,81 +652,90 @@ final class MenuBarController: NSObject {
         }
     }
 
-    /// Open (or raise, if already open) the full history window. We dismiss
-    /// the popover first because SwiftUI window presentation while a
-    /// transient popover is anchored can look jittery.
-    private func showHistoryWindow() {
-        popover.performClose(nil)
-
-        if let existing = historyWindow {
-            present(existing)
-            return
-        }
-
-        history.loadsFullLog = true
-        let hosting = NSHostingController(rootView: DialogChrome { HistoryPanelView(history: history, engine: engine) })
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "Mojo Pulse — Event History"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 680, height: 486))
-        window.center()
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.tabbingMode = .disallowed
-        historyWindow = window
-
-        present(window)
-    }
-
     // MARK: - Detail window
 
-    /// Open (or raise, if already open) the metrics detail window. The
-    /// initial tab is the metric the user clicked in the popover. While
-    /// visible the window bumps the aggregator into fast-sampling mode so
-    /// the charts update smoothly.
-    private func showDetailWindow(initial kind: MetricKind) {
+    // MARK: - The Pulse window
+
+    private func makeServices() -> PulseServices {
+        let s = PulseServices(engine: engine, networkInfo: networkInfo, history: history, metricHistory: metricHistory, loginItem: loginItem,
+                              wifi: wifi, system: system, security: security, processes: processes, arp: arp, settings: settings, updater: updater,
+                              database: database, notifications: notifications, networkTrust: networkTrust, networkSafety: networkSafety, location: locationAuth,
+                              peripherals: peripherals, speedTest: speedTest, sentinel: sentinel, bluetooth: bluetoothScanner, disk: diskModel, ai: ai, net: net)
+        s.openTopProcesses = { [weak self] in self?.showProcessesWindow() }
+        s.openAbout = { [weak self] in self?.showAboutWindow() }
+        s.openIgnoredItems = { [weak self] in self?.showMutedItemsWindow() }
+        s.openNetworkSafety = { [weak self] in self?.showNetworkSafetyWindow() }
+        s.openMalwareInfo = { [weak self] in self?.showMalwareWindow() }
+        return s
+    }
+
+    /// Open the Pulse window on a page. `setup` hands that page what it was
+    /// opened for, such as the process to inspect.
+    private func open(_ page: PulsePage, _ setup: (PulseRouter) -> Void = { _ in }) {
+        // Asked for from the Pulse window itself, such as a process in an event
+        // or a report: that is one step further, so Back leads there again.
+        let inside = !popover.isShown && (pulseWindow.map { $0.isKeyWindow || $0.attachedSheet?.isKeyWindow == true } ?? false)
         popover.performClose(nil)
+        if inside { router.open(page, setup) } else { router.go(page); setup(router) }
+        if let existing = pulseWindow { present(existing); return }
 
-        if let existing = detailWindow {
-            // If the user already has the window open, just bring it forward
-            // rather than yanking their selected tab back to whatever they
-            // clicked on this time. Tab switching is one click away inside
-            // the window anyway.
-            present(existing)
-            return
-        }
-
-        let view = MetricsDetailView(
-            metricHistory: metricHistory,
-            system: system,
-            initialKind: kind,
-            totalMemoryBytes: system.current.memoryTotalBytes
-        )
-        let hosting = NSHostingController(rootView: DialogChrome { view })
+        router.onLeave = { [weak self] in self?.leave($0) }
+        router.onEnter = { [weak self] in self?.enter($0) }
+        let hosting = NSHostingController(rootView: PulseWindowView(services: services, router: router, engine: engine))
+        // The window decides its own size; the page scrolls inside it.
+        hosting.sizingOptions = []
         let window = NSWindow(contentViewController: hosting)
-        window.title = "Mojo Pulse — Live Metrics"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 580, height: 586))
+        window.title = "Mojo Pulse"
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.contentMinSize = NSSize(width: 860, height: 600)
+        window.setContentSize(NSSize(width: 1120, height: 780))
         window.center()
+        window.setFrameAutosaveName("PulseWindow")
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.tabbingMode = .disallowed
-        detailWindow = window
-
-        beginDetailFastTick()
+        pulseWindow = window
+        pulseButtons = WindowButtons(window)
+        enter(page)
         present(window)
     }
 
-    private func beginDetailFastTick() {
-        guard !detailWindowConsumingFastTick else { return }
-        detailWindowConsumingFastTick = true
-        aggregator.addFastConsumer()
+    /// Pages that show live numbers sample faster while they are on screen.
+    private func enter(_ page: PulsePage) {
+        if [.processes, .performance, .activity, .thermal, .network, .battery].contains(page), !pulseWindowConsumingFastTick {
+            pulseWindowConsumingFastTick = true
+            aggregator.addFastConsumer()
+        }
+        switch page {
+        case .history: history.loadsFullLog = true
+        case .network: sentinel.setFastMode(true)
+        case .battery: peripherals.refreshIfAllowed()
+        default: break
+        }
     }
 
-    private func endDetailFastTick() {
-        guard detailWindowConsumingFastTick else { return }
-        detailWindowConsumingFastTick = false
-        aggregator.removeFastConsumer()
+    private func leave(_ page: PulsePage) {
+        if pulseWindowConsumingFastTick {
+            pulseWindowConsumingFastTick = false
+            aggregator.removeFastConsumer()
+        }
+        switch page {
+        case .history: history.loadsFullLog = false
+        case .network: sentinel.setFastMode(false)
+        case .bluetooth: bluetoothScanner.stopScan()   // never leave the radio on unwatched
+        default: break
+        }
+    }
+
+    /// An event the user clicked: a live one opens in Alerts, a past one in History.
+    private func openEvent(_ record: IncidentRecord) {
+        if let live = engine.activeIncidents.first(where: { $0.signature == record.signature }) {
+            open(.alerts) { $0.alert = live.signature }
+        } else {
+            open(.history) { $0.pastEvent = record }
+        }
     }
 
     // MARK: - Share
@@ -820,6 +751,37 @@ final class MenuBarController: NSObject {
         let picker = NSSharingServicePicker(items: [AboutView.shareMessage, AboutView.shareURL])
         DispatchQueue.main.async {
             picker.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
+    }
+
+    // MARK: - Quit
+
+    /// The Quit button sits right under the menu's cards, so it catches stray
+    /// clicks — confirm before actually terminating.
+    /// A centered alert (not an in-popover dialog) because the transient
+    /// popover closes the moment anything else takes key focus anyway.
+    /// "Don't ask again" restores one-click quit for people who want it.
+    private static func confirmQuit() {
+        let suppressKey = "ui.quitConfirmSuppressed"
+        if UserDefaults.standard.bool(forKey: suppressKey) {
+            NSApp.terminate(nil)
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Quit Mojo Pulse?"
+        alert.informativeText = "Monitoring, alerts, and the menu bar icon stop until you open it again."
+        let quitButton = alert.addButton(withTitle: "Quit")
+        quitButton.hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = "Don't ask again"
+        NSApp.activate(ignoringOtherApps: true)
+        let response = alert.runModal()
+        if alert.suppressionButton?.state == .on {
+            UserDefaults.standard.set(true, forKey: suppressKey)
+        }
+        if response == .alertFirstButtonReturn {
+            NSApp.terminate(nil)
         }
     }
 
@@ -878,122 +840,11 @@ final class MenuBarController: NSObject {
 
     // MARK: - Security posture window
 
-    /// Open (or raise) the security-posture detail window.
-    private func showPostureWindow() {
-        popover.performClose(nil)
-
-        if let existing = postureWindow {
-            present(existing)
-            return
-        }
-
-        let hosting = NSHostingController(rootView: DialogChrome { SecurityPostureView(
-            security: security,
-            settings: settings,
-            onShowPorts: { [weak self] in self?.showOpenPortsWindow() }
-        ) })
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "Security Posture"
-        window.styleMask = [.titled, .closable]
-        window.setContentSize(hosting.view.fittingSize)
-        window.center()
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.tabbingMode = .disallowed
-        postureWindow = window
-
-        present(window)
-    }
-
     // MARK: - Settings window
-
-    /// Open (or raise) the Settings window.
-    private func showSettingsWindow() {
-        popover.performClose(nil)
-
-        if let existing = settingsWindow {
-            present(existing)
-            return
-        }
-
-        let view = SettingsView(
-            settings: settings,
-            loginItem: loginItem,
-            security: security,
-            notifications: notifications,
-            ignoredCount: engine.activeSuppressions().count,
-            onCheckForUpdates: { [weak self] in self?.updater.checkForUpdates() },
-            onManageIgnored: { [weak self] in self?.showMutedItemsWindow() }
-        )
-        let hosting = NSHostingController(rootView: DialogChrome { view })
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "Settings"
-        window.styleMask = [.titled, .closable]
-        // Fixed size: NavigationSplitView doesn't report a usable fittingSize.
-        // 680×480 content + the DialogChrome Done bar (~46).
-        window.setContentSize(NSSize(width: 680, height: 526))
-        window.center()
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.tabbingMode = .disallowed
-        settingsWindow = window
-
-        present(window)
-    }
 
     // MARK: - Open ports window
 
-    /// Open (or raise) the Open Ports inventory — every TCP listener split into
-    /// network-reachable vs localhost-only.
-    private func showOpenPortsWindow() {
-        popover.performClose(nil)
-
-        if let existing = openPortsWindow {
-            present(existing)
-            return
-        }
-
-        let hosting = NSHostingController(rootView: DialogChrome { OpenPortsView() })
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "Open Ports"
-        window.styleMask = [.titled, .closable]
-        window.setContentSize(hosting.view.fittingSize)
-        window.center()
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.tabbingMode = .disallowed
-        openPortsWindow = window
-
-        present(window)
-    }
-
     // MARK: - LAN devices window
-
-    /// Open (or raise) the local-network device inventory — the passive ARP
-    /// view of everything on the current Wi-Fi, with vendors and new-device
-    /// badges. Shares the live ARPCollector so it reflects the same snapshot
-    /// the detectors see.
-    private func showLANDevicesWindow() {
-        popover.performClose(nil)
-
-        if let existing = lanDevicesWindow {
-            present(existing)
-            return
-        }
-
-        let hosting = NSHostingController(rootView: DialogChrome { LANDevicesView(arp: arp, settings: settings) })
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "Devices on Your Network"
-        window.styleMask = [.titled, .closable]
-        window.setContentSize(hosting.view.fittingSize)
-        window.center()
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.tabbingMode = .disallowed
-        lanDevicesWindow = window
-
-        present(window)
-    }
 
     // MARK: - Ignored items window
 
@@ -1034,7 +885,7 @@ final class MenuBarController: NSObject {
 
         let hosting = NSHostingController(rootView: DialogChrome { ProcessesView(
             processes: processes, system: system,
-            onShowAllProcesses: { [weak self] in self?.showProcessViewerWindow() }) })
+            onShowAllProcesses: { [weak self] in self?.open(.processes) }) })
         let window = NSWindow(contentViewController: hosting)
         window.title = "Top Processes"
         window.styleMask = [.titled, .closable]
@@ -1046,155 +897,6 @@ final class MenuBarController: NSObject {
         processesWindow = window
 
         beginProcessesFastTick()
-        present(window)
-    }
-
-    /// Pulse's own process viewer — a security-lens alternative to Activity
-    /// Monitor (trust badges, owner, per-process detail). Standalone window with
-    /// its own sampler + 2 s refresh, so it needs no aggregator fast tick.
-    private func showProcessViewerWindow(filter: String? = nil, tab: ProcTab? = nil) {
-        popover.performClose(nil)
-        if let existing = processViewerWindow {
-            present(existing)
-            // Re-target the already-open explorer to the requested process/tab.
-            if let tab { NotificationCenter.default.post(name: .pulseSetProcessFilter, object: tab) }
-            else if let filter { NotificationCenter.default.post(name: .pulseSetProcessFilter, object: filter) }
-            return
-        }
-        let hosting = NSHostingController(rootView: DialogChrome { ProcessViewerView(
-            initialFilter: filter,
-            initialTab: tab,
-            system: system,
-            onShowTopProcesses: { [weak self] in self?.showProcessesWindow() }) })
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "Processes"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        // Wider than the view's 780 minimum — at the old 680 the Process
-        // column got ~90pt and every name truncated to "Win…erver".
-        window.setContentSize(NSSize(width: 980, height: 640))
-        window.center()
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.tabbingMode = .disallowed
-        processViewerWindow = window
-        present(window)
-    }
-
-    /// The Process Inspector: live per-process window (family CPU/memory,
-    /// per-process network, child drill-in). One window, re-targeted in place
-    /// — a second click lands in the same inspector via the notification the
-    /// view itself observes.
-    private func showProcessInspectorWindow(proc: ProcInfo) {
-        popover.performClose(nil)
-        if let existing = inspectorWindow {
-            present(existing)
-            // The open view re-targets itself from the same notification.
-            return
-        }
-        let hosting = NSHostingController(rootView: ProcessInspectorView(target: proc))
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "Process Inspector"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 700, height: 660))
-        window.center()
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.tabbingMode = .disallowed
-        inspectorWindow = window
-        present(window)
-    }
-
-    /// Network Activity — the connections map + list with geo/threat intel.
-    /// Standalone resizable window with its own sampler + refresh loop.
-    private func showNetworkActivityWindow() {
-        popover.performClose(nil)
-        if let existing = networkActivityWindow {
-            present(existing)
-            return
-        }
-        let hosting = NSHostingController(rootView: DialogChrome { NetworkActivityView(settings: settings, system: system) })
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "Network Activity"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 820, height: 646))
-        window.center()
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.tabbingMode = .disallowed
-        networkActivityWindow = window
-
-        // Live throughput readout needs the fast sampling cadence while open.
-        beginNetworkFastTick()
-        present(window)
-    }
-
-    /// Thermal detail — live hardware temperatures + fan RPM. Standalone
-    /// window with its own 1.5 s sampler, so no aggregator fast tick.
-    private func showThermalWindow() {
-        popover.performClose(nil)
-        if let existing = thermalWindow {
-            present(existing)
-            return
-        }
-        let hosting = NSHostingController(rootView: DialogChrome { ThermalDetailView() })
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "Mojo Pulse — Thermal"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 560, height: 606))
-        window.center()
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.tabbingMode = .disallowed
-        thermalWindow = window
-
-        present(window)
-    }
-
-    /// Network Visibility — the outside-in mirror of what this Mac broadcasts
-    /// (names/model) and exposes (reachable sharing services) to others on the
-    /// LAN, plus AirDrop guidance and the opt-in paired-Bluetooth list. Reads on
-    /// open; no aggregator fast tick.
-    private func showNetworkVisibilityWindow() {
-        popover.performClose(nil)
-        if let existing = networkVisibilityWindow {
-            present(existing)
-            return
-        }
-        let hosting = NSHostingController(rootView: DialogChrome { NetworkVisibilityView(
-            settings: settings,
-            onShowPorts: { [weak self] in self?.showOpenPortsWindow() }
-        ) })
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "What You Broadcast"
-        window.styleMask = [.titled, .closable]
-        window.setContentSize(hosting.view.fittingSize)
-        window.center()
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.tabbingMode = .disallowed
-        networkVisibilityWindow = window
-
-        present(window)
-    }
-
-    /// Domain Lookup tool — DNS / WHOIS / SSL + email-security scorecard for any
-    /// domain, via mojoverify. Opened from the Network screen.
-    private func showDomainLookupWindow() {
-        popover.performClose(nil)
-        if let existing = domainWindow {
-            present(existing)
-            return
-        }
-        let hosting = NSHostingController(rootView: DialogChrome { DomainLookupView() })
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "Domain Lookup"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 560, height: 520))
-        window.center()
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.tabbingMode = .disallowed
-        domainWindow = window
         present(window)
     }
 
@@ -1219,252 +921,7 @@ final class MenuBarController: NSObject {
         present(window)
     }
 
-    /// IP Lookup tool — geo + threat/routing intelligence for any public IP,
-    /// reusing the connections map's GeoIP client. Opened from the Network screen.
-    private func showIPLookupWindow() {
-        popover.performClose(nil)
-        if let existing = ipLookupWindow {
-            present(existing)
-            return
-        }
-        let hosting = NSHostingController(rootView: DialogChrome { IPLookupView(networkInfo: networkInfo) })
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "IP Lookup"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 540, height: 560))
-        window.center()
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.tabbingMode = .disallowed
-        ipLookupWindow = window
-        present(window)
-    }
-
-    /// App Check — the pre-launch trust report ("check an app before you
-    /// open it"). One shared window; a new target re-targets it in place via
-    /// `.pulseAppCheck` rather than spawning siblings.
-    private func showAppCheckWindow(initialURL: URL? = nil) {
-        popover.performClose(nil)
-        if let existing = appCheckWindow {
-            present(existing)
-            return
-        }
-        let hosting = NSHostingController(rootView: DialogChrome { AppCheckView(initialURL: initialURL) })
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "App Check"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 580, height: 660))
-        window.center()
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.tabbingMode = .disallowed
-        appCheckWindow = window
-        present(window)
-    }
-
-    /// Network Health — the Network tile's destination: sentinel verdict +
-    /// live now-strip + history charts (with degradation-event bands) + the
-    /// Speed Test shelf. Sentinel steps up to 15 s cycles while it's open.
-    private func showNetworkHealthWindow() {
-        popover.performClose(nil)
-        if let existing = networkHealthWindow {
-            present(existing)
-            return
-        }
-        sentinel.setFastMode(true)
-        let hosting = NSHostingController(rootView: DialogChrome { NetworkHealthView(
-            sentinel: sentinel,
-            speedTest: speedTest,
-            system: system,
-            metricHistory: metricHistory,
-            database: database,
-            onRunSpeedTest: { [weak self] in self?.showSpeedTestWindow() }
-        ) })
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "Network Health"
-        window.styleMask = [.titled, .closable, .miniaturizable]
-        // Size to the content's real fitting size — a hardcoded 640 clipped
-        // both edges the first time a row came out wider than planned.
-        window.setContentSize(hosting.view.fittingSize)
-        window.center()
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.tabbingMode = .disallowed
-        networkHealthWindow = window
-        present(window)
-    }
-
-    /// Speed Test — saturating throughput + per-hop latency-under-load
-    /// diagnostic. The engine lives app-side; closing the window cancels any
-    /// running test (windowWillClose) so we never saturate a line unwatched.
-    private func showSpeedTestWindow() {
-        popover.performClose(nil)
-        if let existing = speedTestWindow {
-            present(existing)
-            return
-        }
-        let hosting = NSHostingController(rootView: DialogChrome { SpeedTestView(
-            engine: speedTest,
-            onHeight: { [weak self] height in
-                Task { @MainActor [weak self] in
-                    self?.sizeSpeedTestWindow(contentHeight: height)
-                }
-            }
-        ) })
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "Speed Test"
-        // Fixed width, height follows content: the drill-in rows expand in
-        // place and the window grows to fit — never a hidden scroll fold.
-        window.styleMask = [.titled, .closable, .miniaturizable]
-        window.setContentSize(NSSize(width: 640, height: 430))
-        window.center()
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.tabbingMode = .disallowed
-        speedTestWindow = window
-        present(window)
-    }
-
-    /// Resize the Speed Test window to exactly fit its content (reported via
-    /// a SwiftUI preference), keeping the title bar pinned so growth happens
-    /// downward. Clamped to the screen so a huge section can't push offscreen.
-    private func sizeSpeedTestWindow(contentHeight: CGFloat) {
-        sizeWindowToContent(speedTestWindow, contentHeight: contentHeight)
-    }
-
-    /// Follow a self-measuring view's reported height (SpeedTest/Batteries
-    /// pattern): grow or shrink the window in place with the title bar
-    /// pinned, capped to the screen.
-    private func sizeWindowToContent(_ window: NSWindow?, contentHeight: CGFloat) {
-        guard let window, window.isVisible || window.isMiniaturized == false else { return }
-        let chrome: CGFloat = 42   // DialogChrome footer: divider + padded Done row
-        let maxContent = ((window.screen ?? NSScreen.main)?.visibleFrame.height ?? 900) - 60
-        let target = min(max(contentHeight + chrome, 220), maxContent)
-        let current = window.contentRect(forFrameRect: window.frame).height
-        guard abs(target - current) > 2 else { return }
-        var frame = window.frame
-        let delta = target - current
-        frame.size.height += delta
-        frame.origin.y -= delta
-        window.setFrame(frame, display: true, animate: true)
-    }
-
-    /// Nearby Bluetooth sonar. Scanning is on-demand inside the view (the
-    /// window closing stops the radio via onDisappear).
-    private func showBluetoothWindow() {
-        popover.performClose(nil)
-        if let existing = bluetoothWindow {
-            present(existing)
-            return
-        }
-        let hosting = NSHostingController(rootView: DialogChrome { NearbyBluetoothView(manager: bluetoothScanner) })
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "Nearby Bluetooth"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 680, height: 760))
-        window.center()
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.tabbingMode = .disallowed
-        bluetoothWindow = window
-        present(window)
-    }
-
-    /// Disk Usage tool, opened from the Disk tile.
-    private func showDiskWindow() {
-        popover.performClose(nil)
-        if let existing = diskWindow {
-            present(existing)
-            return
-        }
-        let view = DiskUsageView(system: system, model: diskModel)
-        let hosting = NSHostingController(rootView: DialogChrome { view })
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "Disk Usage"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 780, height: 620))
-        window.center()
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.tabbingMode = .disallowed
-        diskWindow = window
-
-        present(window)
-    }
-
-    /// Batteries tool, opened from the Battery tile: every battery around you
-    /// (Mac + connected accessories), each a drill-in row. The window follows
-    /// the content's reported height as rows open and close.
-    private func showBatteryWindow() {
-        popover.performClose(nil)
-        peripherals.refreshIfAllowed()
-        if let existing = batteryWindow {
-            present(existing)
-            return
-        }
-        let view = BatteryHealthView(system: system, metricHistory: metricHistory, peripherals: peripherals,
-                                     onHeight: { [weak self] height in
-                                         self?.sizeWindowToContent(self?.batteryWindow, contentHeight: height)
-                                     })
-        let hosting = NSHostingController(rootView: DialogChrome { view })
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "Batteries"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 520, height: 420))
-        window.center()
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.tabbingMode = .disallowed
-        batteryWindow = window
-
-        present(window)
-    }
-
-    private func beginNetworkFastTick() {
-        guard !networkWindowConsumingFastTick else { return }
-        networkWindowConsumingFastTick = true
-        aggregator.addFastConsumer()
-    }
-
-    private func endNetworkFastTick() {
-        guard networkWindowConsumingFastTick else { return }
-        networkWindowConsumingFastTick = false
-        aggregator.removeFastConsumer()
-    }
-
     // MARK: - Event detail window
-
-    /// Open (or re-use) the event-detail window for a given history record.
-    /// One window, content swapped per click.
-    private func showEventWindow(_ record: IncidentRecord) {
-        popover.performClose(nil)
-
-        // No DialogChrome: the detail view owns its footer bar (investigate
-        // menu, Quit, Ignore menu, Done) so the actions sit on one native row.
-        let hosting = NSHostingController(rootView: IncidentDetailView(
-            record: record,
-            engine: engine,
-            onClose: { [weak self] in self?.eventWindow?.performClose(nil) }
-        ))
-        if let window = eventWindow {
-            window.contentViewController = hosting
-            window.setContentSize(hosting.view.fittingSize)
-            present(window)
-            return
-        }
-
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "Event"
-        window.styleMask = [.titled, .closable]
-        window.setContentSize(hosting.view.fittingSize)
-        window.center()
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.tabbingMode = .disallowed
-        eventWindow = window
-
-        present(window)
-    }
 
     /// Route a clicked notification back to the window that explains it. An
     /// incident's signature opens its detail — live if still active,
@@ -1474,7 +931,7 @@ final class MenuBarController: NSObject {
     /// unrecognized (e.g. a "Test notification") is silently ignored.
     private func openFromNotification(_ identifier: String) {
         if let active = engine.activeIncidents.first(where: { $0.signature == identifier }) {
-            showEventWindow(IncidentRecord(active))
+            openEvent(IncidentRecord(active))
             return
         }
         if identifier.hasPrefix("network.safety.") {
@@ -1482,7 +939,7 @@ final class MenuBarController: NSObject {
             return
         }
         guard let database, let record = try? database.fetchIncident(signature: identifier) else { return }
-        showEventWindow(record)
+        openEvent(record)
     }
 
     private func beginProcessesFastTick() {
@@ -1508,8 +965,7 @@ extension MenuBarController: NSPopoverDelegate {
     func popoverDidClose(_ notification: Notification) {
         endPopoverFastTick()
         removePopoverResizeObserver()
-        // Always reopen on the home screen rather than wherever the user drilled.
-        popoverNavigation.route = .home
+        home.closed()   // the next time starts at the top again
     }
 }
 
@@ -1522,69 +978,25 @@ extension MenuBarController: NSWindowDelegate {
     /// consumer when that's the one closing.
     func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? NSWindow else { return }
-        if closing === historyWindow {
-            historyWindow = nil
-            history.loadsFullLog = false
-        } else if closing === detailWindow {
-            endDetailFastTick()
-            detailWindow = nil
+        if closing === pulseWindow {
+            leave(router.page)
+            // Never leave a test saturating the line with no UI watching it.
+            speedTest.cancelAndReset()
+            diskModel.windowClosed()   // nor a scan reading the disk
+            // Tears the page down, which stops anything it was sampling.
+            closing.contentViewController = nil
+            pulseWindow = nil
         } else if closing === aboutWindow {
             aboutWindow = nil
         } else if closing === malwareWindow {
             malwareWindow = nil
-        } else if closing === postureWindow {
-            postureWindow = nil
-        } else if closing === settingsWindow {
-            settingsWindow = nil
         } else if closing === mutedItemsWindow {
             mutedItemsWindow = nil
-        } else if closing === openPortsWindow {
-            openPortsWindow = nil
-        } else if closing === lanDevicesWindow {
-            lanDevicesWindow = nil
-        } else if closing === appCheckWindow {
-            appCheckWindow = nil
         } else if closing === processesWindow {
             endProcessesFastTick()
             processesWindow = nil
-        } else if closing === processViewerWindow {
-            processViewerWindow = nil
-        } else if closing === inspectorWindow {
-            // The view's sampling loop is task-scoped to the hosting view and
-            // cancels on teardown; nothing else to unwind.
-            inspectorWindow = nil
-        } else if closing === networkActivityWindow {
-            endNetworkFastTick()
-            networkActivityWindow = nil
-        } else if closing === thermalWindow {
-            thermalWindow = nil
-        } else if closing === networkVisibilityWindow {
-            networkVisibilityWindow = nil
-        } else if closing === domainWindow {
-            domainWindow = nil
-        } else if closing === ipLookupWindow {
-            ipLookupWindow = nil
-        } else if closing === bluetoothWindow {
-            // Stop the radio for real — the reliable hook (the view's
-            // onDisappear doesn't fire because the window is kept alive).
-            bluetoothScanner.stopScan()
-            bluetoothWindow = nil
-        } else if closing === speedTestWindow {
-            // Never leave a test saturating the line with no UI watching it.
-            speedTest.cancelAndReset()
-            speedTestWindow = nil
-        } else if closing === networkHealthWindow {
-            // Back to the quiet 60 s cadence once nobody's watching live.
-            sentinel.setFastMode(false)
-            networkHealthWindow = nil
         } else if closing === safetyWindow {
             safetyWindow = nil
-        } else if closing === diskWindow {
-            diskWindow = nil
-        } else if closing === batteryWindow {
-            batteryWindow = nil
-        } else if closing === eventWindow {
-            eventWindow = nil
         }
         // After the window is actually gone, drop the Dock icon if it was the last.
         DispatchQueue.main.async { [weak self] in self?.syncActivationPolicy() }

@@ -86,6 +86,8 @@ struct ProcessSnapshot: Sendable, Equatable {
     var hot: [ProcInfo] = []
     /// When this was measured. Ticks re-read the same snapshot several times.
     var sampledAt: Date? = nil
+    /// How many processes there were.
+    var count: Int? = nil
 
     static let empty = ProcessSnapshot(
         topByCPU: [], topByMemory: [],
@@ -230,7 +232,7 @@ enum ProcessSampler {
         return ProcessSnapshot(
             topByCPU: byCPU, topByMemory: byMem,
             topGroupsByCPU: gByCPU, topGroupsByMemory: gByMem,
-            totalCPUPercent: totalCPU, sampled: true, hot: hot, sampledAt: sampledAt)
+            totalCPUPercent: totalCPU, sampled: true, hot: hot, sampledAt: sampledAt, count: procs.count)
     }
 
     /// Fold every process into its tree root (the ancestor directly under

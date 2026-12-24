@@ -71,7 +71,12 @@ enum WorldMap {
     static let rings: [[CGPoint]] = loadRings()
 
     private static func loadRings() -> [[CGPoint]] {
-        guard let url = Bundle.main.url(forResource: "WorldOutline", withExtension: "json"),
+        var file = Bundle.main.url(forResource: "WorldOutline", withExtension: "json")
+        #if DEBUG
+        // Page previews run outside the app bundle, from the project folder.
+        file = file ?? URL(fileURLWithPath: "Resources/WorldOutline.json")
+        #endif
+        guard let url = file,
               let data = try? Data(contentsOf: url),
               let doc = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let flatRings = doc["rings"] as? [[Double]] else {

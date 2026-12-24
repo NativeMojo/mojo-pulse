@@ -90,7 +90,7 @@ final class SystemCollector: ObservableObject {
         let cpu = sampleCPU()
         let mem = readMemory()
         let swap = readSwap()
-        let battery = readBattery()
+        let battery = readBattery(now: now)
         let disk = readDisk()
         let net = sampleNet()
         let thermal = sampleThermal(now: now)
@@ -234,7 +234,7 @@ final class SystemCollector: ObservableObject {
     /// Returns nil on Macs without a battery (Mac mini, Studio, Pro,
     /// connected display). Distinguishing "no battery" from "battery at 0%"
     /// matters because we don't want to fire BatteryDetector on a desktop.
-    private func readBattery() -> BatterySnapshot? {
+    private func readBattery(now: Date) -> BatterySnapshot? {
         guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue() else { return nil }
         guard let raw = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() else { return nil }
         let sources = raw as Array
@@ -288,6 +288,11 @@ final class SystemCollector: ObservableObject {
             let raw = batteryHealth()
             let adapter = Self.readAdapter(isPluggedIn: isPluggedIn)
 
+            let flow = PowerReader.read(isPluggedIn: isPluggedIn)
+            let wattHours = raw.fullChargemAh.flatMap { full in raw.voltageV.map { Double(full) / 1000 * $0 * Double(percent) / 100 } }
+            let fall = fallWatch.add(percent: percent, isPluggedIn: isPluggedIn, adapterWatts: adapter.watts, flow: flow, wattHours: wattHours, now: now)
+            keepFallWatch(now)
+
             return BatterySnapshot(
                 percent: percent,
                 isCharging: isCharging,
@@ -303,10 +308,23 @@ final class SystemCollector: ObservableObject {
                 temperatureC: raw.temperatureC,
                 voltageV: raw.voltageV,
                 adapterWatts: adapter.watts,
-                adapterName: adapter.name
+                adapterName: adapter.name,
+                flow: flow,
+                fall: fall
             )
         }
         return nil
+    }
+
+    /// Where the watch on a falling battery is kept, so a restart in the middle
+    /// of one does not start over. nil in previews and tests. Set before `start`.
+    var fallStore: UserDefaults? { didSet { fallWatch = .load(fallStore); fallKept = (fallWatch.marks, Date()) } }
+    private var fallWatch = FallWatch()
+    private var fallKept: (marks: [FallWatch.Mark], at: Date) = ([], .distantPast)
+
+    private func keepFallWatch(_ now: Date) {
+        guard fallStore != nil, fallKept.marks.map(\.percent) != fallWatch.marks.map(\.percent) || now.timeIntervalSince(fallKept.at) > 300 else { return }
+        fallWatch.save(fallStore); fallKept = (fallWatch.marks, now)
     }
 
     /// Slow-changing battery facts derived from ioreg AppleSmartBattery. Every
@@ -607,6 +625,10 @@ struct BatterySnapshot: Sendable, Equatable {
     let adapterWatts: Int?
     /// Human-readable adapter name when the system provides one; often nil.
     let adapterName: String?
+    /// Watts coming in and being used; nil when this Mac does not report them.
+    var flow: PowerFlow? = nil
+    /// Set while the battery goes down although the charger is plugged in.
+    var fall: ChargeFall? = nil
 
     /// True only when IOKit has set an explicit problem condition. We
     /// deliberately do NOT fire on `healthLabel` alone — a battery in
