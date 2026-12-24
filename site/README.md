@@ -1,6 +1,6 @@
 # mojopulse.io
 
-The website of Mojo Pulse. Plain HTML, no build step, no framework. The pages load nothing from other sites.
+The website of Mojo Pulse. Plain HTML, no build step, no framework. The pages load nothing from other companies' sites.
 
 ```
 site/
@@ -10,6 +10,7 @@ site/
 ├── tools/<name>/       one page for each part of the app (18)
 ├── privacy/            what the app sends, to whom and when
 ├── sitemap.xml         every page is listed here
+├── media.json          where each film and picture is on the live site
 ├── favicon.svg
 └── assets/
     ├── m/              films and pictures; every one has a -phone (or phone) close-up
@@ -45,10 +46,14 @@ draw this Mac instead, so look at every picture before using it.
 python3 -m http.server 4321 --directory site
 ```
 
-## Where it runs
+## Putting it live
 
-On Maestro Sites (site 20, `mojopulse`) since August 2026, for mojopulse.io and www.mojopulse.io. Uploading makes a
-change public at once. Read the site's brief there first: `robots.txt` and `sitemap.xml` are made by the platform, and
-films and pictures may have to live in its media library, with the paths in the pages changed to match.
+The site runs on Maestro Sites (site 20, `mojopulse`), for mojopulse.io and www.mojopulse.io. An upload is public at
+once. Read the site's brief there first.
+
+1. New or changed films and pictures go into the site's media library. Put their addresses into `media.json`.
+2. `scripts/site-bundle.py <new folder>` makes the folder to upload. It points the pages at the media library and
+   leaves out what the host makes itself (`robots.txt`, `sitemap.xml`).
+3. Upload that folder with `initiate_site_upload` (mode `replace`) and look at the live pages.
 
 `deploy-ec2.sh` and `deploy.sh` are from the old servers and no longer reach the site.
