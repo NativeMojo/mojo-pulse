@@ -1,425 +1,249 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mojo Pulse — free, open-source Mac monitoring in your menu bar</title>
-<meta name="description" content="Mojo Pulse watches your Mac's health and security from the menu bar. Eighteen tools in one: speed test, security posture, connection map, Bluetooth tracker detection, and more. Free, open source, notarized by Apple.">
+<title>Mojo Pulse: the Mac monitor you don’t have to watch</title>
+<meta name="description" content="A free Mac monitor you don’t have to watch. One quiet dot in the menu bar that speaks up when your Mac, your network or your AI tools need you.">
 <link rel="canonical" href="https://mojopulse.io/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/icon-512.png">
-<meta name="theme-color" content="#fafafc" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0b1420" media="(prefers-color-scheme: dark)">
-<!-- Open Graph / social -->
+<meta name="theme-color" content="#060a13">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="Mojo Pulse">
 <meta property="og:url" content="https://mojopulse.io/">
-<meta property="og:title" content="Mojo Pulse — free, open-source Mac monitoring in your menu bar">
-<meta property="og:description" content="Eighteen tools in one quiet menu-bar dot: security posture, speed test, connection map, tracker detection. Free, open source, notarized by Apple.">
-<meta property="og:image" content="https://mojopulse.io/assets/icon.png">
-<meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="Mojo Pulse — free Mac monitoring in your menu bar">
-<meta name="twitter:description" content="Eighteen tools in one quiet dot. Free, open source, notarized by Apple.">
-<meta name="twitter:image" content="https://mojopulse.io/assets/icon.png">
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  "name": "Mojo Pulse",
-  "operatingSystem": "macOS 15.0 or later",
-  "applicationCategory": "UtilitiesApplication",
-  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-  "softwareVersion": "1.16.3",
-  "downloadUrl": "https://github.com/NativeMojo/mojo-pulse/releases/latest",
-  "url": "https://mojopulse.io",
-  "publisher": { "@type": "Organization", "name": "NativeMojo LLC" },
-  "license": "https://www.apache.org/licenses/LICENSE-2.0"
-}
-</script>
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "FAQPage",
-  "mainEntity": [
-    {"@type":"Question","name":"Is Mojo Pulse really free?","acceptedAnswer":{"@type":"Answer","text":"Yes. Free as in $0, and free as in open source (Apache 2.0). There's no trial period, no locked features, and no ads."}},
-    {"@type":"Question","name":"Is it safe to install?","acceptedAnswer":{"@type":"Answer","text":"Every release is signed with an Apple Developer ID and notarized by Apple, so macOS itself verifies the app hasn't been tampered with. The source code is public if you want to read exactly what it does."}},
-    {"@type":"Question","name":"Will it slow my Mac down?","acceptedAnswer":{"@type":"Answer","text":"It's a native Swift app, not a web wrapper. In the background it samples every 5 seconds and steps up to 2 only while you're actually looking; heavier checks are cost-gated. The whole download is under 10 MB."}},
-    {"@type":"Question","name":"What data does it send off my Mac?","acceptedAnswer":{"@type":"Answer","text":"By default: nothing except checking GitHub for app updates. Optional map lookups send only public IP addresses. There is no analytics or telemetry of any kind."}},
-    {"@type":"Question","name":"What permissions does it ask for?","acceptedAnswer":{"@type":"Answer","text":"None to start — no admin password, ever. Some features ask in context: Location (to read Wi-Fi network names), Local Network (to name LAN devices), Bluetooth (for the sonar). Each is optional."}},
-    {"@type":"Question","name":"How is this different from Activity Monitor or iStat Menus?","acceptedAnswer":{"@type":"Answer","text":"Those are dashboards that show numbers and leave the judgment to you. Pulse leads with the judgment — is anything wrong, how bad, what to do — and adds security posture, Wi-Fi safety checks, path-aware speed tests, and Bluetooth tracker detection."}},
-    {"@type":"Question","name":"How do updates work?","acceptedAnswer":{"@type":"Answer","text":"In-app via the standard Sparkle framework. Each update is cryptographically signed, and you approve installs. Homebrew works too."}},
-    {"@type":"Question","name":"How do I uninstall it?","acceptedAnswer":{"@type":"Answer","text":"Quit it and drag it from Applications to the Trash. Pulse installs no background helpers, daemons, or kernel extensions, so nothing keeps running after it's gone."}}
-  ]
-}
-</script>
-<link rel="stylesheet" href="/style.css">
+<meta property="og:title" content="Mojo Pulse: the Mac monitor you don’t have to watch">
+<meta property="og:description" content="A free Mac monitor you don’t have to watch. One quiet dot in the menu bar that speaks up when your Mac, your network or your AI tools need you.">
+<meta property="og:image" content="https://mojopulse.io/assets/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/pulse.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Mojo Pulse", "operatingSystem": "macOS 15.0 or later", "applicationCategory": "UtilitiesApplication", "url": "https://mojopulse.io", "downloadUrl": "https://github.com/NativeMojo/mojo-pulse/releases/latest", "image": "https://mojopulse.io/assets/share.jpg", "description": "A free Mac monitor you don’t have to watch. One quiet dot in the menu bar that speaks up when your Mac, your network or your AI tools need you.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "publisher": {"@type": "Organization", "name": "NativeMojo LLC", "url": "https://mojopulse.io"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How is this different from iStat Menus or Activity Monitor?", "acceptedAnswer": {"@type": "Answer", "text": "Those show you numbers and leave it to you to notice. Pulse notices for you. It tells you what is wrong, whether it matters and what to do, and keeps the numbers one click away. It also watches things they don’t, such as your AI tools, the safety of your Wi‑Fi and apps that pretend to be others."}}, {"@type": "Question", "name": "Will it nag me?", "acceptedAnswer": {"@type": "Answer", "text": "No. You only hear from it when there is an alert, and you choose in Settings which ones send a notification. If something is normal for you, allow it and it won’t come back."}}, {"@type": "Question", "name": "What about my chats with AI?", "acceptedAnswer": {"@type": "Answer", "text": "Pulse looks at the programs AI tools start and the servers they reach. If you turn it on, it also counts commands and lists files from the record Claude and Codex keep on your Mac. It doesn’t keep your conversations, and nothing is sent anywhere."}}, {"@type": "Question", "name": "Will it slow my Mac down?", "acceptedAnswer": {"@type": "Answer", "text": "It is a native Mac app and does very little until you open it. When a page is open it updates more often, and calms down again when you close it."}}, {"@type": "Question", "name": "What does it ask permission for?", "acceptedAnswer": {"@type": "Answer", "text": "Only to send you notifications. Later, macOS asks when a feature needs more: Location to read the name of your Wi‑Fi, Bluetooth for your AirPods battery, Local Network to name devices. Say no and everything else still works."}}, {"@type": "Question", "name": "How do I update it?", "acceptedAnswer": {"@type": "Answer", "text": "Pulse tells you when there is a new version and installs it when you say so. With Homebrew, brew upgrade --cask mojo-pulse works too."}}]}</script>
 </head>
 <body>
+<div class="site" id="top">
 
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <defs>
-    <linearGradient id="split" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="50%" stop-color="#2364b4"/><stop offset="50%" stop-color="#123a63"/>
-    </linearGradient>
-    <symbol id="shield" viewBox="0 0 512 512">
-      <path d="M256 36 L436 100 C452 268 430 388 256 474 C82 388 60 268 76 100 Z" fill="url(#split)"/>
-      <path d="M112 278 H198 L238 150 L282 388 L320 244 H400" fill="none" stroke="#9bcbf2"
-        stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
-    </symbol>
-  </defs>
-</svg>
-
-<header class="nav">
-  <div class="wrap nav-in">
-    <a class="brand" href="/"><svg><use href="#shield"/></svg> Mojo Pulse</a>
-    <nav class="nav-links">
-      <a href="#catches">What it catches</a>
-      <a href="#features">Features</a>
-      <a href="#tools">Tools</a>
-      <a href="#faq">FAQ</a>
-      <a href="https://github.com/NativeMojo/mojo-pulse">GitHub</a>
-    </nav>
-    <a class="btn btn-primary" href="#download">Download</a>
-  </div>
+<header class="bar" id="bar">
+  <nav aria-label="Main">
+    <a class="name" href="/">Mojo Pulse</a>
+    <a href="/#ai">AI</a>
+    <a href="/#network">Network</a>
+    <a href="/#test" class="wide">Speed</a>
+    <a href="/#alerts" class="wide">Security</a>
+    <a href="/#more" class="wide">Everything else</a>
+    <a href="/#questions" class="wide">Questions</a>
+    <a class="get" href="#download">Download</a>
+  </nav>
+  <span class="status" aria-hidden="true"><i class="dot"></i><time id="clock"></time></span>
 </header>
 
-<!-- ============ HERO ============ -->
-<section class="hero">
-  <div class="wrap">
-    <div class="hero-grid">
-      <div>
-        <span class="freeline"><b>100% free</b><span class="sep">·</span>Open source<span class="sep">·</span>Notarized by Apple</span>
-        <h1>A calm companion<br>for your Mac.</h1>
-        <p class="lede">Pulse lives in your menu bar and keeps watch over the things you'd rather not think about: speed, heat, battery, disk, Wi&#8209;Fi safety, and the security settings that should be on. When everything's fine, you see one quiet dot. When something needs you, it says so in plain English.</p>
-        <div class="cta-row">
-          <a class="btn btn-primary btn-lg dl" href="https://github.com/NativeMojo/mojo-pulse/releases/latest">↓ Download free</a>
-          <span class="brew"><span class="dollar">$</span><code id="brew">brew install --cask nativemojo/tap/mojo-pulse</code><button id="copy" aria-label="Copy install command">Copy</button></span>
-        </div>
-        <p class="fineprint">9.5 MB · macOS 15+ · Apple Silicon &amp; Intel · no account, no ads, no tracking</p>
-      </div>
-      <div class="hero-shot">
-        <img class="screenshot zoom" src="/assets/shots/hero-popover.jpg" alt="Real screenshot of the Mojo Pulse popover open under the macOS menu bar" width="445" height="800" fetchpriority="high"
-          data-title="The whole app, most days" data-info="The real popover under the real macOS menu bar: live vitals for CPU, memory, network, disk, battery and thermals, plus doors into every tool. The dot in the menu bar is all you see until something needs you.">
-        <p class="shotnote">Real screenshot, <span id="heroVer">v1.16.3</span> — network names and IPs blurred.</p>
-      </div>
-    </div>
-    <div class="stats rv">
-      <div class="stat"><b>18</b><span>tools built in</span></div>
-      <div class="stat"><b>25+</b><span>problems watched for</span></div>
-      <div class="stat"><b>9.5 MB</b><span>one small download</span></div>
-      <div class="stat"><b>$0</b><span>free &amp; open source</span></div>
-    </div>
+<main>
+<section class="hero" aria-label="Mojo Pulse">
+  <div class="screen wide">
+    <video class="film big" src="/assets/m/day.mp4" poster="/assets/m/day.webp" data-still="/assets/m/day-open.webp" muted loop playsinline preload="none" aria-label="A Mac through one day. The dot in the menu bar stays white from morning until 2:12 PM, turns yellow, and shows that Claude is sending a lot of data to a new address. After one click it goes quiet for the rest of the day."></video>
   </div>
-  <div class="ekgwrap" aria-hidden="true">
-    <svg viewBox="0 0 998 74" preserveAspectRatio="none">
-      <path class="ekg-base" d="M0 37 h70 l14 -6 l14 6 h34 l9 4 l9 -30 l12 42 l10 -16 h130 l14 -6 l14 6 h34 l9 4 l9 -30 l12 42 l10 -16 h130 l14 -6 l14 6 h34 l9 4 l9 -30 l12 42 l10 -16 h130 l14 -6 l14 6 h34 l9 4 l9 -30 l12 42 l10 -16 h130"/>
-      <path class="ekg-pulse" pathLength="1000" d="M0 37 h70 l14 -6 l14 6 h34 l9 4 l9 -30 l12 42 l10 -16 h130 l14 -6 l14 6 h34 l9 4 l9 -30 l12 42 l10 -16 h130 l14 -6 l14 6 h34 l9 4 l9 -30 l12 42 l10 -16 h130 l14 -6 l14 6 h34 l9 4 l9 -30 l12 42 l10 -16 h130"/>
-    </svg>
+  <div class="pitch">
+    <h1>The Mac monitor you don’t have to watch.</h1>
+    <p class="lead">Pulse is one quiet dot in your menu bar. It checks your Mac, your network and your AI tools all day, and only speaks up when something needs you.</p>
+    <p class="acts">
+      <a class="button dl" href="https://github.com/NativeMojo/mojo-pulse/releases/latest" rel="noopener" data-phone="Send it to your Mac">Download for Mac</a>
+      <a class="plain" href="https://github.com/NativeMojo/mojo-pulse" rel="noopener">Read the source</a>
+    </p>
+    <p class="fine">Free. No account, no ads. macOS 15 or later.</p>
+  </div>
+  <p class="now" aria-hidden="true"><i class="dot" id="nowdot"></i><b id="nowtime">9:00 AM</b> <span id="nowtext">Nothing to see.</span></p>
+  <div class="screen small">
+    <video class="film" src="/assets/m/dayphone.mp4" poster="/assets/m/dayphone.webp" data-still="/assets/m/dayphone-open.webp" muted loop playsinline preload="none" aria-label="The same day, up close: the dot turns yellow, the menu opens, and the dot goes quiet again."></video>
   </div>
 </section>
 
-<!-- ============ QUIET BY DESIGN ============ -->
-<section class="band">
-  <div class="wrap band-grid">
-    <div class="rv">
-      <h2>Incidents shout,<br><span class="quote">vitals whisper.</span></h2>
-      <p>Activity Monitor shows you everything and leaves the judgment to you. Pulse leads with the judgment. Most of the time it's a single gray dot in your menu bar. It changes color only when there's something you'd actually want to know, then tells you what it is, why it matters, and what to do about it. No noise until you need to know.</p>
-    </div>
-    <div class="states rv">
-      <div class="state"><span class="dot" style="background:var(--quiet)"></span><b>Quiet</b><span>everything's fine</span></div>
-      <div class="state"><span class="dot dot-pulse" style="background:var(--good)"></span><b>Green</b><span>watched, on a VPN</span></div>
-      <div class="state"><span class="dot" style="background:var(--watch)"></span><b>Yellow</b><span>worth a look</span></div>
-      <div class="state"><span class="dot" style="background:var(--bad)"></span><b>Red</b><span>needs you now</span></div>
-    </div>
+<section class="says" id="quiet">
+  <p class="statement">Other monitors fill your menu bar with numbers and leave the watching to you. <span>Pulse does the watching. You get a dot.</span></p>
+  <div class="menus">
+    <figure>
+      <figcaption><h3><i class="dot"></i>White</h3><p>Nothing needs you. This is most days. With your VPN on it is green.</p></figcaption>
+      <div class="menu"><img src="/assets/m/menu-clear.webp" width="720" height="1140" alt="The Pulse menu. Your Mac is fine, nothing to review."></div>
+    </figure>
+    <figure>
+      <figcaption><h3><i class="dot amber"></i>Yellow</h3><p>Something is worth a look when you have a minute.</p></figcaption>
+      <div class="menu"><img src="/assets/m/menu-aiodd.webp" width="720" height="1592" alt="The Pulse menu. One thing to review: Claude is sending a lot of data, over 240 MB to a new address in 10 minutes."></div>
+    </figure>
+    <figure>
+      <figcaption><h3><i class="dot red"></i>Red</h3><p>Look now. Pulse tells you what is wrong and what to do.</p></figcaption>
+      <div class="menu"><img src="/assets/m/menu-serious.webp" width="720" height="1876" alt="The Pulse menu. A fake app may be running: an app called Google Chrome is running from Downloads, but Google did not sign it."></div>
+    </figure>
   </div>
 </section>
 
-<!-- ============ WHAT IT CATCHES ============ -->
-<section class="catch" id="catches">
-  <div class="wrap">
-    <div class="catch-head rv">
-      <span class="kicker">Real problems, plain English</span>
-      <h2>It's watching for the stuff that actually goes wrong.</h2>
-      <p>Every one of these is a real detection Pulse ships with today — not a dashboard you have to stare at, but a quiet watcher that speaks up when one of them happens to you.</p>
+<section class="part" id="ai">
+  <div class="intro">
+    <h2>See what your AI is really doing.</h2>
+    <div>
+      <p>Claude, ChatGPT and Gemini start programs, open files and talk to servers on your behalf. Pulse draws all of it, live: every program they start, every place they reach, and how much they send there.</p>
+      <p>If one of them starts sending a lot to an address no AI here has used before, the dot turns yellow. Click it, see which program it is, and quit it.</p>
     </div>
-    <div class="catch-grid rv">
-      <div class="catch-col">
-        <h3>Performance</h3>
-        <div class="catch-item"><span class="dot" style="background:var(--bad)"></span><div><b>An app keeps crashing</b><span>Timestamped and explained, with the crash report one click away.</span></div></div>
-        <div class="catch-item"><span class="dot" style="background:var(--watch)"></span><div><b>A process runs away with your CPU</b><span>Named and quittable before the fans start screaming.</span></div></div>
-        <div class="catch-item"><span class="dot" style="background:var(--watch)"></span><div><b>Memory pressure builds</b><span>Catches swap storms before the beachballs arrive.</span></div></div>
-        <div class="catch-item"><span class="dot" style="background:var(--watch)"></span><div><b>Your Mac is throttling</b><span>Real sensor temperatures and fan speeds, not guesses.</span></div></div>
-      </div>
-      <div class="catch-col">
-        <h3>Security</h3>
-        <div class="catch-item"><span class="dot" style="background:var(--bad)"></span><div><b>A suspect process appears</b><span>Unsigned code impersonating a brand it isn't, or hiding in odd places.</span></div></div>
-        <div class="catch-item"><span class="dot" style="background:var(--watch)"></span><div><b>Something new launches at login</b><span>Persistence is how malware survives reboots. Pulse baselines yours.</span></div></div>
-        <div class="catch-item"><span class="dot" style="background:var(--bad)"></span><div><b>A dev server is open to the network</b><span>The 0.0.0.0 mistake — with the one-line fix quoted.</span></div></div>
-        <div class="catch-item"><span class="dot" style="background:var(--watch)"></span><div><b>Sharing is exposed</b><span>SSH, Screen Sharing, or files listening beyond your own Mac.</span></div></div>
-        <div class="catch-item"><span class="dot" style="background:var(--watch)"></span><div><b>Protections drift off</b><span>FileVault, Gatekeeper, Firewall, SIP — rechecked continuously.</span></div></div>
-      </div>
-      <div class="catch-col">
-        <h3>Network</h3>
-        <div class="catch-item"><span class="dot" style="background:var(--bad)"></span><div><b>The Wi-Fi is hostile</b><span>DNS hijacking, ARP spoofing, TLS interception, weak encryption.</span></div></div>
-        <div class="catch-item"><span class="dot" style="background:var(--watch)"></span><div><b>Your internet quietly degrades</b><span>Latency, loss, and bufferbloat measured against your own baseline.</span></div></div>
-        <div class="catch-item"><span class="dot" style="background:var(--watch)"></span><div><b>A new device joins your network</b><span>And a louder shout if your router's identity suddenly changes.</span></div></div>
-        <div class="catch-item"><span class="dot" style="background:var(--bad)"></span><div><b>An app talks to a flagged server</b><span>Sustained connections checked against threat intelligence. Opt-in.</span></div></div>
-      </div>
-      <div class="catch-col">
-        <h3>Hardware &amp; system</h3>
-        <div class="catch-item"><span class="dot" style="background:var(--watch)"></span><div><b>The disk fills up — or starts failing</b><span>Finder-accurate free space plus SMART health.</span></div></div>
-        <div class="catch-item"><span class="dot" style="background:var(--watch)"></span><div><b>The battery is wearing out</b><span>True capacity vs design, cycle count, service verdicts.</span></div></div>
-        <div class="catch-item"><span class="dot" style="background:var(--bad)"></span><div><b>A kernel panic hits</b><span>Explained in plain English with the report attached.</span></div></div>
-        <div class="catch-item"><span class="dot" style="background:var(--watch)"></span><div><b>Security updates are pending</b><span>The quiet macOS patches that actually matter.</span></div></div>
-      </div>
+  </div>
+  <div class="frame"><video class="film" src="/assets/m/ai.mp4" poster="/assets/m/ai.webp" data-phone="/assets/m/aiphone.mp4" data-phone-poster="/assets/m/aiphone.webp" muted loop playsinline preload="none" aria-label="The AI activity page. Clicking python shows its 27 running copies and the addresses they use. Then a new address appears in orange, with 240 MB sent and a button to quit the program."></video></div>
+  <p class="under">This is the real app. The data is made up.</p>
+  <div class="pair wideleft">
+    <figure>
+      <picture><source media="(max-width: 820px)" srcset="/assets/m/ai-today-phone.webp" width="900" height="970"><img src="/assets/m/ai-today.webp" width="1680" height="1170" loading="lazy" alt="The Today tab: 1,740 commands run, 409 files read, 80 files edited, and when each AI was working."></picture>
+      <figcaption><h3>What it did today</h3><p>Commands run, files edited, folders worked in, and anything it did for the first time.</p></figcaption>
+    </figure>
+    <figure>
+      <picture><source media="(max-width: 820px)" srcset="/assets/m/ai-access-phone.webp" width="900" height="760"><img src="/assets/m/ai-access.webp" width="1400" height="892" loading="lazy" alt="The Access tab: the tools each AI can use, which run commands without asking, and where sign-ins are kept."></picture>
+      <figcaption><h3>What it is able to do</h3><p>Which tools it can use, whether it asks before running commands, and who can control your screen.</p></figcaption>
+    </figure>
+  </div>
+  <div class="facts">
+    <p><b>Knows</b> Claude, ChatGPT, Codex, Gemini, Grok, Cursor, Windsurf, Copilot, OpenCode, Perplexity, Ollama and LM Studio.</p>
+    <p><b>Never keeps</b> or sends your chats, your prompts or your sign‑ins. What Pulse sees stays on your Mac.</p>
+    <p><b>Also shows</b> how much of your CPU and memory AI is using, and how much of your plan is left.</p>
+  </div>
+  <p class="more"><a href="/tools/ai-activity/">How AI activity works</a></p>
+</section>
+
+<section class="part" id="network">
+  <div class="intro">
+    <h2>Every app, and every place it talks to.</h2>
+    <div>
+      <p>Your Mac talks to dozens of servers you never see. Pulse names the app behind each connection and remembers it, so when something looks odd you can check what it did last night, not just what it is doing now.</p>
     </div>
+  </div>
+  <div class="tabs" role="tablist" aria-label="Network activity">
+    <button role="tab" id="t-live" aria-controls="p-live" aria-selected="true">Live<small>Right now</small></button>
+    <button role="tab" id="t-map" aria-controls="p-map" aria-selected="false" tabindex="-1">Map<small>Where it goes</small></button>
+    <button role="tab" id="t-history" aria-controls="p-history" aria-selected="false" tabindex="-1">History<small>Any hour</small></button>
+    <button role="tab" id="t-apps" aria-controls="p-apps" aria-selected="false" tabindex="-1">Apps<small>Every app</small></button>
+  </div>
+  <div class="panel" role="tabpanel" id="p-live" aria-labelledby="t-live">
+    <div class="frame"><video class="film" src="/assets/m/live.mp4" poster="/assets/m/live.webp" data-phone="/assets/m/livephone.mp4" data-phone-poster="/assets/m/livephone.webp" muted loop playsinline preload="none" aria-label="Apps on the left, places on the right, and data flowing between them. Clicking Google Chrome shows its speed, what it used today and in the past 30 days."></video></div>
+    <p class="under">Watch data move between your apps and the outside, through your Wi‑Fi or your VPN. Click an app to see its month.</p>
+  </div>
+  <div class="panel" role="tabpanel" id="p-map" aria-labelledby="t-map" hidden>
+    <div class="frame"><video class="film" src="/assets/m/map.mp4" poster="/assets/m/map.webp" data-phone="/assets/m/mapphone.mp4" data-phone-poster="/assets/m/mapphone.webp" muted loop playsinline preload="none" aria-label="A globe with lines from this Mac to the places it talks to. Clicking Tokyo, then Frankfurt, turns the globe and shows which app sent data there."></video></div>
+    <p class="under">Turn the globe, click a place, and see which app went there. This one is an address nobody knows, first used at 3:12 AM.</p>
+  </div>
+  <div class="panel" role="tabpanel" id="p-history" aria-labelledby="t-history" hidden>
+    <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/net-history-phone.webp" width="900" height="595"><img src="/assets/m/net-history.webp" width="1680" height="1170" loading="lazy" alt="Network history: data per hour, and a row for each app showing when it was busy."></picture></div>
+    <p class="under">Go back to any hour. What stood out is already marked, so you don’t have to hunt for it.</p>
+  </div>
+  <div class="panel" role="tabpanel" id="p-apps" aria-labelledby="t-apps" hidden>
+    <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/net-helper-phone.webp" width="900" height="1037"><img src="/assets/m/net-helper.webp" width="1680" height="1170" loading="lazy" alt="An app's own page. PDF Tools Helper sent 240 MB at 3:12 AM to a server no other app uses."></picture></div>
+    <p class="under">Each app has its own page. This one had never used the internet until it sent 240 MB in the middle of the night.</p>
+  </div>
+  <p class="more"><a href="/tools/network-activity/">How network activity works</a></p>
+</section>
+
+<section class="part" id="test">
+  <div class="intro">
+    <h2>Slow internet? Find out what is slowing it down.</h2>
+    <div>
+      <p>A speed test gives you a number. Pulse gives you an answer. In 30 seconds it checks every step between your Mac and the internet, names the one that is holding you back, and tells you what to try.</p>
+    </div>
+  </div>
+  <div class="frame"><video class="film" src="/assets/m/test.mp4" poster="/assets/m/test.webp" data-phone="/assets/m/testphone.mp4" data-phone-poster="/assets/m/testphone.webp" muted loop playsinline preload="none" aria-label="A network test running through Wi-Fi, router, provider and internet. The result: your Wi-Fi is the limit, change your router's channel from 36 to 149."></video></div>
+  <div class="causes">
+    <h3>It can tell these apart</h3>
+    <ul>
+      <li>Crowded Wi‑Fi</li><li>Weak signal</li><li>The slow 2.4 GHz band</li><li>A bad cable</li><li>A slow router</li><li>A line that clogs when busy</li><li>Your provider</li><li>Lost data</li><li>Slow name lookups</li><li>Your VPN</li><li>A busy Mac</li><li>A sign‑in page</li><li>No internet at all</li>
+    </ul>
+  </div>
+  <p class="more"><a href="/tools/speed-test/">How the network test works</a></p>
+  <div class="pair wideright">
+    <figure>
+      <picture><source media="(max-width: 820px)" srcset="/assets/m/net-past-phone.webp" width="900" height="346"><img src="/assets/m/net-past.webp" width="1400" height="878" loading="lazy" alt="Network history: a day of response times with a 28 minute outage marked as the provider's."></picture>
+      <figcaption><h3>Proof for your provider</h3><p>Every drop, with the time and whose side it was on. Copy it straight into a support chat.</p></figcaption>
+    </figure>
+    <figure>
+      <picture><source media="(max-width: 820px)" srcset="/assets/m/wifi-spot-phone.webp" width="900" height="630"><img src="/assets/m/wifi-spot.webp" width="1680" height="1170" loading="lazy" alt="Walk around with this Mac: Desk and Kitchen are strong, Sofa is weak, Bedroom is very weak."></picture>
+      <figcaption><h3>Find the good spot</h3><p>Walk around with your Mac. Pulse shows the signal as you move and remembers each room.</p></figcaption>
+    </figure>
   </div>
 </section>
 
-<!-- ============ FEATURES ============ -->
-<section class="features" id="features">
-  <div class="wrap">
-
-    <div class="feature rv">
-      <div>
-        <span class="kicker">Security posture</span>
-        <h3>Know your Mac has its locks on.</h3>
-        <p>Pulse continuously checks the protections macOS already ships: FileVault encryption, Gatekeeper, the firewall, System Integrity Protection, XProtect scans. It also watches the things nobody looks at, like new login items, file sharing exposed to the network, and running programs that don't add up. Green means checked, not assumed. And when something's off, the button in the card takes you straight to the fix.</p>
-        <div class="underhood"><b>Under the hood</b>Read-only checks of macOS's own state. No kernel extensions, no root helper, no admin password. Suspect-process detection uses code-signing identity, notarization status, and first-seen baselines.</div>
-      </div>
-      <div class="media narrow"><img class="screenshot zoom" loading="lazy" src="/assets/shots/security.jpg" alt="Security screen triaging one thing to fix, two to review, seven passing" width="420" height="646"
-        data-title="Security, triaged" data-info="One to fix, two to review, seven passing. Each needs-attention card carries a button that does the fix — straight to the right System Settings pane, the process explorer, or the open-ports view."></div>
+<section class="part" id="alerts">
+  <div class="intro">
+    <h2>What makes the dot change.</h2>
+    <div>
+      <p>Every alert says what is happening, whether it matters and what to do. If something is normal for you, allow it once and Pulse won’t bring it up again.</p>
     </div>
-
-    <div class="feature rv">
-      <div>
-        <span class="kicker">Network diagnosis</span>
-        <h3>When the internet crawls, find out who to blame.</h3>
-        <p>Run a speed test that watches every leg of the path separately: your Mac, your router, your ISP, the wider internet. Instead of one big number, you get a verdict, like <em>"it's not your gear — the trouble starts at your ISP"</em>, and the evidence to back it up on the support call. Between tests, a passive sentinel notices degradation you'd otherwise blame on your Mac.</p>
-        <div class="underhood"><b>Under the hood</b>Latency under load per hop, bufferbloat grades, packet loss, DNS timing, RPM. Passive monitoring costs ~1–2 MB a day and pauses itself on battery.</div>
-      </div>
-      <div class="media"><img class="screenshot zoom" loading="lazy" src="/assets/shots/speed-test.jpg" alt="Speed test verdict naming the ISP as the culprit, with per-hop latency" width="971" height="1042"
-        data-title="A verdict, not just a number" data-info="859 Mbps down means nothing if the queue is upstream. The path strip shows each hop's idle latency and how it balloons under load — here clean to the router, then +27 ms at the ISP edge. That's evidence for the support call."></div>
-    </div>
-
-    <div class="feature rv">
-      <div>
-        <span class="kicker">Connections</span>
-        <h3>See who your Mac talks to.</h3>
-        <p>Every app makes connections you never see. Pulse shows them live, names the process behind each one, and can place them on a map of the world. Hover a pin and you'll see exactly which apps are talking to that corner of the internet. If something on your Mac starts talking to a flagged address, you'll hear about it.</p>
-        <div class="underhood"><b>Under the hood</b>Socket-level process attribution, on device. The map's geo lookup is opt-in and sends only public IP addresses; your LAN never leaves the Mac.</div>
-        <span class="livechip"><span class="dot"></span>Live capture from the app</span>
-      </div>
-      <div class="media"><video class="screenshot" muted loop playsinline preload="metadata" poster="/assets/shots/loop-map-poster.jpg" width="800" height="638" aria-label="Live recording of the connections world map"><source src="/assets/shots/loop-map.mp4" type="video/mp4"></video></div>
-    </div>
-
-    <div class="feature rv">
-      <div>
-        <span class="kicker">Alerts</span>
-        <h3>Alerts that explain themselves.</h3>
-        <p>No cryptic codes, no wall of numbers. Every alert says what's happening, why it matters, and how to handle it, with the evidence attached. Dismiss it, snooze it for an hour, or silence that exact finding forever. Pulse learns what's normal on your Mac and stays quiet about it.</p>
-        <div class="alert-chips" aria-label="Examples of real alerts">
-          <span>Dev server open to your network</span>
-          <span>Suspect process running</span>
-          <span>This network runs rough</span>
-          <span>Memory pressure is high</span>
-        </div>
-      </div>
-      <div class="media narrow"><img class="screenshot zoom" loading="lazy" src="/assets/shots/suspect-process.jpg" alt="A suspect-process alert explaining what happened, why it matters, and how to handle it" width="632" height="796"
-        data-title="Anatomy of an alert" data-info="What's happening, why it matters, the exact location and command line as evidence, and how to handle it — including quitting the process right from the alert or silencing this exact finding forever."></div>
-    </div>
-
-    <div class="feature rv">
-      <div>
-        <span class="kicker">Disk</span>
-        <h3>See where the disk went.</h3>
-        <p>An interactive treemap of your storage: every rectangle is a folder, sized by what it's hoarding. Click to drill in, spot the 30&nbsp;GB cache you forgot existed, reveal it in Finder, and take your disk back.</p>
-        <div class="underhood"><b>Under the hood</b>Squarified treemap over a parallel, cancellable scan. Session-only — no persistent index, no filesystem watchers slowing your Mac.</div>
-        <span class="livechip"><span class="dot"></span>Live capture from the app</span>
-      </div>
-      <div class="media"><video class="screenshot" muted loop playsinline preload="metadata" poster="/assets/shots/loop-disk-poster.jpg" width="800" height="624" aria-label="Live recording of the disk usage treemap"><source src="/assets/shots/loop-disk.mp4" type="video/mp4"></video></div>
-    </div>
-
+  </div>
+  <div class="watch">
+    <div class="frame free"><picture><source media="(max-width: 820px)" srcset="/assets/m/alert-fake-phone.webp" width="900" height="735"><img src="/assets/m/alert-fake.webp" width="1600" height="1242" loading="lazy" alt="An alert: This is not the real Google Chrome. It has no signature and runs from Downloads. Buttons: Quit it now, Show in Finder, See connections, I trust this app."></picture></div>
+    <dl>
+      <div><dt>AI</dt><dd>An AI sends a lot to a new address</dd><dd>An AI gets a new tool, or control of your screen</dd></div>
+      <div><dt>Security</dt><dd>An app pretends to be another app</dd><dd>macOS finds malware</dd><dd>Something new starts when you log in</dd><dd>An app opens your Mac to the network</dd><dd>Disk encryption, firewall or another protection is off</dd></div>
+      <div><dt>Network</dt><dd>The Wi‑Fi you joined isn’t safe</dd><dd>Another device poses as your router</dd><dd>An unknown device joins your network</dd><dd>Your internet drops or gets worse than usual</dd></div>
+      <div><dt>This Mac</dt><dd>An app keeps crashing or runs away with your CPU</dd><dd>Memory or disk space runs out</dd><dd>The battery drains while plugged in</dd><dd>The Mac slows down because it is hot</dd><dd>A disk starts to fail</dd></div>
+    </dl>
   </div>
 </section>
 
-<!-- ============ TOOLS WALL ============ -->
-<section class="tools" id="tools">
-  <div class="wrap">
-    <div class="tools-head rv">
-      <span class="kicker">Not just another stats bar</span>
-      <h2>Eighteen tools. One quiet dot.</h2>
-      <p>Everything below ships in the one 9.5&nbsp;MB download. No add-ons, no "Pro" unlocks, no upsell screens — the download button at the top of this page is the whole store.</p>
-    </div>
-    <div class="tool-grid rv">
-      <a class="tool" href="/tools/security/"><span class="go">→</span><b>Security review</b><span>Posture checks, suspect processes, exposed services — triaged, with fixes.</span></a>
-      <a class="tool" href="/tools/speed-test/"><span class="go">→</span><b>Network speed test</b><span>Per-hop verdicts, bufferbloat grades, evidence for the ISP call.</span></a>
-      <a class="tool" href="/tools/network-health/"><span class="go">→</span><b>Network health</b><span>A passive sentinel that learns your line and flags degradation.</span></a>
-      <div class="tool"><b>Wi-Fi safety check</b><span>Seven checks including DNS hijack, ARP spoofing, TLS interception.</span></div>
-      <a class="tool" href="/tools/network-activity/"><span class="go">→</span><b>Connections world map</b><span>Every live connection, attributed to its process, placed on the globe.</span></a>
-      <a class="tool" href="/tools/bluetooth-sonar/"><span class="go">→</span><b>Bluetooth sonar</b><span>Nearby devices on a sweep, with separated-tracker detection.</span></a>
-      <a class="tool" href="/tools/devices-on-network/"><span class="go">→</span><b>Devices on your network</b><span>Who's on your LAN, with new-device and router-change alerts.</span></a>
-      <a class="tool" href="/tools/open-ports/"><span class="go">→</span><b>Open ports</b><span>What's listening, split by network-reachable vs local-only.</span></a>
-      <a class="tool" href="/tools/what-you-broadcast/"><span class="go">→</span><b>What you broadcast</b><span>Your Mac exactly as the rest of the network sees it.</span></a>
-      <a class="tool" href="/tools/processes/"><span class="go">→</span><b>Process explorer</b><span>Every process grouped under its app, with verified publishers.</span></a>
-      <a class="tool" href="/tools/processes/"><span class="go">→</span><b>Process inspector</b><span>Connections, open files, signing, and environment of any process.</span></a>
-      <div class="tool"><b>Live metrics &amp; history</b><span>Seven days of CPU, memory, and network, charted.</span></div>
-      <div class="tool"><b>Event journal</b><span>Everything Pulse ever flagged — searchable, exportable, ignorable.</span></div>
-      <a class="tool" href="/tools/domain-lookup/"><span class="go">→</span><b>Domain lookup</b><span>WHOIS, DNS, SSL, and an email-security scorecard for any domain.</span></a>
-      <a class="tool" href="/tools/ip-lookup/"><span class="go">→</span><b>IP lookup</b><span>Location, routing, and threat flags for any address.</span></a>
-      <a class="tool" href="/tools/disk-usage/"><span class="go">→</span><b>Disk usage treemap</b><span>Interactive, drill-in storage map with reveal-in-Finder.</span></a>
-      <a class="tool" href="/tools/battery-health/"><span class="go">→</span><b>Battery health</b><span>True capacity vs design, cycles, and charge history.</span></a>
-      <div class="tool"><b>Thermal monitor</b><span>Real sensor temperatures and fan RPM, live.</span></div>
-    </div>
+<section class="part" id="more">
+  <div class="intro">
+    <h2>There when you do want to look.</h2>
+    <div><p>Everything Pulse checks has its own page, with the answer at the top and the numbers below it.</p></div>
+  </div>
+  <div class="reel" tabindex="0" aria-label="More pages of Pulse">
+    <figure><a href="/tools/battery-health/"><picture><source media="(max-width: 820px)" srcset="/assets/m/battery-phone.webp" width="900" height="930"><img src="/assets/m/battery.webp" width="1680" height="1170" loading="lazy" alt="Battery page"></picture><figcaption><h3>Battery</h3><p>Is the charger keeping up? See what comes in and what gets used.</p></figcaption></a></figure>
+    <figure><a href="/tools/disk-usage/"><picture><source media="(max-width: 820px)" srcset="/assets/m/disk-phone.webp" width="900" height="930"><img src="/assets/m/disk.webp" width="1680" height="1170" loading="lazy" alt="Disk page"></picture><figcaption><h3>Disk</h3><p>What takes up the space. Click into a folder and find it.</p></figcaption></a></figure>
+    <figure><a href="/tools/thermal/"><picture><source media="(max-width: 820px)" srcset="/assets/m/thermal-phone.webp" width="900" height="930"><img src="/assets/m/thermal.webp" width="1680" height="1170" loading="lazy" alt="Thermal page"></picture><figcaption><h3>Thermal</h3><p>Real temperatures, fan speeds and where the heat comes from.</p></figcaption></a></figure>
+    <figure><a href="/tools/app-check/"><picture><source media="(max-width: 820px)" srcset="/assets/m/app-check-phone.webp" width="900" height="930"><img src="/assets/m/app-check.webp" width="1680" height="1170" loading="lazy" alt="App Check page"></picture><figcaption><h3>App Check</h3><p>Drop in an app before you open it. See who made it and what it can ask for.</p></figcaption></a></figure>
+    <figure><a href="/tools/security/"><picture><source media="(max-width: 820px)" srcset="/assets/m/security-phone.webp" width="900" height="930"><img src="/assets/m/security.webp" width="1680" height="1170" loading="lazy" alt="Security page"></picture><figcaption><h3>Security</h3><p>Eight protections, checked again and again.</p></figcaption></a></figure>
+  </div>
+  <ul class="tools">
+    <li><a href="/tools/processes/">Processes</a><span>Who made each one, and who started it</span></li>
+    <li><a href="/tools/performance/">Performance</a><span>A week of CPU, memory and network</span></li>
+    <li><a href="/tools/devices-on-network/">Devices</a><span>Who else is on your network</span></li>
+    <li><a href="/tools/bluetooth-sonar/">Bluetooth</a><span>What is near you, trackers too</span></li>
+    <li><a href="/tools/open-ports/">Open ports</a><span>What others can connect to</span></li>
+    <li><a href="/tools/domain-lookup/">Lookup</a><span>Who is behind a website or address</span></li>
+    <li><a href="/tools/what-you-broadcast/">What you broadcast</a><span>Your Mac as strangers see it</span></li>
+    <li><a href="/tools/history/">History</a><span>Everything Pulse ever told you</span></li>
+  </ul>
+</section>
+
+<section class="part trust" id="trust">
+  <h2>Free, and you can check that.</h2>
+  <div class="three">
+    <div><h3>No catch</h3><p>No price, no trial, no ads, no account. The full source is on <a href="https://github.com/NativeMojo/mojo-pulse" rel="noopener">GitHub</a> under the Apache 2.0 license.</p></div>
+    <div><h3>It stays on your Mac</h3><p>No tracking of any kind. Pulse checks for updates, measures your connection with a few small pings and asks our server for your public address. Looking up other addresses stays off until you turn it on. <a href="/privacy/">Everything it sends</a></p></div>
+    <div><h3>Checked by Apple</h3><p>Every release is signed and scanned by Apple before you get it. No admin password, no helper left behind. To remove it, drag it to the Trash.</p></div>
   </div>
 </section>
 
-<!-- ============ MORE SCREENS ============ -->
-<section class="more" id="screens">
-  <div class="wrap">
-    <h2 class="rv">And that's still not all of it.</h2>
-    <p class="sub rv">Every image on this page is a real, unretouched screenshot from the current release — only network names, IPs, and hostnames are blurred. Click any of them to look closer.</p>
-    <div class="shots rv">
-      <figure class="shot"><img loading="lazy" class="zoom" src="/assets/shots/popover-alert.jpg" alt="Popover with a live alert card: dev server open to your network" width="418" height="826"
-          data-title="When something needs you" data-info="The same popover, the moment there's one thing to know: a dev server bound to 0.0.0.0, open to the whole network. The card names the process and port; clicking it explains the risk and quotes the one-line fix.">
-        <figcaption><b>Incidents, as they happen</b>The quiet dot turns into one clear card. No noise, one thing to know.</figcaption></figure>
-      <figure class="shot"><a href="/tools/bluetooth-sonar/"><img loading="lazy" src="/assets/shots/loop-sonar-poster.jpg" alt="Bluetooth sonar sweep showing nearby devices and a tracker" width="760" height="750"></a>
-        <figcaption><b>Bluetooth sonar</b>Nearby devices on a sweep — including hidden trackers. <a href="/tools/bluetooth-sonar/">Watch it sweep →</a></figcaption></figure>
-      <figure class="shot"><img loading="lazy" class="zoom" src="/assets/shots/network-health.jpg" alt="Network Health window with latency history and speed test log" width="903" height="1004"
-          data-title="Your connection's medical chart" data-info="Round-trip time vs your usual, packet loss, bufferbloat, DNS, and traffic — recorded passively around the clock, with your recent speed tests kept underneath.">
-        <figcaption><b>Network Health</b>Latency, loss, bufferbloat and traffic — versus your own baseline. <a href="/tools/network-health/">More →</a></figcaption></figure>
-      <figure class="shot"><img loading="lazy" class="zoom" src="/assets/shots/processes.jpg" alt="Process explorer grouping helpers under their apps with verified companies" width="1197" height="849"
-          data-title="Every process, by trust" data-info="Chrome and its 106 helpers fold into one row. Columns show the verified publisher behind every binary; tabs cut straight to background daemons or unverified code.">
-        <figcaption><b>Every process, by trust</b>Signed, unverified, or suspect. Sortable, searchable, groupable.</figcaption></figure>
-      <figure class="shot"><img loading="lazy" class="zoom" src="/assets/shots/domain-lookup.jpg" alt="Domain lookup showing registration, DNS and email security for a domain" width="696" height="677"
-          data-title="Domain lookup" data-info="WHOIS registration, name servers, DNSSEC, SSL, and an email-security scorecard (SPF · DMARC · DKIM) for any domain — handy before you trust a link.">
-        <figcaption><b>Domain lookup</b>Registration, DNS, SSL and email security for any domain.</figcaption></figure>
-      <figure class="shot"><img loading="lazy" class="zoom" src="/assets/shots/broadcast.jpg" alt="What You Broadcast window showing network reachability and paired Bluetooth devices" width="630" height="812"
-          data-title="What you broadcast" data-info="Your Mac as the network sees it: reachable services, AirDrop stance, and what Bluetooth pairing reveals. Pulse only reads this — nothing here leaves your Mac.">
-        <figcaption><b>What you broadcast</b>Your Mac, exactly as strangers on the network see it.</figcaption></figure>
-      <figure class="shot"><img loading="lazy" class="zoom" src="/assets/shots/battery-health.jpg" alt="Battery health with capacity, cycles, and charge history" width="639" height="850"
-          data-title="Battery, honestly" data-info="Maximum capacity against the original design, cycle count, temperature, wattage of the charger it's on, and a charge history chart — with a plain-English verdict up top.">
-        <figcaption><b>Battery, honestly</b>Capacity, cycles, and a plain-English verdict.</figcaption></figure>
-    </div>
+<section class="part" id="questions">
+  <h2>Questions</h2>
+  <div class="faq">
+    <details open><summary>How is this different from iStat Menus or Activity Monitor?</summary><p>Those show you numbers and leave it to you to notice. Pulse notices for you. It tells you what is wrong, whether it matters and what to do, and keeps the numbers one click away. It also watches things they don’t, such as your AI tools, the safety of your Wi‑Fi and apps that pretend to be others.</p></details>
+    <details><summary>Will it nag me?</summary><p>No. You only hear from it when there is an alert, and you choose in Settings which ones send a notification. If something is normal for you, allow it and it won’t come back.</p></details>
+    <details><summary>What about my chats with AI?</summary><p>Pulse looks at the programs AI tools start and the servers they reach. If you turn it on, it also counts commands and lists files from the record Claude and Codex keep on your Mac. It doesn’t keep your conversations, and nothing is sent anywhere.</p></details>
+    <details><summary>Will it slow my Mac down?</summary><p>It is a native Mac app and does very little until you open it. When a page is open it updates more often, and calms down again when you close it.</p></details>
+    <details><summary>What does it ask permission for?</summary><p>Only to send you notifications. Later, macOS asks when a feature needs more: Location to read the name of your Wi‑Fi, Bluetooth for your AirPods battery, Local Network to name devices. Say no and everything else still works.</p></details>
+    <details><summary>How do I update it?</summary><p>Pulse tells you when there is a new version and installs it when you say so. With Homebrew, <code>brew upgrade --cask mojo-pulse</code> works too.</p></details>
   </div>
 </section>
 
-<!-- ============ FREE + SIGNED ============ -->
-<section class="proof" id="trust">
-  <div class="wrap">
-    <div class="proof-head rv">
-      <span class="kicker">The part people don't believe</span>
-      <h2>Free. Actually free. And signed.</h2>
-      <p>A free security tool earns skepticism. Here are the receipts.</p>
-    </div>
-    <div class="proof-grid">
-      <div class="proof-card rv">
-        <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 6L9 17l-5-5"/></svg>No catch</h3>
-        <p>No price, no trial that expires, no Pro tier, no ads, no account. Download it, use it, share it. The complete source code is public on <a href="https://github.com/NativeMojo/mojo-pulse">GitHub</a> under the Apache&nbsp;2.0 license, so you don't have to take our word for anything on this page.</p>
-      </div>
-      <div class="proof-card rv">
-        <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg>Nothing leaves your Mac</h3>
-        <p>No analytics, no telemetry, no account system. Aside from checking GitHub for updates, Pulse makes no network calls of its own unless you switch on the optional map lookups, and those send only public IP addresses.</p>
-      </div>
-      <div class="proof-card wide rv">
-        <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>Signed and notarized by Apple</h3>
-        <p>Every release is signed with an Apple Developer ID and submitted to Apple's notary service before it ships, which means Apple's own malware checks have scanned it and macOS verifies its integrity when you install. That's why there's no scary "unidentified developer" warning. Don't take our word for it — after installing, ask macOS yourself:</p>
-        <div class="term">
-          <button id="vcopy" aria-label="Copy verify command">Copy</button>
-          <div><span class="p">$ </span><span id="vcmd">spctl -a -vv /Applications/MojoPulse.app</span></div>
-          <div class="out">/Applications/MojoPulse.app: <span class="ok">accepted</span></div>
-          <div class="out">source=<span class="ok">Notarized Developer ID</span></div>
-        </div>
-      </div>
-    </div>
-  </div>
+<section class="end" id="download">
+  <h2>Put it in your menu bar. Then forget about it.</h2>
+  <p class="acts">
+    <a class="button dl" href="https://github.com/NativeMojo/mojo-pulse/releases/latest" rel="noopener" data-phone="Send it to your Mac">Download for Mac</a>
+  </p>
+  <p class="brew"><code>brew install --cask nativemojo/tap/mojo-pulse</code><button type="button" id="copy">Copy</button></p>
+  <p class="fine">About 16 MB. macOS 15 or later, Apple silicon and Intel.</p>
 </section>
-
-<!-- ============ FAQ ============ -->
-<section class="faq" id="faq">
-  <div class="wrap">
-    <h2 class="rv">Fair questions.</h2>
-    <p class="sub rv">The things people actually ask before installing.</p>
-
-    <details class="qa rv"><summary>Is it really free?</summary>
-      <div class="a">Yes. Free as in $0, and free as in open source (Apache 2.0). There's no trial period, no locked features, and no ads. If it earns a spot in your menu bar, tell a friend.</div>
-    </details>
-    <details class="qa rv"><summary>Is it safe to install?</summary>
-      <div class="a">Every release is signed with an Apple Developer ID and notarized by Apple, so macOS itself verifies the app hasn't been tampered with, and Gatekeeper opens it without warnings. The source code is public if you want to read exactly what it does, and the <a href="#trust">verify command above</a> lets you check the seal yourself.</div>
-    </details>
-    <details class="qa rv"><summary>Will it slow my Mac down?</summary>
-      <div class="a">It's a native Swift app, not a web wrapper. In the background it samples every 5 seconds and steps up to 2 only while you're actually looking; heavier checks are cost-gated so they never pile up. The whole download is under 10 MB.</div>
-    </details>
-    <details class="qa rv"><summary>What data does it send off my Mac?</summary>
-      <div class="a">By default: nothing except checking GitHub for app updates. If you opt in to the connection map's location lookups, it sends public IP addresses (never local ones) to resolve their location, and that's the complete list. There is no analytics or telemetry of any kind.</div>
-    </details>
-    <details class="qa rv"><summary>What permissions does it ask for?</summary>
-      <div class="a">None to start — no admin password, ever. Some features ask in context when you first use them: Location (macOS requires it just to read Wi&#8209;Fi network names), Local Network (to name devices on your LAN), Bluetooth (for the sonar). Each is optional, and the features simply stay off until you want them.</div>
-    </details>
-    <details class="qa rv"><summary>How is this different from Activity Monitor or iStat Menus?</summary>
-      <div class="a">Those are dashboards: they show numbers and leave the judgment to you. Pulse leads with the judgment — is anything wrong, how bad is it, what should you do — and keeps the numbers one click away. It also covers ground they don't: security posture, Wi&#8209;Fi safety checks, path-aware speed tests, and Bluetooth tracker detection.</div>
-    </details>
-    <details class="qa rv"><summary>How do updates work?</summary>
-      <div class="a">In-app, using the standard Sparkle framework macOS apps have trusted for years. Each update is cryptographically signed, and you approve installs. Prefer Homebrew? <code>brew upgrade</code> works too.</div>
-    </details>
-    <details class="qa rv"><summary>How do I uninstall it?</summary>
-      <div class="a">Quit it and drag it from Applications to the Trash. Pulse installs no background helpers, daemons, or kernel extensions, so nothing keeps running after it's gone.</div>
-    </details>
-  </div>
-</section>
-
-<!-- ============ DOWNLOAD ============ -->
-<section class="download" id="download">
-  <div class="wrap">
-    <div class="dl-card">
-      <svg class="shield rv"><use href="#shield"/></svg>
-      <h2 class="rv">Bring the calm to your menu bar.</h2>
-      <p class="sub rv">Free, 9.5 MB, notarized by Apple. Three steps and you're done.</p>
-      <div class="dl-cta rv">
-        <a class="btn btn-primary btn-lg dl" href="https://github.com/NativeMojo/mojo-pulse/releases/latest">↓ Download for macOS</a>
-      </div>
-      <div class="dl-meta rv">Apple Silicon &amp; Intel · macOS 15 Sequoia+ · <span id="dlver">v1.16.3</span></div>
-      <div class="steps rv">
-        <div class="step"><span class="num">1</span><div><b>Download &amp; open</b><span>Click the button — you'll get <code>MojoPulse.dmg</code>. Double-click to open it.</span></div></div>
-        <div class="step"><span class="num">2</span><div><b>Drag to Applications</b><span>Drag <b>Mojo Pulse</b> onto the <b>Applications</b> folder in the window that appears.</span></div></div>
-        <div class="step"><span class="num">3</span><div><b>Launch it</b><span>Open it from Applications. It lives in your menu bar — look for the dot.</span></div></div>
-      </div>
-      <div class="dl-alt rv">Prefer the terminal? <span class="brew"><span class="dollar">$</span><code id="brew2">brew install --cask nativemojo/tap/mojo-pulse</code><button id="copy2" aria-label="Copy install command">Copy</button></span></div>
-    </div>
-
-    <div class="release rv">
-      <div class="release-in">
-        <span class="tag" id="reltag">v1.16.3</span>
-        <b>Latest release</b>
-        <span>The 1.16 series added Network Sentinel — a passive watch on your connection's quality — plus the Network Health window and a live latency readout on the menu-bar tile.</span>
-        <a href="https://github.com/NativeMojo/mojo-pulse/releases">All releases →</a>
-      </div>
-    </div>
-  </div>
-</section>
+</main>
 
 <footer>
-  <div class="wrap foot-in">
-    <div class="foot-brand"><svg><use href="#shield"/></svg> Mojo Pulse, made by NativeMojo LLC</div>
-    <nav class="foot-links">
-      <a href="#download">Download</a>
-      <a href="https://github.com/NativeMojo/mojo-pulse">GitHub</a>
-      <a href="https://github.com/NativeMojo/mojo-pulse/releases">Releases</a>
-      <a href="https://github.com/NativeMojo/mojo-pulse/issues">Report an issue</a>
-      <a href="/privacy/">Privacy</a>
-      <a href="https://github.com/NativeMojo/mojo-pulse/blob/main/LICENSE">License</a>
-    </nav>
-    <span class="ver" id="ver">v1.16.3</span>
-  </div>
-  <div class="wrap" style="margin-top:14px">© <span id="yr">2026</span> NativeMojo LLC. “Mojo Pulse” and “NativeMojo” are trademarks of NativeMojo LLC.</div>
+  <p>The films and pictures show the real app with made‑up data.</p>
+  <p>Running several AI tools at once? <a href="https://maestromojo.com/" rel="noopener">MyMaestro</a> brings them together. It is made by us too.</p>
+  <p class="links"><a href="https://github.com/NativeMojo/mojo-pulse/releases" rel="noopener">Releases</a><a href="https://github.com/NativeMojo/mojo-pulse/issues" rel="noopener">Report a problem</a><a href="/privacy/">Privacy</a><a href="https://github.com/NativeMojo/mojo-pulse/blob/main/LICENSE" rel="noopener">License</a></p>
+  <p>© 2026 NativeMojo LLC</p>
 </footer>
-
-<!-- lightbox -->
-<div class="lb" id="lb" hidden role="dialog" aria-modal="true" aria-label="Screenshot viewer">
-  <button class="x" id="lbx" aria-label="Close">×</button>
-  <img id="lbimg" src="" alt="">
-  <figcaption><b id="lbt"></b><span id="lbd"></span></figcaption>
 </div>
-
-<script src="/site.js" defer></script>
+<script src="/pulse.js" defer></script>
 </body>
 </html>

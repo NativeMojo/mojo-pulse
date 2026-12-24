@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A week of CPU, memory and network on your Mac · Mojo Pulse</title>
+<meta name="description" content="See CPU, GPU, memory and network on one timeline for the last 5 minutes, 2 hours or 7 days, and find out when your Mac was busy. Free for Mac.">
+<link rel="canonical" href="https://mojopulse.io/tools/performance/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/icon-512.png">
+<meta name="theme-color" content="#060a13">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Mojo Pulse">
+<meta property="og:url" content="https://mojopulse.io/tools/performance/">
+<meta property="og:title" content="A week of CPU, memory and network on your Mac · Mojo Pulse">
+<meta property="og:description" content="See CPU, GPU, memory and network on one timeline for the last 5 minutes, 2 hours or 7 days, and find out when your Mac was busy. Free for Mac.">
+<meta property="og:image" content="https://mojopulse.io/assets/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/pulse.css">
+</head>
+<body>
+<div class="site stuck" id="top">
+
+<header class="bar" id="bar">
+  <nav aria-label="Main">
+    <a class="name" href="/">Mojo Pulse</a>
+    <a href="/#ai">AI</a>
+    <a href="/#network">Network</a>
+    <a href="/#test" class="wide">Speed</a>
+    <a href="/#alerts" class="wide">Security</a>
+    <a href="/#more" class="wide">Everything else</a>
+    <a href="/#questions" class="wide">Questions</a>
+    <a class="get" href="#download">Download</a>
+  </nav>
+  <span class="status" aria-hidden="true"><i class="dot"></i><time id="clock"></time></span>
+</header>
+
+<main>
+<section class="toolhead">
+  <h1>When did it get slow?</h1>
+  <p class="lead">CPU, GPU, memory and network on one timeline. Look at the last five minutes, or go back a week.</p>
+</section>
+
+<section class="part">
+  <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/performance-phone.webp" width="900" height="1034"><img src="/assets/m/performance.webp" width="1680" height="1170" alt="The Performance page over 7 days: CPU, GPU, memory and network, with one busy hour standing out in all of them."></picture></div>
+  <p class="under">This is the real app. The data is made up.</p>
+</section>
+
+<section class="part">
+  <div class="intro">
+    <h2>One timeline, four answers.</h2>
+    <div><p>A slow Mac rarely has one number to blame. When all four lines share a timeline, you see what moved together: a video export, a backup, a browser that ate the memory.</p><p>Pulse saves a reading every minute while it runs and keeps them for seven days, on your Mac. To see which app is busy now, open <a href="/tools/processes/">Processes</a>.</p></div>
+  </div>
+</section>
+
+<section class="end" id="download">
+  <h2>Put it in your menu bar. Then forget about it.</h2>
+  <p class="acts">
+    <a class="button dl" href="https://github.com/NativeMojo/mojo-pulse/releases/latest" rel="noopener" data-phone="Send it to your Mac">Download for Mac</a>
+  </p>
+  <p class="brew"><code>brew install --cask nativemojo/tap/mojo-pulse</code><button type="button" id="copy">Copy</button></p>
+  <p class="fine">About 16 MB. macOS 15 or later, Apple silicon and Intel.</p>
+</section>
+</main>
+
+<footer>
+  <p>The films and pictures show the real app with made‑up data.</p>
+  <p>Running several AI tools at once? <a href="https://maestromojo.com/" rel="noopener">MyMaestro</a> brings them together. It is made by us too.</p>
+  <p class="links"><a href="https://github.com/NativeMojo/mojo-pulse/releases" rel="noopener">Releases</a><a href="https://github.com/NativeMojo/mojo-pulse/issues" rel="noopener">Report a problem</a><a href="/privacy/">Privacy</a><a href="https://github.com/NativeMojo/mojo-pulse/blob/main/LICENSE" rel="noopener">License</a></p>
+  <p>© 2026 NativeMojo LLC</p>
+</footer>
+</div>
+<script src="/pulse.js" defer></script>
+</body>
+</html>

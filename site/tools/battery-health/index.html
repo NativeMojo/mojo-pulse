@@ -1,108 +1,80 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mac Battery Health — true capacity, cycles, honest verdicts · Mojo Pulse</title>
-<meta name="description" content="Your MacBook battery's real story: maximum capacity vs design, cycle count, live charge and adapter wattage, and a charge-history chart. Free and open source.">
+<title>Mac battery health, cycles and charger check · Mojo Pulse</title>
+<meta name="description" content="Is your charger keeping up? See the real capacity of your MacBook battery, its cycles, the watts coming in and going out, and your AirPods. Free for Mac.">
 <link rel="canonical" href="https://mojopulse.io/tools/battery-health/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/icon-512.png">
-<meta name="theme-color" content="#fafafc" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0b1420" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#060a13">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="Mojo Pulse">
 <meta property="og:url" content="https://mojopulse.io/tools/battery-health/">
-<meta property="og:title" content="Your battery, honestly">
-<meta property="og:description" content="True capacity vs design, cycles, live charge, and history — with a plain-English verdict. Free, open source, notarized by Apple.">
-<meta property="og:image" content="https://mojopulse.io/assets/shots/battery-health.jpg">
-<link rel="stylesheet" href="/style.css">
+<meta property="og:title" content="Mac battery health, cycles and charger check · Mojo Pulse">
+<meta property="og:description" content="Is your charger keeping up? See the real capacity of your MacBook battery, its cycles, the watts coming in and going out, and your AirPods. Free for Mac.">
+<meta property="og:image" content="https://mojopulse.io/assets/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/pulse.css">
 </head>
 <body>
+<div class="site stuck" id="top">
 
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <defs>
-    <linearGradient id="split" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="50%" stop-color="#2364b4"/><stop offset="50%" stop-color="#123a63"/>
-    </linearGradient>
-    <symbol id="shield" viewBox="0 0 512 512">
-      <path d="M256 36 L436 100 C452 268 430 388 256 474 C82 388 60 268 76 100 Z" fill="url(#split)"/>
-      <path d="M112 278 H198 L238 150 L282 388 L320 244 H400" fill="none" stroke="#9bcbf2"
-        stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
-    </symbol>
-  </defs>
-</svg>
-
-<header class="nav">
-  <div class="wrap nav-in">
-    <a class="brand" href="/"><svg><use href="#shield"/></svg> Mojo Pulse</a>
-    <nav class="nav-links">
-      <a href="/#catches">What it catches</a>
-      <a href="/#features">Features</a>
-      <a href="/#tools">Tools</a>
-      <a href="/#faq">FAQ</a>
-      <a href="https://github.com/NativeMojo/mojo-pulse">GitHub</a>
-    </nav>
-    <a class="btn btn-primary dl" href="https://github.com/NativeMojo/mojo-pulse/releases/latest">Download</a>
-  </div>
+<header class="bar" id="bar">
+  <nav aria-label="Main">
+    <a class="name" href="/">Mojo Pulse</a>
+    <a href="/#ai">AI</a>
+    <a href="/#network">Network</a>
+    <a href="/#test" class="wide">Speed</a>
+    <a href="/#alerts" class="wide">Security</a>
+    <a href="/#more" class="wide">Everything else</a>
+    <a href="/#questions" class="wide">Questions</a>
+    <a class="get" href="#download">Download</a>
+  </nav>
+  <span class="status" aria-hidden="true"><i class="dot"></i><time id="clock"></time></span>
 </header>
 
-<section class="pagehead">
-  <div class="wrap">
-    <p class="crumb"><a href="/">Mojo Pulse</a> / <a href="/#tools">Tools</a> / Battery health</p>
-    <span class="kicker">Battery health</span>
-    <h1>Your battery, honestly.</h1>
-    <p class="lede">macOS buries your battery's real condition three menus deep and rounds off the interesting parts. Pulse puts the whole story on one screen, with a verdict in plain English at the top.</p>
-  </div>
+<main>
+<section class="toolhead">
+  <h1>Plugged in, and still losing charge?</h1>
+  <p class="lead">Pulse shows what your charger brings in and what your Mac uses. If the charger can’t keep up, you hear about it before the battery is empty.</p>
 </section>
 
-<div class="mediahero">
-  <div class="narrowmedia">
-  <img class="screenshot zoom" src="/assets/shots/battery-health.jpg" alt="Battery health: 100% capacity, 22 cycles, charge history chart" width="639" height="850"
-    data-title="The whole story" data-info="Maximum capacity against the original design, cycle count, temperature, voltage, and the exact wattage it's drinking right now — topped with a verdict you don't need a manual to read.">
-  <p class="shotnote">Real screenshot from the current release. Click to zoom.</p>
-  </div>
-
-</div>
-
-<section class="pageblocks">
-  <div class="wrap prose">
-    <h2>The number Apple buries</h2>
-    <p>Maximum capacity as a percentage of the battery's original design, next to the cycle count — the two numbers that actually determine whether a battery is healthy, aging, or due for service. Pulse reads them straight from the hardware and says which.</p>
-
-    <h2>The live story</h2>
-    <p>Current charge, time to full or empty, the adapter's real wattage, temperature and voltage. Useful when a Mac “won't charge” and the answer turns out to be a 5-watt phone brick.</p>
-
-    <h2>History that means something</h2>
-    <p>A charge-history chart built from per-minute samples shows the rhythm of your battery's life — the overnight drains, the all-day-on-power stretches — so changes stand out instead of hiding in the moment.</p>
-    <div class="underhood"><b>Under the hood</b>Read directly from the system's power management on device. History samples roll up locally; nothing leaves the Mac.</div>
-  </div>
+<section class="part">
+  <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/battery-phone.webp" width="900" height="930"><img src="/assets/m/battery.webp" width="1680" height="1170" alt="The Battery page: 30 percent, plugged in and losing charge. 60 watts come in, 80 watts are used."></picture></div>
+  <p class="under">This is the real app. The data is made up.</p>
 </section>
 
-<section class="pagecta">
-  <div class="wrap">
-    <h2>Get the verdict on your battery.</h2>
-    <p class="sub">Battery health is one of eighteen tools in the free download. 9.5 MB, notarized by Apple.</p>
-    <div class="dl-cta"><a class="btn btn-primary btn-lg dl" href="https://github.com/NativeMojo/mojo-pulse/releases/latest">↓ Download free</a></div>
-    <p class="also">Keep exploring: <a href="/tools/disk-usage/">Disk usage</a> · <a href="/tools/processes/">Processes</a> · <a href="/#tools">all 18 tools</a></p>
-  </div>
+<section class="part">
+  <h2>What you can see</h2>
+  <table class="answers"><tbody>
+    <tr><td>Coming in, being used</td><td>In watts, right now, and how big a charger would cover it.</td></tr>
+    <tr><td>Real capacity</td><td>How much the battery still holds compared with when it was new, and how many times it was charged.</td></tr>
+    <tr><td>The last 24 hours</td><td>When it was charging, when it wasn’t and when it was falling while plugged in.</td></tr>
+    <tr><td>Your devices</td><td>AirPods, mouse and keyboard. Left, right and case each have their own line.</td></tr>
+  </tbody></table>
 </section>
+
+<section class="end" id="download">
+  <h2>Put it in your menu bar. Then forget about it.</h2>
+  <p class="acts">
+    <a class="button dl" href="https://github.com/NativeMojo/mojo-pulse/releases/latest" rel="noopener" data-phone="Send it to your Mac">Download for Mac</a>
+  </p>
+  <p class="brew"><code>brew install --cask nativemojo/tap/mojo-pulse</code><button type="button" id="copy">Copy</button></p>
+  <p class="fine">About 16 MB. macOS 15 or later, Apple silicon and Intel.</p>
+</section>
+</main>
 
 <footer>
-  <div class="wrap foot-in">
-    <div class="foot-brand"><svg><use href="#shield"/></svg> Mojo Pulse, made by NativeMojo LLC</div>
-    <nav class="foot-links">
-      <a href="/#download">Download</a>
-      <a href="https://github.com/NativeMojo/mojo-pulse">GitHub</a>
-      <a href="https://github.com/NativeMojo/mojo-pulse/releases">Releases</a>
-      <a href="https://github.com/NativeMojo/mojo-pulse/issues">Report an issue</a>
-      <a href="/privacy/">Privacy</a>
-      <a href="https://github.com/NativeMojo/mojo-pulse/blob/main/LICENSE">License</a>
-    </nav>
-    <span class="ver" id="ver">v1.16.3</span>
-  </div>
-  <div class="wrap" style="margin-top:14px">© <span id="yr">2026</span> NativeMojo LLC. “Mojo Pulse” and “NativeMojo” are trademarks of NativeMojo LLC.</div>
+  <p>The films and pictures show the real app with made‑up data.</p>
+  <p>Running several AI tools at once? <a href="https://maestromojo.com/" rel="noopener">MyMaestro</a> brings them together. It is made by us too.</p>
+  <p class="links"><a href="https://github.com/NativeMojo/mojo-pulse/releases" rel="noopener">Releases</a><a href="https://github.com/NativeMojo/mojo-pulse/issues" rel="noopener">Report a problem</a><a href="/privacy/">Privacy</a><a href="https://github.com/NativeMojo/mojo-pulse/blob/main/LICENSE" rel="noopener">License</a></p>
+  <p>© 2026 NativeMojo LLC</p>
 </footer>
-
-<script src="/site.js" defer></script>
+</div>
+<script src="/pulse.js" defer></script>
 </body>
 </html>

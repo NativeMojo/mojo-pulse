@@ -1,119 +1,108 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Privacy — Mojo Pulse</title>
-<meta name="description" content="Mojo Pulse's complete privacy story: everything stays on your Mac, no analytics, no accounts. The full, short list of network calls it can ever make.">
+<title>Privacy · Mojo Pulse</title>
+<meta name="description" content="What Mojo Pulse sends, to whom and when. No tracking, no account. What it sees stays on your Mac, and this page lists every connection it makes.">
 <link rel="canonical" href="https://mojopulse.io/privacy/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/icon-512.png">
-<meta name="theme-color" content="#fafafc" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0b1420" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#060a13">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="Mojo Pulse">
 <meta property="og:url" content="https://mojopulse.io/privacy/">
-<meta property="og:title" content="Privacy — Mojo Pulse">
-<meta property="og:description" content="Everything stays on your Mac. No analytics, no accounts, no tracking — and the complete list of network calls the app can ever make.">
-<meta property="og:image" content="https://mojopulse.io/assets/icon.png">
-<link rel="stylesheet" href="/style.css">
+<meta property="og:title" content="Privacy · Mojo Pulse">
+<meta property="og:description" content="What Mojo Pulse sends, to whom and when. No tracking, no account. What it sees stays on your Mac, and this page lists every connection it makes.">
+<meta property="og:image" content="https://mojopulse.io/assets/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/pulse.css">
 </head>
 <body>
+<div class="site stuck" id="top">
 
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <defs>
-    <linearGradient id="split" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="50%" stop-color="#2364b4"/><stop offset="50%" stop-color="#123a63"/>
-    </linearGradient>
-    <symbol id="shield" viewBox="0 0 512 512">
-      <path d="M256 36 L436 100 C452 268 430 388 256 474 C82 388 60 268 76 100 Z" fill="url(#split)"/>
-      <path d="M112 278 H198 L238 150 L282 388 L320 244 H400" fill="none" stroke="#9bcbf2"
-        stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
-    </symbol>
-  </defs>
-</svg>
-
-<header class="nav">
-  <div class="wrap nav-in">
-    <a class="brand" href="/"><svg><use href="#shield"/></svg> Mojo Pulse</a>
-    <nav class="nav-links">
-      <a href="/#catches">What it catches</a>
-      <a href="/#features">Features</a>
-      <a href="/#tools">Tools</a>
-      <a href="/#faq">FAQ</a>
-      <a href="https://github.com/NativeMojo/mojo-pulse">GitHub</a>
-    </nav>
-    <a class="btn btn-primary dl" href="https://github.com/NativeMojo/mojo-pulse/releases/latest">Download</a>
-  </div>
+<header class="bar" id="bar">
+  <nav aria-label="Main">
+    <a class="name" href="/">Mojo Pulse</a>
+    <a href="/#ai">AI</a>
+    <a href="/#network">Network</a>
+    <a href="/#test" class="wide">Speed</a>
+    <a href="/#alerts" class="wide">Security</a>
+    <a href="/#more" class="wide">Everything else</a>
+    <a href="/#questions" class="wide">Questions</a>
+    <a class="get" href="#download">Download</a>
+  </nav>
+  <span class="status" aria-hidden="true"><i class="dot"></i><time id="clock"></time></span>
 </header>
 
-<section class="pagehead">
-  <div class="wrap">
-    <p class="crumb"><a href="/">Mojo Pulse</a> / Privacy</p>
-    <span class="kicker">Privacy</span>
-    <h1>Private by architecture.</h1>
-    <p class="lede">Pulse monitors your Mac <b>on</b> your Mac. There's no account, no analytics, no telemetry, and no server of ours holding your data. This page is the whole policy, in plain English.</p>
+<main>
+<section class="toolhead">
+  <h1>What Pulse sends, and to whom.</h1>
+  <p class="lead">No tracking, no account, no ads. What Pulse sees stays on your Mac. This page lists every connection it makes itself.</p>
+</section>
+<section class="part">
+  <h2>By itself</h2>
+  <table class="answers"><tbody>
+    <tr><td>GitHub</td><td>To see if there is a new version. Nothing is installed until you say so.</td></tr>
+    <tr><td>Cloudflare, Google and Quad9</td><td>Tiny checks of whether the internet answers and how fast, about 2 MB a day. Your router and your provider get them too. The regular speed checks can be turned off.</td></tr>
+    <tr><td>MojoVerify</td><td>This is our own lookup service. It tells Pulse your public address and which provider or VPN it belongs to, so Pulse can show if your VPN works. It learns your address, as every website you visit does.</td></tr>
+    <tr><td>Your AI tools</td><td>If one of them has a plan, Pulse asks the tool on your Mac how much is left when you open the menu. The tool then asks its maker, with its own sign‑in. Pulse never sees that sign‑in.</td></tr>
+    <tr><td>Apple</td><td>When you join a Wi‑Fi network, and now and then while you are on it: is there a sign‑in page, and is anyone reading your secure connections? For App Store apps, Pulse asks Apple who the seller is and sends the app’s identifier.</td></tr>
+  </tbody></table>
+</section>
+<section class="part">
+  <h2>Only when you turn it on or ask for it</h2>
+  <table class="answers"><tbody>
+    <tr><td>Looking up addresses</td><td>Sends the public addresses your Mac talks to, to MojoVerify, to find out where they are and who runs them. Never the app’s name, never addresses inside your home. Off until you turn it on.</td></tr>
+    <tr><td>Watching where apps connect</td><td>The same, all the time, to warn you about servers known to be harmful. Off until you turn it on.</td></tr>
+    <tr><td>Lookup</td><td>The website or address you type goes to MojoVerify.</td></tr>
+    <tr><td>Network test</td><td>Test files from Apple, or from Cloudflare when Apple can’t be reached. Up to 1 GB for a full test.</td></tr>
+  </tbody></table>
+</section>
+<section class="part">
+  <h2>What never leaves your Mac</h2>
+  <table class="answers"><tbody>
+    <tr><td>Your AI</td><td>Chats, prompts, commands, file names and sign‑ins. Pulse doesn’t keep your conversations at all.</td></tr>
+    <tr><td>Your apps</td><td>Which ones you use, what they do and who they talk to, except for the bare addresses if you turned that on.</td></tr>
+    <tr><td>Your network</td><td>Its name, its devices and its history.</td></tr>
+    <tr><td>Your files</td><td>App Check and Disk read them on your Mac only.</td></tr>
+  </tbody></table>
+</section>
+<section class="part">
+  <h2>What macOS asks you</h2>
+  <table class="answers"><tbody>
+    <tr><td>Notifications</td><td>So Pulse can tell you when something needs you.</td></tr>
+    <tr><td>Location</td><td>macOS wants this before an app may read the name of your Wi‑Fi. Pulse doesn’t use or send your location.</td></tr>
+    <tr><td>Local Network</td><td>To name the devices around you. Only if you turn that on.</td></tr>
+    <tr><td>Bluetooth</td><td>For the battery of your AirPods and to see what is nearby.</td></tr>
+    <tr><td>Control of your browser</td><td>Only if you ask Pulse which tab is busy, or which AI websites are open.</td></tr>
+  </tbody></table>
+</section>
+<section class="part">
+  <div class="intro">
+    <h2>Getting rid of it.</h2>
+    <div><p>Drag Pulse to the Trash. It leaves no helper behind. Its data is in <code>~/Library/Application Support/MojoPulse</code>, its settings in <code>~/Library/Preferences/com.mojo.pulse.plist</code>. Delete those too and nothing it knew is left.</p><p>All of this can be checked: the source is on <a href="https://github.com/NativeMojo/mojo-pulse" rel="noopener">GitHub</a>. If you find something that isn’t as described here, <a href="https://github.com/NativeMojo/mojo-pulse/issues" rel="noopener">tell us</a>.</p><p>This website counts page views, without cookies: which page, and which website sent you. Downloads come from GitHub.</p><p>Last updated December 24, 2026.</p></div>
   </div>
 </section>
 
-<section class="pageblocks">
-  <div class="wrap prose">
-    <h2>The default is zero</h2>
-    <p>Everything Pulse observes — metrics, events, security findings, network history, speed-test results — is stored in a local database on your Mac and stays there. There is no sync, no cloud backup of it, and no way for us to see it.</p>
-
-    <h2>The complete list of network calls</h2>
-    <p>Every network request the app can ever make, and when:</p>
-    <ul>
-      <li><b>Update checks (default on).</b> Pulse asks GitHub whether a newer signed release exists, via the standard Sparkle framework. No personal data rides along.</li>
-      <li><b>Speed tests (when you run one).</b> Measurement traffic flows to Apple's public measurement servers (Cloudflare as fallback) — that's what a speed test is.</li>
-      <li><b>Connection-map locations (opt-in, off by default).</b> If you turn on locations, the <em>public</em> IP addresses your Mac talks to are sent to our lookup service to resolve city and risk flags. Local addresses never leave your Mac, and results are cached locally.</li>
-      <li><b>Domain &amp; IP lookup tools (when you use them).</b> The domain or address you type is sent to our lookup service to fetch its records. That's the point of the tool.</li>
-      <li><b>App Store seller checks (when you use them).</b> App identifiers are checked against Apple's public catalog to confirm the seller behind an app.</li>
-    </ul>
-    <p>That's the entire list. No analytics SDK, no crash reporter, no advertising identifiers, no fingerprinting, nothing "anonymized."</p>
-
-    <h2>Permissions, only in context</h2>
-    <p>Pulse requires no permissions to do its core job, and never asks for an administrator password. Some features ask for a system permission the first time you use them, and simply stay off if you decline:</p>
-    <ul>
-      <li><b>Location</b> — macOS requires it just to read Wi&#8209;Fi network names. Your location itself is never used or sent.</li>
-      <li><b>Local Network</b> — to name devices on your own LAN.</li>
-      <li><b>Bluetooth</b> — for the sonar, only while its window is open.</li>
-      <li><b>Notifications</b> — so alerts can reach you.</li>
-    </ul>
-
-    <h2>Your data's lifetime</h2>
-    <p>Delete the app and the data is yours to remove with it — Pulse installs no background helpers or daemons, and its files live in the standard per-app folders macOS cleans up with any uninstaller (or by hand). Nothing persists on any server, because nothing was ever on one.</p>
-
-    <h2>Verify, don't trust</h2>
-    <p>The complete source code is public on <a href="https://github.com/NativeMojo/mojo-pulse">GitHub</a> under the Apache&nbsp;2.0 license, and every release is signed and notarized by Apple. If this page and the code ever disagree, the code wins — and we'd like to know: <a href="https://github.com/NativeMojo/mojo-pulse/issues">open an issue</a>.</p>
-
-    <p style="margin-top:30px;font-size:13px;color:var(--ink-faint)">Last updated July 7, 2026 · Applies to Mojo Pulse for macOS, all versions to date.</p>
-  </div>
+<section class="end" id="download">
+  <h2>Put it in your menu bar. Then forget about it.</h2>
+  <p class="acts">
+    <a class="button dl" href="https://github.com/NativeMojo/mojo-pulse/releases/latest" rel="noopener" data-phone="Send it to your Mac">Download for Mac</a>
+  </p>
+  <p class="brew"><code>brew install --cask nativemojo/tap/mojo-pulse</code><button type="button" id="copy">Copy</button></p>
+  <p class="fine">About 16 MB. macOS 15 or later, Apple silicon and Intel.</p>
 </section>
-
-<section class="pagecta">
-  <div class="wrap">
-    <h2>Monitoring that minds its own business.</h2>
-    <p class="sub">Free, 9.5 MB, notarized by Apple. No account, ever.</p>
-    <div class="dl-cta"><a class="btn btn-primary btn-lg dl" href="https://github.com/NativeMojo/mojo-pulse/releases/latest">↓ Download free</a></div>
-  </div>
-</section>
+</main>
 
 <footer>
-  <div class="wrap foot-in">
-    <div class="foot-brand"><svg><use href="#shield"/></svg> Mojo Pulse, made by NativeMojo LLC</div>
-    <nav class="foot-links">
-      <a href="/#download">Download</a>
-      <a href="https://github.com/NativeMojo/mojo-pulse">GitHub</a>
-      <a href="https://github.com/NativeMojo/mojo-pulse/releases">Releases</a>
-      <a href="https://github.com/NativeMojo/mojo-pulse/issues">Report an issue</a>
-      <a href="/privacy/">Privacy</a>
-      <a href="https://github.com/NativeMojo/mojo-pulse/blob/main/LICENSE">License</a>
-    </nav>
-    <span class="ver" id="ver">v1.16.3</span>
-  </div>
-  <div class="wrap" style="margin-top:14px">© <span id="yr">2026</span> NativeMojo LLC. “Mojo Pulse” and “NativeMojo” are trademarks of NativeMojo LLC.</div>
+  <p>Running several AI tools at once? <a href="https://maestromojo.com/" rel="noopener">MyMaestro</a> brings them together. It is made by us too.</p>
+  <p class="links"><a href="https://github.com/NativeMojo/mojo-pulse/releases" rel="noopener">Releases</a><a href="https://github.com/NativeMojo/mojo-pulse/issues" rel="noopener">Report a problem</a><a href="/privacy/">Privacy</a><a href="https://github.com/NativeMojo/mojo-pulse/blob/main/LICENSE" rel="noopener">License</a></p>
+  <p>© 2026 NativeMojo LLC</p>
 </footer>
-
-<script src="/site.js" defer></script>
+</div>
+<script src="/pulse.js" defer></script>
 </body>
 </html>

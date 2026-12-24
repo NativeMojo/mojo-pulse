@@ -2,7 +2,7 @@
 
 **A calm menu bar companion that tells you when your Mac needs attention — and stays out of the way when it doesn't.**
 
-**[mojopulse.io](https://mojopulse.io)** · [Download](https://github.com/NativeMojo/mojo-pulse/releases/latest) · [Screenshots](https://mojopulse.io/#screens) · [FAQ](https://mojopulse.io/#faq)
+**[mojopulse.io](https://mojopulse.io)** · [Download](https://github.com/NativeMojo/mojo-pulse/releases/latest) · [What it shows](https://mojopulse.io/#more) · [Questions](https://mojopulse.io/#questions)
 
 ![Latest release](https://img.shields.io/github/v/release/NativeMojo/mojo-pulse?label=release&color=1e63b8)
 ![Downloads](https://img.shields.io/github/downloads/NativeMojo/mojo-pulse/total?color=1e63b8)
