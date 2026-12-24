@@ -21,7 +21,7 @@ site/
 ## At every release
 
 Change `version` at the top of `pulse.js`. It sets the download link on every page. Check the download size in the
-end section too ("About 16 MB").
+end section too ("About 20 MB").
 
 ## Changing a page
 
