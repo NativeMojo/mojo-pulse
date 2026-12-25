@@ -19,7 +19,8 @@ import Testing
     }
 }
 
-/// The whole way there and back, against a MojoVerify on this Mac, never the real one:
+/// The whole way there and back with made-up facts, against a MojoVerify on this Mac.
+/// The real one only with PULSE_VERIFY_REAL=1 as well; what was sent is deleted at the end.
 /// PULSE_VERIFY=http://127.0.0.1:PORT/api/tools swift test --skip-build --filter SharingServerCheck
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["PULSE_VERIFY"] != nil)) @MainActor struct SharingServerCheck {
     private final class Keys: ShareKeys, @unchecked Sendable {
@@ -31,7 +32,7 @@ import Testing
 
     @Test func thereAndBack() async throws {
         let base = try #require(URL(string: ProcessInfo.processInfo.environment["PULSE_VERIFY"]!))
-        try #require(["127.0.0.1", "localhost"].contains(base.host()))
+        try #require(["127.0.0.1", "localhost"].contains(base.host()) || ProcessInfo.processInfo.environment["PULSE_VERIFY_REAL"] == "1")
         let client = ShareClient(base: base), now = Date(), keys = Keys(), chrome = "EQHXZ8M8AV:com.google.Chrome"
         func rec(_ template: String, _ c: [String: String], _ sig: String) -> IncidentRecord {
             IncidentRecord(id: UUID(), signature: sig, category: .cpu, severity: .watch, detectorID: template, templateKey: template, startedAt: now.addingTimeInterval(-86_400), endedAt: now.addingTimeInterval(-85_800), context: c)
@@ -50,7 +51,7 @@ import Testing
         #expect(o.state == .on && o.saved.sent?.facts.count == 3 + kinds.count)
         // The two app lists are the same, so what Pulse shows before is what it sends after.
         #expect(o.saved.news?.apps == PublicApps.bundled.apps)
-        let key = try #require(keys.key), facts = o.saved.sent?.facts ?? []
+        let key = try #require(keys.key); print("LIVE joined"); let facts = o.saved.sent?.facts ?? []
         await #expect(throws: ShareError.refused(409, "already_reported")) { try await client.report(.init(os: 26, week: ShareCount.week(now), facts: facts), key: key) }
 
         o.turnOff(); try await settle()
