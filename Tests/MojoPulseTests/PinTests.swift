@@ -80,6 +80,8 @@ import Testing
         func center() -> PinCenter { PinCenter(processes: processes, net: net, speed: SpeedTestEngine(database: nil, wifi: wifi), network: NetPinModel(net: net, wifi: wifi, info: NetworkInfo(), sentinel: sentinel, engine: engine, top: top), top: top, defaults: d) }
         let a = center(); #expect(!a.isOn(.processes)); a.turn(.processes); a.perform(.strip, .processes); a.set(.processes) { $0.spot = PinSpot(screen: "s", x: 5, y: 6) }
         let b = center(); #expect(b.isOn(.processes)); #expect(!b.isOn(.network)); #expect(b.states[.processes]?.strip == true); #expect(b.states[.processes]?.spot == PinSpot(screen: "s", x: 5, y: 6))
+        // The menu gets out of the way of a new widget, and stays when one goes.
+        var closed = 0; let row = PinMenuRow(pins: b, close: { closed += 1 }); row.press(.network); #expect(b.isOn(.network)); #expect(closed == 1); row.press(.network); #expect(!b.isOn(.network)); #expect(closed == 1)
         b.perform(.unpin, .processes); #expect(!center().isOn(.processes)); #expect(center().states[.processes]?.spot != nil)
     }
 }

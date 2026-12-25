@@ -179,6 +179,7 @@ final class MenuBarController: NSObject {
                 performance: { [weak self] kind in self?.open(.performance) { $0.metric = kind } },
                 topProcesses: { [weak self] in self?.open(.processes) },
                 share: { [weak self] in self?.showSharePicker() },
+                close: { [weak self] in self?.popover.performClose(nil) },
                 quit: { Self.confirmQuit() },
                 update: { [weak self] in self?.update($0) }
             ))

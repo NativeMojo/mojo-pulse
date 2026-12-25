@@ -14,6 +14,7 @@ import SwiftUI
     var performance: (MetricKind) -> Void = { _ in }
     var topProcesses: () -> Void = {}
     var share: () -> Void = {}
+    var close: () -> Void = {}
     var quit: () -> Void = {}
     var update: (UpdateAct) -> Void = { _ in }
 }
@@ -182,7 +183,7 @@ struct HomeMenu: View {
                 .accessibilityLabel("AI activity. \(ai.title). \(ai.text)")
         }
         vitals(r)
-        PinMenuRow(pins: s.pins).padding(.top, -5)
+        PinMenuRow(pins: s.pins, close: actions.close).padding(.top, -5)
         places(r)
     }
 

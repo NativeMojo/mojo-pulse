@@ -287,17 +287,20 @@ struct PinButton: View {
 /// In the menu, below Vitals.
 struct PinMenuRow: View {
     @ObservedObject var pins: PinCenter
+    /// Closes the menu, which would cover the new widget.
+    var close: () -> Void = {}
     var body: some View {
         HStack(spacing: 8) {
             Text("Pin to screen").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(PK.ink2).padding(.trailing, 4)
             ForEach(PinKind.allCases, id: \.self) { k in
                 let on = pins.isOn(k), name = k == .processes ? "Processes" : "Network"
-                Button { pins.turn(k) } label: { Text(name) }.buttonStyle(PinToggleLook(on: on, height: 26, small: true)).accessibilityLabel("Pin \(name) to the screen").accessibilityAddTraits(on ? .isSelected : [])
+                Button { press(k) } label: { Text(name) }.buttonStyle(PinToggleLook(on: on, height: 26, small: true)).accessibilityLabel("Pin \(name) to the screen").accessibilityAddTraits(on ? .isSelected : [])
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 2)
     }
+    func press(_ k: PinKind) { pins.turn(k); if pins.isOn(k) { close() } }
 }
 private struct PinToggleLook: ButtonStyle {
     let on: Bool, height: CGFloat; var small = false
