@@ -32,7 +32,7 @@ enum PulsePage: String, CaseIterable, Identifiable {
 /// Somewhere the window has been, with what was open there.
 struct PulsePlace {
     var page: PulsePage
-    var inspect: ProcInfo?, pastEvent: IncidentRecord?, aiEngine: String?, aiTab = AITab.live, aiFocus = AIFocus(), net = NetWhere(), overview = OverviewWhere()
+    var inspect: ProcInfo?, pastEvent: IncidentRecord?, aiEngine: String?, aiTab = AITab.live, aiFocus = AIFocus(), net = NetWhere(), overview = OverviewWhere(), top = TopWhere()
     /// Settings: what this Mac shares.
     var sharing = false
     var kept: [String: AnyHashable] = [:], scroll: CGFloat = 0
@@ -52,6 +52,8 @@ struct PulsePlace {
     @Published var processTab: ProcTab?
     /// Processes: the biggest users of memory first.
     @Published var byMemory = false
+    /// Processes: which view, and what is open in it.
+    @Published var top = TopWhere()
     /// Performance: the metric to scroll to.
     @Published var metric: MetricKind?
     /// AI activity: one AI opened in detail.
@@ -90,13 +92,13 @@ struct PulsePlace {
         show(PulsePlace(page: p)); setup(self)
     }
 
-    var here: PulsePlace { PulsePlace(page: page, inspect: inspect, pastEvent: pastEvent, aiEngine: aiEngine, aiTab: aiTab, aiFocus: aiFocus, net: net, overview: overview, sharing: sharing, kept: kept, scroll: scroll) }
+    var here: PulsePlace { PulsePlace(page: page, inspect: inspect, pastEvent: pastEvent, aiEngine: aiEngine, aiTab: aiTab, aiFocus: aiFocus, net: net, overview: overview, top: top, sharing: sharing, kept: kept, scroll: scroll) }
     /// Where Back goes. Something opened straight from the menu bar sits inside a page, so that page comes next.
     var cameFrom: PulsePlace? { trail.last ?? (inspect != nil || pastEvent != nil || aiEngine != nil || net.isInside || sharing ? PulsePlace(page: page) : nil) }
     func back() { guard let to = cameFrom else { return }; _ = trail.popLast(); show(to) }
 
     private func show(_ p: PulsePlace) {
-        inspect = p.inspect; pastEvent = p.pastEvent; aiEngine = p.aiEngine; aiTab = p.aiTab; aiFocus = p.aiFocus; net = p.net; overview = p.overview
+        inspect = p.inspect; pastEvent = p.pastEvent; aiEngine = p.aiEngine; aiTab = p.aiTab; aiFocus = p.aiFocus; net = p.net; overview = p.overview; top = p.top
         sharing = p.sharing; question = nil; kept = p.kept; scroll = 0; returnTo = p.scroll > 0 ? p.scroll : nil
         page = p.page
     }
@@ -108,16 +110,19 @@ struct PulsePlace {
     let wifi: WiFiCollector, system: SystemCollector, security: SecurityCollector, processes: ProcessCollector, arp: ARPCollector
     let settings: Settings, updater: Updater, database: Database?, notifications: NotificationManager, networkTrust: NetworkTrustStore
     let networkSafety: NetworkSafetyModel, location: LocationAuthorizer, peripherals: PeripheralBatteryCollector, speedTest: SpeedTestEngine
-    let sentinel: NetworkSentinel, bluetooth: BluetoothScanManager, disk: DiskUsageModel, ai: AIMonitor, net: NetMonitor, sharing: OtherMacs
-    /// Screens that keep their own window: Top Processes, About, and the ones
+    let sentinel: NetworkSentinel, bluetooth: BluetoothScanManager, disk: DiskUsageModel, ai: AIMonitor, net: NetMonitor, sharing: OtherMacs, top: TopModel, topHistory: TopHistory, pins: PinCenter
+    /// Screens that keep their own window: About, and the ones
     /// not drawn in the new design yet.
-    var openTopProcesses: () -> Void = {}, openAbout: () -> Void = {}, openIgnoredItems: () -> Void = {}, openNetworkSafety: () -> Void = {}, openMalwareInfo: () -> Void = {}
+    var openAbout: () -> Void = {}, openIgnoredItems: () -> Void = {}, openNetworkSafety: () -> Void = {}, openMalwareInfo: () -> Void = {}
 
-    init(engine: DetectorEngine, networkInfo: NetworkInfo, history: HistoryStore, metricHistory: MetricHistoryStore, loginItem: LoginItem, wifi: WiFiCollector, system: SystemCollector, security: SecurityCollector, processes: ProcessCollector, arp: ARPCollector, settings: Settings, updater: Updater, database: Database?, notifications: NotificationManager, networkTrust: NetworkTrustStore, networkSafety: NetworkSafetyModel, location: LocationAuthorizer, peripherals: PeripheralBatteryCollector, speedTest: SpeedTestEngine, sentinel: NetworkSentinel, bluetooth: BluetoothScanManager, disk: DiskUsageModel, ai: AIMonitor, net: NetMonitor, sharing: OtherMacs) {
+    init(engine: DetectorEngine, networkInfo: NetworkInfo, history: HistoryStore, metricHistory: MetricHistoryStore, loginItem: LoginItem, wifi: WiFiCollector, system: SystemCollector, security: SecurityCollector, processes: ProcessCollector, arp: ARPCollector, settings: Settings, updater: Updater, database: Database?, notifications: NotificationManager, networkTrust: NetworkTrustStore, networkSafety: NetworkSafetyModel, location: LocationAuthorizer, peripherals: PeripheralBatteryCollector, speedTest: SpeedTestEngine, sentinel: NetworkSentinel, bluetooth: BluetoothScanManager, disk: DiskUsageModel, ai: AIMonitor, net: NetMonitor, sharing: OtherMacs, topHistory: TopHistory, saves: Bool = true) {
         self.engine = engine; self.networkInfo = networkInfo; self.history = history; self.metricHistory = metricHistory; self.loginItem = loginItem
         self.wifi = wifi; self.system = system; self.security = security; self.processes = processes; self.arp = arp; self.settings = settings; self.updater = updater
         self.database = database; self.notifications = notifications; self.networkTrust = networkTrust; self.networkSafety = networkSafety; self.location = location
         self.peripherals = peripherals; self.speedTest = speedTest; self.sentinel = sentinel; self.bluetooth = bluetooth; self.disk = disk; self.ai = ai; self.net = net; self.sharing = sharing
+        self.topHistory = topHistory
+        top = TopModel(processes: processes, system: system, engine: engine, net: net, defaults: saves ? .standard : nil)
+        pins = PinCenter(processes: processes, net: net, speed: speedTest, network: NetPinModel(net: net, wifi: wifi, info: networkInfo, sentinel: sentinel, engine: engine, top: top), top: top, defaults: saves ? .standard : nil)
     }
 }
 

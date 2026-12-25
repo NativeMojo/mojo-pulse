@@ -48,7 +48,7 @@ struct NetTabs: View {
 
     var body: some View {
         switch router.net.tab {
-        case .live: NetLivePage(net: net, tabs: tabs)
+        case .live: NetLivePage(net: net, pins: s.pins, tabs: tabs)
         case .map: NetMapPage(s: s, net: net, settings: s.settings, tabs: tabs)
         case .history: NetHistoryPage(s: s, net: net, tabs: tabs)
         case .apps: NetAppsPage(net: net, tabs: tabs)
@@ -76,7 +76,7 @@ struct NetPickMenu<T: Hashable>: View {
 // MARK: - Live
 
 struct NetLivePage: View {
-    @ObservedObject var net: NetMonitor; let tabs: PKBar<NetTab>
+    @ObservedObject var net: NetMonitor; let pins: PinCenter, tabs: PKBar<NetTab>
     @EnvironmentObject private var router: PulseRouter
     @State private var query = ""
     @State private var way: NetWay?
@@ -96,6 +96,7 @@ struct NetLivePage: View {
         PKPage("Network activity", subtitle(busy, odd, look), flush: true, tabs: tabs) {
             PKSearch(tool: "App, place or address", text: $query)
             NetPickMenu("Ways out", [(NetWay?.none, "All ways out")] + ways(live).map { (Optional($0), $0.name) }, selection: $way)
+            PinButton(kind: .network, pins: pins, height: 34)
         } content: {
             ScrollView {
                 VStack(spacing: 0) {

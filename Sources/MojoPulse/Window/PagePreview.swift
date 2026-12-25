@@ -44,7 +44,7 @@ import SwiftUI
         let history = HistoryStore(database: db); history.loadsFullLog = true; history.refresh()
         sentinel.metricHistory = metrics
         let ai = AIMonitor(database: db, defaults: nil)
-        let s = PulseServices(engine: engine, networkInfo: info, history: history, metricHistory: metrics, loginItem: LoginItem(), wifi: wifi, system: system, security: security, processes: processes, arp: arp, settings: settings, updater: Updater(starting: false), database: db, notifications: notes, networkTrust: trust, networkSafety: safety, location: LocationAuthorizer(), peripherals: PeripheralBatteryCollector(metricHistory: metrics), speedTest: speed, sentinel: sentinel, bluetooth: BluetoothScanManager(), disk: DiskUsageModel(), ai: ai, net: NetMonitor(reader: ai.reader, store: try? NetStore(at: URL(fileURLWithPath: folder + "/network.sqlite3")), settings: settings, wifi: wifi, arp: arp, info: info, defaults: nil), sharing: SharePreviews.sharing(engine.memory, db))
+        let s = PulseServices(engine: engine, networkInfo: info, history: history, metricHistory: metrics, loginItem: LoginItem(), wifi: wifi, system: system, security: security, processes: processes, arp: arp, settings: settings, updater: Updater(starting: false), database: db, notifications: notes, networkTrust: trust, networkSafety: safety, location: LocationAuthorizer(), peripherals: PeripheralBatteryCollector(metricHistory: metrics), speedTest: speed, sentinel: sentinel, bluetooth: BluetoothScanManager(), disk: DiskUsageModel(), ai: ai, net: NetMonitor(reader: ai.reader, store: try? NetStore(at: URL(fileURLWithPath: folder + "/network.sqlite3")), settings: settings, wifi: wifi, arp: arp, info: info, defaults: nil), sharing: SharePreviews.sharing(engine.memory, db), topHistory: TopHistory(database: db), saves: false)
         // The page's own sampling, without the detectors: a preview must not raise alerts.
         thermal.start(); system.start(); security.start(); arp.start(); s.ai.start(); s.net.start()
         _ = (events, watch)
@@ -69,6 +69,11 @@ import SwiftUI
             window.appearance = NSAppearance(named: look)
             for name in pages {
                 let parts = name.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+                if parts[0] == "pinlive" { if look == .darkAqua { await PinPreview.live(s, folder: folder) }; continue }
+                if parts[0] == "pin" {
+                    let file = "\(folder)/pin-\(parts.count > 1 ? parts[1] : "")\(look == .darkAqua ? "-dark" : "").png"
+                    await PinPreview.draw(parts.count > 1 ? parts[1] : "", s, router, look, to: file); print(file); continue
+                }
                 if parts[0] == "menu" {
                     let state = parts.count > 1 ? parts[1] : ""
                     guard let menu = HomeSamples.show(state, router, s) else { print("the menu has no state called \(state)"); continue }
@@ -105,9 +110,12 @@ import SwiftUI
         if page == .activity, !state.isEmpty { await NetSampleData.open(state, router, s); return }
         if await NetSamples.apply(state, page, router) { return }
         switch (page, state) {
-        case (.processes, "loading"): PreviewFakes.processRead = .never
-        case (.processes, "failed"): PreviewFakes.processRead = .fails
-        case (.processes, "sample"): PreviewFakes.processRead = .sample
+        case (.processes, let state) where state.hasPrefix("top."): TopSamples.apply(String(state.dropFirst(4)), router, s)
+        case (.processes, "all"): router.top.tab = .all
+        case (.processes, "earlier"): router.top.tab = .earlier
+        case (.processes, "loading"): router.top.tab = .all; PreviewFakes.processRead = .never
+        case (.processes, "failed"): router.top.tab = .all; PreviewFakes.processRead = .fails
+        case (.processes, "sample"): router.top.tab = .all; PreviewFakes.processRead = .sample
         case (.processes, "sample.nodeveloper"): PreviewFakes.processRead = .sample; router.processTab = .unverified
         case (.processes, "none"): router.processFilter = "zzzz"
         case (.processes, "background"): router.processTab = .background

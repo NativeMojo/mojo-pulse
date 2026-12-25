@@ -97,7 +97,8 @@ enum Halo {
 /// A view whose layers move without redrawing. Knows when to hold still.
 class HaloStage: NSView {
     let stage = CALayer()
-    private var drawn = "", watching: [NSObjectProtocol] = [], running = false
+    private var drawn = "", watching: [NSObjectProtocol] = []
+    private(set) var running = false
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func accessibilityRole() -> NSAccessibility.Role? { .unknown }

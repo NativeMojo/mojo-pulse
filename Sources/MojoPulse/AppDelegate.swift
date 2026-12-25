@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var networkInfo: NetworkInfo?
     private var historyStore: HistoryStore?
     private var metricHistory: MetricHistoryStore?
+    private var topHistory: TopHistory?
     private var loginItem: LoginItem?
     private var settings: Settings?
     private var notifications: NotificationManager?
@@ -261,6 +262,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         engine.resume(openIncidents)
         let metricHistory = MetricHistoryStore(database: db)
         self.metricHistory = metricHistory
+        // What each app used, hour by hour, for Processes, Earlier.
+        let topHistory = TopHistory(database: db)
+        self.topHistory = topHistory
+        processes.keepsHistory = true
+        processes.onSample = { [weak topHistory, weak system] in topHistory?.take($0, memory: system?.current.memoryUsedBytes ?? 0) }
 
         // Notifications: ask once at launch, then mirror new incidents (red
         // ones + anything security-related) to Notification Center / Watch.
@@ -372,7 +378,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             networkSafety: networkSafety,
             networkTrust: networkTrust,
             notifications: notifications,
-            ai: ai, net: net, sharing: sharing
+            ai: ai, net: net, sharing: sharing, topHistory: topHistory
         )
 
         // Single composite reachability handler. ReachabilityMonitor has
@@ -453,6 +459,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         updater?.closing()
         netMonitor?.stop()
+        topHistory?.save()
         signalAggregator?.stop()
         thermalCollector?.stop()
         reachabilityMonitor?.stop()

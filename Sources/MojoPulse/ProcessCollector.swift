@@ -1,3 +1,4 @@
+import AIModel
 import Foundation
 
 // MARK: - Snapshot types
@@ -93,6 +94,8 @@ struct ProcessSnapshot: Sendable, Equatable {
     var sampledAt: Date? = nil
     /// How many processes there were.
     var count: Int? = nil
+    /// Everything running, added up per app.
+    var apps: [AppUse] = []
 
     static let empty = ProcessSnapshot(
         topByCPU: [], topByMemory: [],
@@ -116,6 +119,17 @@ struct ProcessSnapshot: Sendable, Equatable {
 @MainActor
 final class ProcessCollector: ObservableObject {
     @Published private(set) var current: ProcessSnapshot = .empty
+    /// macOS did not answer the last time.
+    @Published private(set) var failed = false
+    /// Called with every new reading.
+    var onSample: ((ProcessSnapshot) -> Void)?
+    /// Something is kept from every reading, so there is one now and then even
+    /// when nothing else asks for it.
+    var keepsHistory = false
+
+    /// Top processes is pinned to the screen: a reading every time the Mac's own
+    /// numbers are read.
+    var pinned = false
 
     private var sampling = false
     private var samplingStartedAt: Date?
@@ -132,9 +146,13 @@ final class ProcessCollector: ObservableObject {
     /// is open (`forced`), or runaway alerts are on (light periodic sampling so
     /// a single-core hog is caught even when aggregate CPU is low). The
     /// periodic case is throttled so idle cost stays tiny.
-    func refreshIfNeeded(systemBusy: Bool, forced: Bool) {
+    func refreshIfNeeded(systemBusy: Bool, forced asked: Bool) {
+        let forced = asked || pinned
+        #if DEBUG
+        if faked { return }
+        #endif
         let periodic = settings.runawayAlertsEnabled
-        guard systemBusy || forced || periodic else {
+        guard systemBusy || forced || periodic || keepsHistory else {
             if current != .empty { current = .empty }
             return
         }
@@ -148,8 +166,9 @@ final class ProcessCollector: ObservableObject {
                 return
             }
         }
-        // When only periodic (idle, no UI open), don't sample faster than ~8s.
-        if !(systemBusy || forced), let last = lastSampleAt, Date().timeIntervalSince(last) < 8 {
+        // When only periodic (idle, no UI open), don't sample faster than ~8s,
+        // or every half minute when only the history wants to know.
+        if !(systemBusy || forced), let last = lastSampleAt, Date().timeIntervalSince(last) < (periodic ? 8 : 28) {
             return
         }
         sampling = true
@@ -162,11 +181,18 @@ final class ProcessCollector: ObservableObject {
                 guard let self else { return }
                 // A failed read says nothing about the processes: keep the last
                 // one rather than reporting that nothing is running.
-                if let snap { self.current = snap }
+                if let snap { self.current = snap; self.onSample?(snap) }
+                if self.failed != (snap == nil) { self.failed = snap == nil }
                 self.sampling = false
             }
         }
     }
+
+    #if DEBUG
+    private var faked = false
+    /// Made-up numbers for drawing pages.
+    func preview(_ s: ProcessSnapshot, failed: Bool = false) { faked = true; current = s; self.failed = failed }
+    #endif
 }
 
 // MARK: - Sampler (off-main)
@@ -231,19 +257,20 @@ enum ProcessSampler {
         let byCPU = sortedByCPU.prefix(top).map(attributed)
         let hot = sortedByCPU.prefix { $0.cpuPercent >= hotPercent }.filter { !$0.isAppleSystem }.map(attributed)
         let byMem = Array(procs.sorted { $0.memoryBytes > $1.memoryBytes }.prefix(top))
-        let groups = fold(procs, ppidByPID: ppidByPID)
+        let roots = roots(procs, ppidByPID: ppidByPID)
+        let groups = fold(procs, rootOf: roots)
         let gByCPU = Array(groups.sorted { $0.cpuPercent > $1.cpuPercent }.prefix(top))
         let gByMem = Array(groups.sorted { $0.memoryBytes > $1.memoryBytes }.prefix(top))
         return ProcessSnapshot(
             topByCPU: byCPU, topByMemory: byMem,
             topGroupsByCPU: gByCPU, topGroupsByMemory: gByMem,
-            totalCPUPercent: totalCPU, sampled: true, hot: hot, sampledAt: sampledAt, count: procs.count)
+            totalCPUPercent: totalCPU, sampled: true, hot: hot, sampledAt: sampledAt, count: procs.count,
+            apps: AppUse.gather(procs, roots: roots, behind: { Int(table.behind(pid_t($0))) }))
     }
+    private static let table = ProcessTable()
 
-    /// Fold every process into its tree root (the ancestor directly under
-    /// launchd) and sum the subtree — the same rollup the All Processes
-    /// explorer shows for a collapsed parent, so both tools tell one story.
-    private static func fold(_ procs: [ProcInfo], ppidByPID: [Int: Int]) -> [ProcGroup] {
+    /// Every process and its tree root: the ancestor directly under launchd.
+    static func roots(_ procs: [ProcInfo], ppidByPID: [Int: Int]) -> [Int: Int] {
         let known = Set(procs.map(\.pid))
         var rootOf: [Int: Int] = [:]
 
@@ -264,12 +291,19 @@ enum ProcessSampler {
             rootOf[pid] = r
             return r
         }
+        for p in procs { _ = root(of: p.pid) }
+        return rootOf
+    }
 
+    /// Fold every process into its tree root and sum the subtree — the same
+    /// rollup the All Processes explorer shows for a collapsed parent, so both
+    /// tools tell one story.
+    private static func fold(_ procs: [ProcInfo], rootOf: [Int: Int]) -> [ProcGroup] {
         var cpuSum: [Int: Double] = [:]
         var memSum: [Int: UInt64] = [:]
         var countByRoot: [Int: Int] = [:]
         for p in procs {
-            let r = root(of: p.pid)
+            let r = rootOf[p.pid] ?? p.pid
             cpuSum[r, default: 0] += p.cpuPercent
             memSum[r, default: 0] += p.memoryBytes
             countByRoot[r, default: 0] += 1

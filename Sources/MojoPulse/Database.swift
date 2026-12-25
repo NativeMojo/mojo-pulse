@@ -141,6 +141,15 @@ final class Database: @unchecked Sendable {
                 PRIMARY KEY (metric, ts)
             );
         """)
+        // What each app used per hour, for Processes, Earlier. The row without
+        // an app is the whole Mac.
+        try exec("""
+            CREATE TABLE IF NOT EXISTS app_hours (
+                ts INTEGER NOT NULL, app TEXT NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL,
+                cpu REAL NOT NULL, memory REAL NOT NULL, busy REAL NOT NULL, most REAL NOT NULL, seconds REAL NOT NULL,
+                PRIMARY KEY (ts, app)
+            ) WITHOUT ROWID;
+        """)
         // Persistent cache of remote-IP geo/threat lookups (mojoverify), so the
         // Network Activity map is instant on reopen and we don't re-hit the API
         // for an IP we already know. `payload` is the server's raw `data` JSON;
@@ -569,6 +578,43 @@ final class Database: @unchecked Sendable {
         if let first { sql += "INSERT OR REPLACE INTO metric_rollups (metric, ts, min, avg, max) SELECT metric, ts / 600 * 600, MIN(min), AVG(avg), MAX(max) FROM metric_rollups WHERE ts >= \(first) AND ts < \(cut) AND metric IN (\(keep)) GROUP BY metric, ts / 600; DELETE FROM metric_rollups WHERE ts >= \(first) AND ts < \(cut) AND ts % 600 != 0 AND metric IN (\(keep));" }
         guard sqlite3_exec(db, sql + "COMMIT;", nil, nil, nil) == SQLITE_OK else { sqlite3_exec(db, "ROLLBACK;", nil, nil, nil); throw DBError.execFailed }
     }
+
+    // MARK: - What each app used
+
+    /// Replaces everything kept for one hour.
+    func saveAppHours(_ rows: [AppHour], at hour: Date) throws {
+        let ts = Int64(hour.timeIntervalSince1970)
+        try exec("BEGIN; DELETE FROM app_hours WHERE ts = \(ts);")
+        do {
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO app_hours (ts, app, name, path, cpu, memory, busy, most, seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);", -1, &stmt, nil) == SQLITE_OK else { throw DBError.prepareFailed }
+            defer { sqlite3_finalize(stmt) }
+            for r in rows {
+                sqlite3_bind_int64(stmt, 1, ts)
+                for (i, t) in [r.app, r.name, r.path].enumerated() { sqlite3_bind_text(stmt, Int32(i + 2), t, -1, Database.SQLITE_TRANSIENT) }
+                for (i, v) in [r.cpu, r.memory, r.busy, r.most, r.seconds].enumerated() { sqlite3_bind_double(stmt, Int32(i + 5), v) }
+                guard sqlite3_step(stmt) == SQLITE_DONE else { throw DBError.execFailed }
+                sqlite3_reset(stmt)
+            }
+        } catch { try? exec("ROLLBACK;"); throw error }
+        try exec("COMMIT;")
+    }
+
+    /// Oldest first.
+    func fetchAppHours(since: Date) throws -> [AppHour] {
+        var stmt: OpaquePointer?, out: [AppHour] = []
+        guard sqlite3_prepare_v2(db, "SELECT ts, app, name, path, cpu, memory, busy, most, seconds FROM app_hours WHERE ts >= ? ORDER BY ts;", -1, &stmt, nil) == SQLITE_OK else { throw DBError.prepareFailed }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_int64(stmt, 1, Int64(max(0, since.timeIntervalSince1970)))
+        func text(_ i: Int32) -> String { sqlite3_column_text(stmt, i).map { String(cString: $0) } ?? "" }
+        func number(_ i: Int32) -> Double { sqlite3_column_double(stmt, i) }
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            out.append(AppHour(at: Date(timeIntervalSince1970: TimeInterval(sqlite3_column_int64(stmt, 0))), app: text(1), name: text(2), path: text(3), cpu: number(4), memory: number(5), busy: number(6), most: number(7), seconds: number(8)))
+        }
+        return out
+    }
+
+    func pruneAppHours(before cutoff: Date) throws { try exec("DELETE FROM app_hours WHERE ts < \(Int64(cutoff.timeIntervalSince1970));") }
 
     // MARK: - Which network this Mac was on
 

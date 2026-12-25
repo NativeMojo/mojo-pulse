@@ -114,6 +114,12 @@ enum InspectorSampler {
     /// Returns nil when `ps` fails; a snapshot with empty `procs` when the
     /// root has exited.
     static func sampleFamily(rootPID: Int) -> FamilySnapshot? {
+        guard let procs = sampleFamilies(roots: [rootPID]) else { return nil }
+        return FamilySnapshot(rootPID: rootPID, procs: procs, cpuTotal: procs.reduce(0) { $0 + $1.cpu }, memTotal: procs.reduce(0) { $0 + $1.memBytes })
+    }
+
+    /// The same for an app with several roots, in one pass.
+    static func sampleFamilies(roots: [Int]) -> [FamilyProc]? {
         guard let out = Shell.run("/bin/ps", ["-axo", "pid=,ppid=,pcpu=,rss=,comm="]) else { return nil }
         struct Row { let ppid: Int; let cpu: Double; let mem: UInt64; let comm: String }
         var rows: [Int: Row] = [:]
@@ -126,16 +132,10 @@ enum InspectorSampler {
                             comm: parts[4...].joined(separator: " "))
             kids[ppid, default: []].append(pid)
         }
-        guard rows[rootPID] != nil else {
-            return FamilySnapshot(rootPID: rootPID, procs: [], cpuTotal: 0, memTotal: 0)
-        }
-
         var procs: [FamilyProc] = []
-        var cpuTotal = 0.0
-        var memTotal: UInt64 = 0
         var seen = Set<Int>()
         // DFS so tree mode is a straight indent of the snapshot order.
-        var stack: [(pid: Int, depth: Int)] = [(rootPID, 0)]
+        var stack: [(pid: Int, depth: Int)] = roots.reversed().map { ($0, 0) }
         while let (pid, depth) = stack.popLast() {
             guard seen.insert(pid).inserted, let r = rows[pid] else { continue }
             let path = ProcessPath.resolveForDisplay(pid: pid, fallback: r.comm)
@@ -144,14 +144,12 @@ enum InspectorSampler {
                 pid: pid, ppid: r.ppid,
                 name: name.isEmpty ? path : name, path: path,
                 cpu: r.cpu, memBytes: r.mem, depth: depth, role: nil))
-            cpuTotal += r.cpu
-            memTotal += r.mem
             // Reverse-sorted push so children pop in ascending-pid order.
             for kid in (kids[pid] ?? []).sorted(by: >) {
                 stack.append((kid, depth + 1))
             }
         }
-        return FamilySnapshot(rootPID: rootPID, procs: procs, cpuTotal: cpuTotal, memTotal: memTotal)
+        return procs
     }
 
     /// Full command lines for a batch of pids — one `ps` call, used to label

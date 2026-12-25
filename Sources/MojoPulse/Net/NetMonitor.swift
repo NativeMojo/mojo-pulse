@@ -92,6 +92,8 @@ enum NetLinks {
     private(set) var keeper: NetKeeper?
     private let reader: AIReader?, settings: Settings, wifi: WiFiCollector?, arp: ARPCollector?, info: NetworkInfo?, defaults: UserDefaults?
     private var task: Task<Void, Never>?, watchers = 0, goodAt: Date?, savedAt = Date.distantPast, waysAt = Date.distantPast, ways: [String: NetWay] = [:], waysFor = ""
+    /// Pinned to the screen, and somebody can see it.
+    private var pinned = false
     private var saving = false, lookingUp = false, loaded = false
     private(set) var fake = false
 
@@ -106,7 +108,7 @@ enum NetLinks {
         task = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.tick()
-                let wait = self?.watchers ?? 0 > 0 ? 1.5 : 30.0
+                let wait = self?.watchers ?? 0 > 0 ? 1.5 : self?.pinned == true ? 3 : 30.0
                 try? await Task.sleep(for: .seconds(wait))
             }
         }
@@ -119,7 +121,12 @@ enum NetLinks {
     }
 
     func pageOpened() { guard !fake else { return }; watchers += 1; if watchers == 1 { reader?.watch("network", true); task?.cancel(); task = nil; savedAt = .distantPast; start() } }
-    func pageClosed() { guard !fake else { return }; watchers = max(0, watchers - 1); if watchers == 0 { reader?.watch("network", false); live = nil } }
+    func pageClosed() { guard !fake else { return }; watchers = max(0, watchers - 1); if watchers == 0 { reader?.watch("network", false); if !pinned { live = nil } } }
+    /// The widget reads slower than a page does, and asks nobody about addresses.
+    func pin(_ on: Bool) {
+        guard !fake, pinned != on else { return }; pinned = on; reader?.watch("pin", on, every: 3)
+        if on, watchers == 0 { task?.cancel(); task = nil; start() } else if !on, watchers == 0 { live = nil }
+    }
     /// What every other app moves to and from the internet right now, in Mbps.
     /// With a VPN on, its own traffic is everybody's again, so it is left out.
     func others() -> [(name: String, mbps: Double)] {
@@ -137,7 +144,7 @@ enum NetLinks {
         let r = await reader.traffic(); guard !Task.isCancelled else { return }
         if let (t, on) = r {
             goodAt = Date(); if feed != .ok { feed = .ok }; note(running: on)
-            if watchers > 0 { let l = NetLive(t, ways: ways); if live != l { live = l }; meet(t) }
+            if watchers > 0 || pinned { let l = NetLive(t, ways: ways); if live != l { live = l }; meet(t) }
         } else if goodAt != nil || feed != .starting || Date().timeIntervalSince(waysAt) > 20 { feed = .failed(lastGood: goodAt) }
         save()
         if watchers > 0 { lookUp() }
@@ -169,7 +176,7 @@ enum NetLinks {
 
     func save(force: Bool = false) {
         guard let reader, let keeper, !saving, force || Date().timeIntervalSince(savedAt) > (watchers > 0 ? 20 : 60) else { return }
-        saving = true; savedAt = Date(); let w = ways, days = keepDays, watched = watchers > 0 || !loaded; loaded = true
+        saving = true; savedAt = Date(); let w = ways, days = keepDays, watched = watchers > 0 || pinned || !loaded; loaded = true
         Task {
             let r = await keeper.save(from: reader, way: { NetLinks.way($0.link, to: $0.remote, w) }, keep: days, read: watched || force)
             saving = false; broken = !r.ok

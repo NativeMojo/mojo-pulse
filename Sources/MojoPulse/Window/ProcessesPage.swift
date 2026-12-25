@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Everything running, grouped by app. Clicking one opens it in detail.
+/// What uses the most, everything running, and any hour of the past week.
 struct ProcessesPage: View {
     let s: PulseServices
     @EnvironmentObject var router: PulseRouter
@@ -9,7 +9,13 @@ struct ProcessesPage: View {
 
     var body: some View {
         Group {
-            if let proc = router.inspect { InspectorPage(s: s, start: proc).id(proc.pid) } else { ProcessList(s: s, model: model) }
+            if let proc = router.inspect { InspectorPage(s: s, start: proc).id(proc.pid) } else {
+                switch router.top.tab {
+                case .top: TopNowPage(s: s, top: s.top, tabs: tabs)
+                case .all: ProcessList(s: s, model: model, views: tabs)
+                case .earlier: EarlierPage(s: s, top: s.top, tabs: tabs)
+                }
+            }
         }
         .onAppear { model.readsThreads = false; takeRequest() }
         .onChange(of: router.processFilter) { takeRequest() }
@@ -25,28 +31,34 @@ struct ProcessesPage: View {
         }
     }
 
-    /// What the page was opened for: one tab, or a filter that searches everything
+    private var tabs: PKBar<ProcessView> {
+        PKBar("Views of Processes", [.init(id: .top, title: "Top now", icon: "gauge.with.needle", sub: "What uses the most"), .init(id: .all, title: "All apps", icon: "list.bullet", sub: "Everything running"), .init(id: .earlier, title: "Earlier", icon: "clock", sub: "Any hour")], selection: $router.top.tab)
+    }
+
+    /// What the page was opened for: one group, or a filter that searches everything
     /// so a background tool can't hide behind the Apps tab.
     private func takeRequest() {
+        if router.processTab != nil || router.byMemory || router.processFilter != nil { router.top.tab = .all }
         if let tab = router.processTab { router.processTab = nil; model.query = ""; model.tab = tab == .all ? .apps : tab }
         if router.byMemory { router.byMemory = false; model.query = ""; model.tab = .apps; model.sortKey = .memory; model.ascending = false }
         if let f = router.processFilter { router.processFilter = nil; if !f.isEmpty { model.query = f; model.tab = .all } }
     }
 }
 
+/// Everything running, grouped by app. Clicking one opens it in detail.
 struct ProcessList: View {
     let s: PulseServices
     @ObservedObject var model: ProcessViewerModel
+    let views: PKBar<ProcessView>
     @EnvironmentObject var router: PulseRouter
     @State private var width: CGFloat = 900
     static let columns = [PKColumn("App", 34), PKColumn("CPU", 22, .trailing), PKColumn("Memory", 16, .trailing), PKColumn("Made by", 28)]
 
     var body: some View {
         let loading = model.rows.isEmpty && !model.readFailed
-        PKPage("Processes", subtitle) {
+        PKPage("Processes", subtitle, tabs: views) {
             PKSearch(tool: "Filter", text: $model.query)
             tabs
-            if !model.rows.isEmpty { PKTool("Top Processes", "list.bullet") { s.openTopProcesses() } }
         } content: {
             if loading {
                 ProcessSkeleton()
@@ -84,7 +96,7 @@ struct ProcessList: View {
                 LazyVStack(spacing: 0) { ForEach(shown) { row($0, most: most, last: $0.id == shown.last?.id) } }
             }
             .accessibilityElement(children: .contain).accessibilityLabel("Running apps")
-            foot(model.tab == .unverified && !model.allChecked ? "Still checking who made each app, so more may appear." : "CPU per app is a share of one core, the same as Top Processes and Activity Monitor.")
+            foot(model.tab == .unverified && !model.allChecked ? "Still checking who made each app, so more may appear." : "CPU per app is a share of one core, the same as in Activity Monitor.")
         }
     }
 

@@ -119,7 +119,7 @@ public final class FlowWatcher: @unchecked Sendable {
             timer?.cancel(); guard mgr != nil else { return }
             let t = DispatchSource.makeTimerSource(queue: q); t.schedule(deadline: .now(), repeating: seconds, leeway: .milliseconds(Int(seconds * 100)))
             t.setEventHandler { [weak self] in self?.askAll?() }; t.resume(); timer = t
-            if list == nil { list = SystemList(on: q) { [weak self] in self?.add($0) } }; list?.run(every: seconds < 5 ? 2 : 5)
+            if list == nil { list = SystemList(on: q) { [weak self] in self?.add($0) } }; list?.run(every: max(2, min(5, seconds.rounded(.up))))
         }
     }
 

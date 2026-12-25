@@ -70,11 +70,6 @@ final class MenuBarController: NSObject {
     /// Retained reference to the "Ignored items" manager window.
     private var mutedItemsWindow: NSWindow?
 
-    /// Retained reference to the Top Processes window, which bumps the
-    /// aggregator into fast-sampling mode (so the list refreshes live) while open.
-    private var processesWindow: NSWindow?
-    private var processesWindowConsumingFastTick = false
-
     // Owned here (not by the view) so windowWillClose can stop the radio even
     // though the window is kept alive across closes. Creating it is cheap and
     // does NOT touch the Bluetooth permission — that waits for the first Scan.
@@ -103,7 +98,7 @@ final class MenuBarController: NSObject {
 
     /// Network Sentinel — feeds the Network tile's quality dot + RTT.
     private let sentinel: NetworkSentinel
-    private let ai: AIMonitor, net: NetMonitor, sharing: OtherMacs
+    private let ai: AIMonitor, net: NetMonitor, sharing: OtherMacs, topHistory: TopHistory
 
     /// Whether we've registered the popover as a fast-tick consumer. We
     /// add on show, remove on close, and use this flag as the source of
@@ -144,9 +139,9 @@ final class MenuBarController: NSObject {
         networkSafety: NetworkSafetyModel,
         networkTrust: NetworkTrustStore,
         notifications: NotificationManager,
-        ai: AIMonitor, net: NetMonitor, sharing: OtherMacs
+        ai: AIMonitor, net: NetMonitor, sharing: OtherMacs, topHistory: TopHistory
     ) {
-        self.ai = ai; self.net = net; self.sharing = sharing
+        self.ai = ai; self.net = net; self.sharing = sharing; self.topHistory = topHistory
         self.engine = engine
         self.networkInfo = networkInfo
         self.history = history
@@ -182,7 +177,7 @@ final class MenuBarController: NSObject {
                 openQuiet: { [weak self] in self?.open(.alerts) { $0.alert = AlertsPage.quiet } },
                 openTest: { [weak self] in self?.open(.network) { $0.overview.tab = .test } },
                 performance: { [weak self] kind in self?.open(.performance) { $0.metric = kind } },
-                topProcesses: { [weak self] in self?.showProcessesWindow() },
+                topProcesses: { [weak self] in self?.open(.processes) },
                 share: { [weak self] in self?.showSharePicker() },
                 quit: { Self.confirmQuit() },
                 update: { [weak self] in self?.update($0) }
@@ -250,6 +245,9 @@ final class MenuBarController: NSObject {
             .dropFirst()
             .sink { [weak self] _ in self?.networkSafety.run() }
             .store(in: &cancellables)
+
+        // What was pinned to the screen when Pulse last ran.
+        services.pins.start()
 
         // Clicking a delivered notification should take the user to the event
         // it was about — the same detail window an incident card opens.
@@ -669,9 +667,9 @@ final class MenuBarController: NSObject {
         let s = PulseServices(engine: engine, networkInfo: networkInfo, history: history, metricHistory: metricHistory, loginItem: loginItem,
                               wifi: wifi, system: system, security: security, processes: processes, arp: arp, settings: settings, updater: updater,
                               database: database, notifications: notifications, networkTrust: networkTrust, networkSafety: networkSafety, location: locationAuth,
-                              peripherals: peripherals, speedTest: speedTest, sentinel: sentinel, bluetooth: bluetoothScanner, disk: diskModel, ai: ai, net: net, sharing: sharing)
-        s.openTopProcesses = { [weak self] in self?.showProcessesWindow() }
+                              peripherals: peripherals, speedTest: speedTest, sentinel: sentinel, bluetooth: bluetoothScanner, disk: diskModel, ai: ai, net: net, sharing: sharing, topHistory: topHistory)
         s.openAbout = { [weak self] in self?.showAboutWindow() }
+        s.pins.openPage = { [weak self] in self?.open($0, $1) }
         s.openIgnoredItems = { [weak self] in self?.showMutedItemsWindow() }
         s.openNetworkSafety = { [weak self] in self?.showNetworkSafetyWindow() }
         s.openMalwareInfo = { [weak self] in self?.showMalwareWindow() }
@@ -889,36 +887,6 @@ final class MenuBarController: NSObject {
         present(window)
     }
 
-    // MARK: - Top processes window
-
-    /// Open (or raise) the Top Processes window. While visible it registers as
-    /// a fast-tick consumer so the per-process sample (and the list) refresh
-    /// every couple of seconds.
-    private func showProcessesWindow() {
-        popover.performClose(nil)
-
-        if let existing = processesWindow {
-            present(existing)
-            return
-        }
-
-        let hosting = NSHostingController(rootView: DialogChrome { ProcessesView(
-            processes: processes, system: system,
-            onShowAllProcesses: { [weak self] in self?.open(.processes) }) })
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "Top Processes"
-        window.styleMask = [.titled, .closable]
-        window.setContentSize(hosting.view.fittingSize)
-        window.center()
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.tabbingMode = .disallowed
-        processesWindow = window
-
-        beginProcessesFastTick()
-        present(window)
-    }
-
     /// Wi-Fi / Network Safety — composes encryption / VPN / DNS / ARP / TLS /
     /// exposure / captive-portal checks into one verdict. From the Network screen.
     private func showNetworkSafetyWindow() {
@@ -961,18 +929,6 @@ final class MenuBarController: NSObject {
         guard let database, let record = try? database.fetchIncident(signature: identifier) else { return }
         openEvent(record)
     }
-
-    private func beginProcessesFastTick() {
-        guard !processesWindowConsumingFastTick else { return }
-        processesWindowConsumingFastTick = true
-        aggregator.addFastConsumer()
-    }
-
-    private func endProcessesFastTick() {
-        guard processesWindowConsumingFastTick else { return }
-        processesWindowConsumingFastTick = false
-        aggregator.removeFastConsumer()
-    }
 }
 
 // MARK: - Popover delegate
@@ -1012,9 +968,6 @@ extension MenuBarController: NSWindowDelegate {
             malwareWindow = nil
         } else if closing === mutedItemsWindow {
             mutedItemsWindow = nil
-        } else if closing === processesWindow {
-            endProcessesFastTick()
-            processesWindow = nil
         } else if closing === safetyWindow {
             safetyWindow = nil
         }

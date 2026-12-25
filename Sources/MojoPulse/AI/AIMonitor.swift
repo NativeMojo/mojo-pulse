@@ -210,12 +210,13 @@ final class AIReader: @unchecked Sendable {
     init() { table = ProcessTable(); watcher = FlowWatcher(table: table) }
     private let watcher: FlowWatcher
     private let lock = NSLock()
-    private var started = false, watching: Set<String> = [], namedAt = Date.distantPast
-    private var poll: Double { lock.withLock { watching.isEmpty ? Self.quietPoll : 1 } }
+    private var started = false, watching: [String: Double] = [:], namedAt = Date.distantPast
+    private var poll: Double { lock.withLock { watching.values.min() ?? Self.quietPoll } }
     var running: Bool { lock.withLock { started } }
 
-    /// Someone started or stopped looking. Read every second while anyone is.
-    func watch(_ who: String, _ on: Bool) { lock.withLock { if on { watching.insert(who) } else { watching.remove(who) } }; q.async { [self] in if running { watcher.setPoll(poll) } } }
+    /// Someone started or stopped looking. Read as often as the one who wants
+    /// it most.
+    func watch(_ who: String, _ on: Bool, every seconds: Double = 1) { lock.withLock { watching[who] = on ? seconds : nil }; q.async { [self] in if running { watcher.setPoll(poll) } } }
     func stop() { q.async { [self] in if running { watcher.stop(); lock.withLock { started = false } } } }
 
     func read(watched: Bool) async -> (Snapshot, ok: Bool, model: (name: String, memory: UInt64, since: Date?)?) {
@@ -225,7 +226,7 @@ final class AIReader: @unchecked Sendable {
             // A Mac always has some connection open, so silence means the feed is gone.
             if running { let r = watcher.reading(); if Date().timeIntervalSince(r.heardAt) < 60 { reading = r } }
             // Services move between addresses. Only worth following when an AI is in use.
-            if Date().timeIntervalSince(namedAt) > 900, !table.families().isEmpty || lock.withLock({ watching.contains("network") }) { namer.lookUpServices(); namedAt = Date() }
+            if Date().timeIntervalSince(namedAt) > 900, !table.families().isEmpty || lock.withLock({ watching["network"] != nil || watching["pin"] != nil }) { namer.lookUpServices(); namedAt = Date() }
             let s = Snapshot.build(table: table, reading: reading, namer: namer, meter: meter, folders: watched)
             var model: (name: String, memory: UInt64, since: Date?)?
             if watched, let o = s.engines.first(where: { $0.id == "ollama" && $0.running }), let m = Self.loadedModel() {

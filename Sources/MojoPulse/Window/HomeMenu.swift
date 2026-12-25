@@ -182,6 +182,7 @@ struct HomeMenu: View {
                 .accessibilityLabel("AI activity. \(ai.title). \(ai.text)")
         }
         vitals(r)
+        PinMenuRow(pins: s.pins).padding(.top, -5)
         places(r)
     }
 
