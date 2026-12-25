@@ -150,7 +150,7 @@ private extension HomeReading {
     @Test func rowsReadAsDrawn() {
         let r = home([port] + startup + [updates]).lines.rows
         #expect(r.map(\.title) == ["livekit-server is open to your network", "5 new startup items", "3 software updates"])
-        #expect(r.map(\.text) == ["3 ports, first seen Dec 16", "Redis, Postgres and 3 more", "Ready to install"])
+        #expect(r.map(\.text) == ["3 ports, first seen Dec 16", "Redis, Postgres and 3 more", "Ready to install from Apple"])
         let ai = HomeReading.row(AlertGroup(id: "x", incidents: [alert("ai.newPlace", ["name": "Codex", "sent": "240 MB"])]), now: now, calendar: cal)
         #expect(ai.title == "Codex is sending a lot of data")
         #expect(ai.text == "Over 240 MB to a new address in 10 minutes")

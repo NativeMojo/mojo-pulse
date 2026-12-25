@@ -13,6 +13,10 @@
 #   scripts/release.sh --major  --title "..." --notes-file notes.md
 #   scripts/release.sh --version 2.0.0 --title "..." --notes-file notes.md
 #
+# Pulse shows "What is new" before it updates. Write those lines in a file of
+# their own, one "- " line each and at most six, and pass it with --news-file.
+# Without it Pulse shows the first lists of the release notes.
+#
 # Add --dry-run to print every step (including the computed version and
 # parsed DMG/sha256) without touching git, GitHub, or the Homebrew tap.
 #
@@ -47,11 +51,12 @@ BUMP=""
 EXPLICIT_VERSION=""
 TITLE=""
 NOTES_FILE=""
+NEWS_FILE=""
 DRY_RUN=0
 
 usage() {
   cat <<'USAGE'
-Usage: scripts/release.sh (--patch|--minor|--major|--version X.Y.Z) --title "..." --notes-file <path> [--dry-run]
+Usage: scripts/release.sh (--patch|--minor|--major|--version X.Y.Z) --title "..." --notes-file <path> [--news-file <path>] [--dry-run]
 
   --patch          Bump X.Y.Z -> X.Y.(Z+1). Default choice for fixes/small changes.
   --minor          Bump X.Y.Z -> X.(Y+1).0. Only for a real new user-facing feature.
@@ -59,6 +64,7 @@ Usage: scripts/release.sh (--patch|--minor|--major|--version X.Y.Z) --title "...
   --version X.Y.Z  Use an explicit version instead of computing a bump.
   --title STR      GitHub release title.
   --notes-file P   Path to a file with the release notes body (Markdown).
+  --news-file P    What Pulse shows as "What is new", one "- " line each.
   --dry-run        Print every step without touching git/GitHub/Homebrew.
 USAGE
   exit 1
@@ -72,6 +78,7 @@ while [[ $# -gt 0 ]]; do
     --version) EXPLICIT_VERSION="${2:-}"; shift 2 ;;
     --title) TITLE="${2:-}"; shift 2 ;;
     --notes-file) NOTES_FILE="${2:-}"; shift 2 ;;
+    --news-file) NEWS_FILE="${2:-}"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage ;;
     *) echo "Unknown argument: $1"; usage ;;
@@ -81,6 +88,8 @@ done
 [[ -n "$BUMP" || -n "$EXPLICIT_VERSION" ]] || { echo "Must pass one of --patch/--minor/--major/--version"; usage; }
 [[ -n "$TITLE" ]] || { echo "Must pass --title"; usage; }
 [[ -n "$NOTES_FILE" && -f "$NOTES_FILE" ]] || { echo "Must pass --notes-file with an existing file"; usage; }
+NEWS_FILE="${NEWS_FILE:-$NOTES_FILE}"
+grep -qE '^[-*] ' "$NEWS_FILE" 2>/dev/null || { echo "No \"- \" lines in $NEWS_FILE: Pulse would have nothing to show under What is new"; exit 1; }
 
 run() {
   if [[ $DRY_RUN -eq 1 ]]; then
@@ -168,8 +177,11 @@ APPCAST_DIR="dist/appcast-$NEW_VERSION"
 run rm -rf "$APPCAST_DIR"
 run mkdir -p "$APPCAST_DIR"
 run cp "$DMG_PATH" "$APPCAST_DIR/"
+# Next to the DMG and with its name, so the feed carries it.
+run cp "$NEWS_FILE" "$APPCAST_DIR/$(basename "$DMG_PATH" .dmg).md"
 run .build/artifacts/sparkle/Sparkle/bin/generate_appcast \
   --ed-key-file "$SPARKLE_KEY_FILE" \
+  --embed-release-notes \
   --download-url-prefix "https://github.com/$GH_REPO/releases/download/$TAG/" \
   "$APPCAST_DIR"
 

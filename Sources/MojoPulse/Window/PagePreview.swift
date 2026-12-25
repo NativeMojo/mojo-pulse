@@ -150,6 +150,7 @@ import SwiftUI
         case (.history, let state) where !state.isEmpty: AlertPreviews.history(state, s)
         case (.alerts, let state) where !state.isEmpty: AlertPreviews.alerts(state, router, s)
         case (.settings, let state) where state.hasPrefix("share.") || state.hasPrefix("list."): SharePreviews.settings(state, router, s)
+        case (.settings, let state) where state.hasPrefix("update"): UpdatePreviews.show(state.split(separator: ".").dropFirst().first.map(String.init) ?? "", s.updater)
         case (.settings, "blocked"): SettingsPage.previewPermission = .denied
         case (.settings, "ask"): SettingsPage.previewPermission = .notDetermined
         case (.settings, "get"): MyMaestro.previewInstalled = false

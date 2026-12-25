@@ -37,6 +37,12 @@ import Foundation
         AlertLook.waiting = state == "wait"
         AlertLook.scene = AlertScene(network: "Home Wi-Fi", open: ["Docker"], update: at(12, 9, 0), uptime: state == "memory" ? 31.2 * 86400 : nil, reports: 3, isFirst: state == "serious")
         s.engine.memory.preview([])
+        if state.hasPrefix("update") {
+            _ = past(s, "", others)
+            s.engine.resume([updates]); router.alert = AlertsPage.update
+            UpdatePreviews.show(state.split(separator: ".").dropFirst().first.map(String.init) ?? "", s.updater)
+            return
+        }
         switch state {
         case "", "restart", "small", "memory", "port", "quiet", "serious", "nohistory", "empty":
             let now = past(s, state, others)

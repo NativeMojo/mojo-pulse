@@ -15,6 +15,7 @@ import SwiftUI
     var topProcesses: () -> Void = {}
     var share: () -> Void = {}
     var quit: () -> Void = {}
+    var update: (UpdateAct) -> Void = { _ in }
 }
 
 /// What the menu remembers while it is open. The menu bar owns it, because the
@@ -36,7 +37,7 @@ import SwiftUI
         let e = s.system.current.engines
         settle(neural: e.neuralActive, media: e.mediaActive, ai: s.ai.snapshot?.engines.contains(where: \.running) ?? false, plans: s.ai.hasPlans)
         s.ai.menuOpened()
-        s.networkInfo.refresh(); s.history.refresh()
+        s.networkInfo.refresh(); s.history.refresh(); s.updater.refresh()
         if s.settings.securityMonitoringEnabled, ports.readAt.map({ Date().timeIntervalSince($0) > 60 }) ?? true { ports.refresh() }
         Task { let found = await SecurityUpdates.read(); if updates != found { updates = found } }
         isOpen = true
@@ -66,6 +67,7 @@ struct HomeMenu: View {
     @ObservedObject private var ai: AIMonitor
     @ObservedObject private var ports: OpenPortsModel
     @ObservedObject private var memory: AlertMemory
+    @ObservedObject private var updater: Updater
     @State private var router = NetworkReading.Router.unknown
     @State private var allowed: Set<String> = []
     @State private var middle: CGFloat = 400
@@ -80,7 +82,7 @@ struct HomeMenu: View {
     init(s: PulseServices, model: HomeModel, actions: HomeActions) {
         self.s = s; self.model = model; self.actions = actions
         engine = s.engine; wifi = s.wifi; system = s.system; security = s.security; safety = s.networkSafety; processes = s.processes; sentinel = s.sentinel
-        peripherals = s.peripherals; history = s.history; metrics = s.metricHistory; info = s.networkInfo; settings = s.settings; ai = s.ai; ports = model.ports; memory = s.engine.memory
+        peripherals = s.peripherals; history = s.history; metrics = s.metricHistory; info = s.networkInfo; settings = s.settings; ai = s.ai; ports = model.ports; memory = s.engine.memory; updater = s.updater
     }
 
     // MARK: Reading the Mac
@@ -107,6 +109,7 @@ struct HomeMenu: View {
         r.processes = processes.current.count
         r.eventsToday = history.today
         r.vitals = vitals
+        r.update = updater.card; r.found = updater.log.found; r.version = Updater.version
         if model.showsAI {
             let blind = if case .failed = ai.feed { true } else { false }
             r.ai = .make(ai.snapshot, oddities: ai.oddities, learning: ai.isLearning, blind: blind, always: true)
@@ -237,9 +240,13 @@ struct HomeMenu: View {
     }
 
     @ViewBuilder private func alerts(_ r: HomeReading) -> some View {
-        let (rows, all) = r.rows()
-        if !rows.isEmpty {
+        let (rows, all) = r.rows(), update = r.homeUpdate()
+        if !rows.isEmpty || update != nil {
             PKCard {
+                if case .card(let t) = update {
+                    UpdateBox(text: t, open: { actions.update(.see) }, act: actions.update)
+                        .overlay(alignment: .bottom) { if !rows.isEmpty || r.quiet > 0 { Rectangle().fill(PK.line).frame(height: 1) } }
+                }
                 ForEach(rows) { a in
                     VStack(alignment: .leading, spacing: 0) {
                         Button { if let g = a.group { actions.openAlert(g.lead) } else { actions.open(.network) } } label: {
@@ -273,8 +280,22 @@ struct HomeMenu: View {
                     }
                     .buttonStyle(PKRowButtonStyle())
                 }
+                if case .line(let icon, let text, let button) = update { updateLine(icon, text, button, first: rows.isEmpty) }
             }
         }
+    }
+
+    /// Something else needs a look first, so Pulse's own news stays small.
+    private func updateLine(_ icon: String, _ text: String, _ button: UpdateCardText.Button?, first: Bool) -> some View {
+        HStack(spacing: 7) {
+            Button { actions.update(.see) } label: {
+                HStack(spacing: 7) { PKIcon(icon, size: 13).foregroundStyle(PK.blue); Text(text).font(.system(size: 12.5)).foregroundStyle(PK.ink2).lineLimit(1) }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if let button { Button(button.label) { actions.update(button.act) }.buttonStyle(.pkLink).accessibilityLabel("\(button.label), \(text)") }
+        }
+        .padding(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 10)).frame(height: 38)
+        .overlay(alignment: .top) { if !first { Rectangle().fill(PK.line).frame(height: 1) } }
     }
 
     /// The first step of an alert, without leaving the menu when that is possible.
@@ -292,7 +313,8 @@ struct HomeMenu: View {
 
     // MARK: Every alert
 
-    private func list(_ r: HomeReading) -> some View {
+    @ViewBuilder private func list(_ r: HomeReading) -> some View {
+        if case .card(let t) = r.homeUpdate(), r.waiting > r.groups.count { PKCard { UpdateBox(text: t, open: { actions.update(.see) }, act: actions.update) } }
         ForEach(r.groups.map { HomeListItem.make($0, scene: r.scene) }) { i in
             PKCard {
                 HStack(spacing: 11) {
@@ -501,7 +523,7 @@ struct HomeMenu: View {
 
 // MARK: - Small parts
 
-private struct HomeChevron: View {
+struct HomeChevron: View {
     var size: CGFloat
     var body: some View { Image(systemName: "chevron.right").font(.system(size: size, weight: .semibold)).foregroundStyle(PK.ink3).accessibilityHidden(true) }
 }

@@ -96,5 +96,8 @@
     <string>7K88YXbtEIGEBe791nn8ia6EqEeRYxjsNORyU1EL1Cc=</string>
     <key>SUEnableAutomaticChecks</key>
     <true/>
+    <!-- Check who made an update before opening it, so a forged file is never unpacked. -->
+    <key>SUVerifyUpdateBeforeExtraction</key>
+    <true/>
 </dict>
 </plist>

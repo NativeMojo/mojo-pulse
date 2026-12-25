@@ -325,10 +325,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // consent prompt — the gate the feature ships behind.
         self.downloadsWatch = DownloadsWatch(settings: settings, notifications: notifications)
 
-        // Auto-update (Sparkle). Holds the updater alive for the app's
-        // lifetime; the popover's "Check for Updates…" routes here.
+        // Pulse's own updates. It starts last, when it can say what it found.
         let updater = Updater()
         self.updater = updater
+        updater.isTesting = { [weak speedTest] in speedTest?.phase.isRunning ?? false }
+        updater.isOffline = { [weak reach] in reach?.state == .offline }
+        updater.tell = { [weak notifications] in notifications?.postUpdate($0) }
+        updater.untell = { [weak notifications] in notifications?.removeUpdate() }
 
         // AI tools: what they run and where they connect. Runs all day, so
         // the AI page can look back an hour the moment it opens.
@@ -379,9 +382,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         //      new reachability state within milliseconds, not seconds.
         //   2. NetworkInfo refresh on online transitions — new IP addresses
         //      ready before the user even opens the popover.
-        reach.onStateChange = { [weak aggregator, weak info] state in
+        reach.onStateChange = { [weak aggregator, weak info, weak updater] state in
             aggregator?.forceTick()
             if state == .online {
+                updater?.backOnline()
                 Task { @MainActor [weak info] in
                     info?.refreshLocal()
                     await info?.refreshPublic(force: true)
@@ -421,6 +425,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // sampled by then), so a risky incident resumed from the last session
         // re-confirms inside its grace window — or clears honestly.
         networkSafety.startAutoRecheck()
+        // Pulse closed itself for an update with its window open: open it again.
+        if updater.start() { menuBarController?.openUpdate() }
     }
 
     /// Services entry point — Finder right-click → Services → "Check with
@@ -445,6 +451,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        updater?.closing()
         netMonitor?.stop()
         signalAggregator?.stop()
         thermalCollector?.stop()

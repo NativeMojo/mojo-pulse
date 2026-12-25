@@ -62,6 +62,7 @@ if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--appcheck" {
 }
 
 #if DEBUG
+if let folder = UpdateTrial.folder { UpdateTrial.run(in: folder) }
 // `MojoPulse --render <folder> --db <copy of the database> [page …]` draws
 // pages of the Pulse window to image files and exits. Debug builds only.
 if CommandLine.arguments.count >= 5, CommandLine.arguments[1] == "--render" {

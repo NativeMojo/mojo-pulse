@@ -178,7 +178,7 @@ struct AlertText: Equatable {
                      then: ["Turn off what you do not know in Login Items. It stops running at the next login.", "Not sure? Search the web for its name before you remove it."], thenTitle: "If you do not know \(one ? "it" : "one")", when: when)
         case "system.updatesPending":
             let n = v("count") ?? "Some"
-            return t("\(n) software update\(n == "1" ? "" : "s")", "Ready to install",
+            return t("\(n) software update\(n == "1" ? "" : "s")", "Ready to install from Apple",
                      what: "\(n) update\(n == "1" ? " is" : "s are") ready to install from Apple.",
                      matters: "It helps. Updates usually fix known security holes, so install them soon.",
                      step: n == "1" ? "Install the update" : "Install the updates", "Save your work first. The Mac may restart.", when: "Found " + moment(lead.startedAt))

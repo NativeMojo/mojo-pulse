@@ -8,6 +8,7 @@ struct SettingsPage: View {
     @ObservedObject private var settings: Settings
     @ObservedObject private var login: LoginItem
     @ObservedObject private var sharing: OtherMacs
+    @ObservedObject private var updater: Updater
     /// macOS's own answer about notifications. nil until it is known.
     @State private var permission: UNAuthorizationStatus?
     @State private var testSent = false
@@ -17,9 +18,9 @@ struct SettingsPage: View {
     static var previewPermission: UNAuthorizationStatus?
     #endif
 
-    init(s: PulseServices) { self.s = s; settings = s.settings; login = s.loginItem; sharing = s.sharing }
+    init(s: PulseServices) { self.s = s; settings = s.settings; login = s.loginItem; sharing = s.sharing; updater = s.updater }
 
-    private var version: String { SettingsText.version(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) }
+    private var update: UpdateHeader { .make(version: Updater.version.nonEmpty, found: updater.log.found, phase: updater.phase, check: updater.check) }
     private var canTest: Bool { permission != .denied && permission != .notDetermined }
 
     var body: some View {
@@ -65,10 +66,10 @@ struct SettingsPage: View {
             VStack(alignment: .leading, spacing: 6) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Settings").font(.system(size: 24, weight: .semibold)).kerning(-0.6).accessibilityAddTraits(.isHeader)
-                    Text(version).font(.system(size: 12.5)).foregroundStyle(PK.ink2)
+                    Text(update.text).font(.system(size: 12.5)).foregroundStyle(PK.ink2)
                 }
                 HStack(spacing: 10) {
-                    PKTool("Check for updates", "arrow.down.to.line") { s.updater.checkForUpdates() }
+                    PKTool(update.button, update.icon, update.main ? .main : .plain, action: checkOrUpdate).disabled(!update.enabled)
                     PKTool(testSent ? "Sent" : "Send test alert", "bell", action: sendTest).disabled(testSent || !canTest)
                         .help(canTest ? "" : "Notifications are off for Mojo Pulse")
                 }
@@ -78,11 +79,19 @@ struct SettingsPage: View {
         .frame(height: 206, alignment: .top).frame(maxWidth: .infinity).clipped()
     }
 
+    /// The Alerts page shows how far the update is, and what to do if it stops.
+    private func checkOrUpdate() {
+        guard update.installs else { return updater.checkNow() }
+        updater.install()
+        router.open(.alerts) { $0.alert = AlertsPage.update }
+    }
+
     // MARK: Groups
 
     private var general: some View {
         HueSection("General", .aqua) {
             toggle("power", "Open at login", "Start Pulse when you log in.", Binding(get: { login.isEnabled || login.requiresApproval }, set: { login.set($0) }))
+            toggle("arrow.triangle.2.circlepath", "Let Pulse update itself", "While you are away. It then tells you what changed.", Binding(get: { updater.updatesItself }, set: { updater.updatesItself = $0 }))
             if login.requiresApproval {
                 row("exclamationmark.triangle", "macOS needs your approval", "Allow Mojo Pulse in Login Items.") {
                     Button("Open Login Items") { if let url = IncidentTemplates.loginItemsURL { NSWorkspace.shared.open(url) } }.buttonStyle(.pk)

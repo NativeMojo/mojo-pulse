@@ -31,6 +31,14 @@ import SwiftUI
             AlertPreviews.alerts("empty", router, s)
             s.engine.resume([Incident(category: .battery, severity: f.isAlmostEmpty ? .issue : .watch, detectorID: "charger", templateKey: f.isAlmostEmpty ? "battery.chargerCritical" : "battery.charger", context: ChargerDetector.context(b, f, .empty, Date()), signature: "battery:charger", startedAt: f.since)])
             reading = sample(s); reading!.vitals.battery = b; reading!.vitals.alerts = [.battery: f.isAlmostEmpty]
+        case let u where u.hasPrefix("update"):
+            // `update`, `update.get` … on a calm Mac; `updatebusy` … when something needs a look.
+            let busy = u.hasPrefix("updatebusy"), many = u.hasPrefix("updatemany")
+            AlertPreviews.alerts(busy ? "" : many ? "old" : "empty", router, s); reading = sample(s); reading!.eventsToday = busy ? 4 : 1
+            if reading!.groups.isEmpty { reading!.quiet = 0 }   // as the menu does
+            if many { reading!.groups = reading!.groups.filter { $0.place == .time }; model.listsAll = u.hasSuffix("all") }
+            UpdatePreviews.show(u.split(separator: ".").dropFirst().first.map(String.init) ?? "", s.updater)
+            reading!.update = s.updater.card; reading!.found = s.updater.log.found; reading!.version = Updater.version
         case "", "all", "offline", "nolink": AlertPreviews.alerts(["all", "offline", "nolink"].contains(state) ? "old" : "", router, s); reading = sample(s); model.listsAll = state == "all"
         default: return nil
         }
@@ -48,7 +56,7 @@ import SwiftUI
                 r.vitals.netIn = r.vitals.netIn.enumerated().map { MetricSample(timestamp: $1.timestamp, value: $0 < 38 ? $1.value : 0) }; r.vitals.netOut = r.vitals.netOut.enumerated().map { MetricSample(timestamp: $1.timestamp, value: $0 < 38 ? $1.value : 0) }
             default: break
             }
-            if state.hasPrefix("ai") || state.hasPrefix("plans") || state.hasPrefix("charger") {
+            if state.hasPrefix("ai") || state.hasPrefix("plans") || state.hasPrefix("charger") || (state.hasPrefix("update") && !state.hasPrefix("updatebusy")) {
                 func p(_ id: String, _ used: Int?, _ text: String, _ until: String? = nil) -> HomePlan { HomePlan(id: id, name: Engine.named(id)!.name, used: used, text: text, until: until) }
                 r.plans = [p("claude", 34, "resets 5:40 PM", "5:40 PM"), p("chatgpt", 61, "resets Friday", "Fri"), p("gemini", 12, "resets Monday", "Mon"), p("grok", 9, "resets Jan 20", "Jan 20")]
                 switch state {

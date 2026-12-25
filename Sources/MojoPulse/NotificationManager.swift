@@ -27,6 +27,8 @@ final class NotificationManager: NSObject {
     /// incident/test notifications, `"network.safety.<ssid>"` for the risky-
     /// Wi-Fi alert. MenuBarController wires this to open the matching window.
     var onOpen: ((String) -> Void)?
+    /// The button on the notification about a new Pulse.
+    var onUpdate: (() -> Void)?
 
     init(settings: Settings) {
         self.settings = settings
@@ -39,15 +41,19 @@ final class NotificationManager: NSObject {
         // a window is open, which is exactly when incidents tend to surface.
         center?.delegate = self
 
-        // The Downloads watcher's offer gets a "Check It" button. Incident
-        // notifications carry no category, so replacing the set is safe.
+        // The Downloads watcher's offer gets a "Check It" button, and Pulse's own
+        // update gets one too. Incident notifications carry no category, so
+        // replacing the set is safe.
         if let center {
             let check = UNNotificationAction(
                 identifier: Self.appCheckAction, title: "Check It", options: [.foreground])
             let offer = UNNotificationCategory(
                 identifier: Self.appCheckCategory, actions: [check],
                 intentIdentifiers: [], options: [])
-            center.setNotificationCategories([offer])
+            let update = UNNotificationCategory(
+                identifier: Self.update, actions: [UNNotificationAction(identifier: Self.updateAction, title: "Update now", options: [])],
+                intentIdentifiers: [], options: [])
+            center.setNotificationCategories([offer, update])
         }
     }
 
@@ -76,6 +82,28 @@ final class NotificationManager: NSObject {
             }
         }
     }
+
+    // MARK: A new version of Pulse
+
+    /// The notification, its category, and the row it opens on the Alerts page.
+    nonisolated private static let update = AlertsPage.update
+    nonisolated private static let updateAction = "pulse.update.now"
+
+    /// Said once for each version, without a sound.
+    func postUpdate(_ v: PulseVersion) {
+        guard let center, settings.notificationsEnabled else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Mojo Pulse \(v.short) is ready"
+        content.body = "It takes a few seconds. Pulse closes and opens again by itself."
+        content.interruptionLevel = .active
+        content.categoryIdentifier = Self.update
+        content.threadIdentifier = Self.update
+        center.add(UNNotificationRequest(identifier: Self.update, content: content, trigger: nil)) { error in
+            if let error { NSLog("MojoPulse: failed to post the update notification: \(error.localizedDescription)") }
+        }
+    }
+
+    func removeUpdate() { center?.removeDeliveredNotifications(withIdentifiers: [Self.update]) }
 
     /// Ask once at launch. If the user declines, posts simply no-op; the
     /// in-app menu-bar surface still works.
@@ -231,6 +259,11 @@ extension NotificationManager: UNUserNotificationCenterDelegate {
             Task { @MainActor in
                 NotificationCenter.default.post(name: .pulseAppCheck, object: URL(fileURLWithPath: path))
             }
+            completionHandler()
+            return
+        }
+        if response.actionIdentifier == Self.updateAction {
+            Task { @MainActor in self.onUpdate?() }
             completionHandler()
             return
         }

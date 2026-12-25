@@ -21,6 +21,8 @@ struct HomeReading {
     var ai: HomeStrip?
     /// nil when no AI here has a plan that can be read.
     var plans: [HomePlan]?
+    /// Pulse's own update, the version it is about, and the one running now.
+    var update: UpdateCard?, found: PulseVersion?, version = ""
 }
 
 // MARK: - The top of the menu
@@ -63,9 +65,9 @@ extension HomeReading {
         return "Checked \(AlertWords.ago(checkedAt, now: now))."
     }
 
-    var listTitle: String { groups.count == 1 ? "1 thing to review" : "\(groups.count) things to review" }
+    var listTitle: String { waiting == 1 ? "1 thing to review" : "\(waiting) things to review" }
     /// Kept for later: it does not make the Mac any less fine.
-    private var later: Int { groups.count - AlertGroup.pressing(groups) }
+    private var later: Int { waiting - AlertGroup.pressing(groups) }
 
     func head(now: Date = Date(), calendar: Calendar = .current) -> HomeHead {
         switch state {
@@ -120,14 +122,16 @@ extension HomeReading {
         }
         // What can wait shows only when nothing else does.
         if state != .clear { left.removeAll { $0.place == .time } }
-        let room = state == .serious ? 2 : 3 - (out.isEmpty ? 0 : 2), offline = !out.isEmpty
+        var room = state == .serious ? 2 : 3 - (out.isEmpty ? 0 : 2), offline = !out.isEmpty
+        // Pulse's own update has the first place, and the button to press.
+        if state == .clear, update != nil { room -= 1; offline = true }
         out += left.prefix(room).enumerated().map { n, g in
             var r = Self.row(g, scene: scene, now: now, calendar: calendar)
             // One thing to press first; the rest look calmer.
             r.button = AlertButton.menu(for: g, scene: scene).map { AlertButton($0.act, $0.label, n == 0 && !offline && state != .serious ? .main : .plain) }
             return r
         }
-        return (out, left.count > room ? groups.count : nil)
+        return (out, left.count > room ? waiting : nil)
     }
 
     private var connectionRow: HomeAlertRow {

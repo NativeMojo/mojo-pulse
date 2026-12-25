@@ -184,7 +184,8 @@ final class MenuBarController: NSObject {
                 performance: { [weak self] kind in self?.open(.performance) { $0.metric = kind } },
                 topProcesses: { [weak self] in self?.showProcessesWindow() },
                 share: { [weak self] in self?.showSharePicker() },
-                quit: { Self.confirmQuit() }
+                quit: { Self.confirmQuit() },
+                update: { [weak self] in self?.update($0) }
             ))
         )
 
@@ -253,6 +254,11 @@ final class MenuBarController: NSObject {
         // Clicking a delivered notification should take the user to the event
         // it was about — the same detail window an incident card opens.
         notifications.onOpen = { [weak self] identifier in self?.openFromNotification(identifier) }
+        notifications.onUpdate = { [weak updater] in updater?.install(fromBanner: true) }
+        updater.showFailure = { [weak self] in self?.openUpdate() }
+        updater.isWindowOpen = { [weak self] in self?.pulseWindow != nil }
+        // Any window counts, also one waiting in the Dock.
+        updater.isInFront = { [weak self] in self?.popover.isShown == true || NSApp.windows.contains { $0.styleMask.contains(.titled) && ($0.isVisible || $0.isMiniaturized) } }
 
         // Internal card actions (mojopulse:// action URLs): incident cards
         // deep in the view tree post a notification instead of threading a
@@ -705,6 +711,16 @@ final class MenuBarController: NSObject {
         present(window)
     }
 
+    func openUpdate() { open(.alerts) { $0.alert = AlertsPage.update } }
+
+    private func update(_ act: UpdateAct) {
+        switch act {
+        case .see: openUpdate()
+        case .disk: open(.disk)
+        default: UpdateDo.run(act, updater)
+        }
+    }
+
     /// Pages that show live numbers sample faster while they are on screen.
     private func enter(_ page: PulsePage) {
         if [.processes, .performance, .activity, .thermal, .network, .battery].contains(page), !pulseWindowConsumingFastTick {
@@ -933,6 +949,7 @@ final class MenuBarController: NSObject {
     /// Network Safety instead, since it isn't backed by an incident. Anything
     /// unrecognized (e.g. a "Test notification") is silently ignored.
     private func openFromNotification(_ identifier: String) {
+        if identifier == AlertsPage.update { return openUpdate() }
         if let active = engine.activeIncidents.first(where: { $0.signature == identifier }) {
             openEvent(IncidentRecord(active))
             return

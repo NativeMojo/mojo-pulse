@@ -10,12 +10,15 @@ struct AlertsPage: View {
     @ObservedObject private var engine: DetectorEngine
     @ObservedObject private var security: SecurityCollector
     @ObservedObject private var memory: AlertMemory
+    @ObservedObject private var updater: Updater
     @State private var selected: String?
 
     /// The row of everything Pulse dealt with itself.
     static let quiet = "quiet"
+    /// Pulse's own update. Its notification has the same name.
+    nonisolated static let update = "pulse.update"
 
-    init(s: PulseServices) { self.s = s; engine = s.engine; security = s.security; memory = s.engine.memory }
+    init(s: PulseServices) { self.s = s; engine = s.engine; security = s.security; memory = s.engine.memory; updater = s.updater }
 
     private var groups: [AlertGroup] { AlertGroup.make(engine.activeIncidents) }
     private var stillChecking: Bool {
@@ -26,24 +29,27 @@ struct AlertsPage: View {
     }
 
     var body: some View {
-        let groups = groups, kept = memory.failed ? [] : memory.kept(now: Date()), count = kept.reduce(0) { $0 + $1.events.count }, waiting = groups.isEmpty && stillChecking
-        PKPage("Alerts", waiting ? "Checking" : AlertGroup.summary(groups), flush: true, tools: {
+        let groups = groups, kept = memory.failed ? [] : memory.kept(now: Date()), count = kept.reduce(0) { $0 + $1.events.count }, update = updater.card
+        let waiting = groups.isEmpty && update == nil && stillChecking, open = open(groups, update, count)
+        PKPage("Alerts", waiting ? "Checking" : groups.isEmpty && waits(update) ? "Nothing needs you now" : AlertGroup.summary(groups), flush: true, tools: {
             PKTool("Allowed items", "checkmark") { s.openIgnoredItems() }
             PKTool("Alert settings", "bell") { router.open(.settings) }
         }) {
             GeometryReader { g in
                 HStack(spacing: 0) {
-                    if waiting || !groups.isEmpty || count > 0 {
-                        list(groups, count, waiting).frame(width: g.size.width >= 760 ? 262 : 232)
+                    if waiting || !groups.isEmpty || count > 0 || update != nil {
+                        list(groups, update, count, waiting, open).frame(width: g.size.width >= 760 ? 262 : 232)
                         Rectangle().fill(PK.line).frame(width: 1)
                     }
                     Group {
                         if waiting {
                             AlertCenter("clock", .neutral, "Checking this Mac", "Pulse is comparing what it sees with this Mac\u{2019}s history. This takes a few seconds.") {}
-                        } else if selected == Self.quiet, count > 0 {
+                        } else if open == Self.quiet {
                             AlertQuietView(s: s, memory: memory, sharing: s.sharing, kept: kept, count: count)
-                        } else if let open = groups.first(where: { $0.id == selected }) ?? groups.first {
-                            AlertDetail(s: s, group: open, memory: memory, sharing: s.sharing).id(open.id)
+                        } else if open == Self.update, let update {
+                            UpdateDetail(updater: updater, card: update)
+                        } else if let group = groups.first(where: { $0.id == open }) {
+                            AlertDetail(s: s, group: group, memory: memory, sharing: s.sharing).id(group.id)
                         } else { empty(count) }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -53,14 +59,24 @@ struct AlertsPage: View {
         .kept("alert", $selected)
         .onChange(of: router.alert, initial: true) { _, signature in
             guard let signature else { return }
-            if signature == Self.quiet { selected = Self.quiet } else if let g = groups.first(where: { $0.incidents.contains { $0.signature == signature } }) { selected = g.id }
+            if signature == Self.quiet || signature == Self.update { selected = signature } else if let g = groups.first(where: { $0.incidents.contains { $0.signature == signature } }) { selected = g.id }
             router.alert = nil
         }
         .onChange(of: groups.map(\.id)) { old, new in
             // The open alert ended or was dealt with: move to the one that took its place.
-            guard let was = selected ?? old.first, was != Self.quiet, !new.contains(was) else { return }
+            // With nothing chosen the first of the list is open anyway.
+            guard let was = selected, was != Self.quiet, was != Self.update, !new.contains(was) else { return }
             selected = new.isEmpty ? nil : new[min(old.firstIndex(of: was) ?? 0, new.count - 1)]
         }
+    }
+
+    private func waits(_ update: UpdateCard?) -> Bool { switch update { case nil, .done: false; default: true } }
+
+    /// The row that is open: the chosen one while it is there, otherwise the first of the list.
+    private func open(_ groups: [AlertGroup], _ update: UpdateCard?, _ count: Int) -> String? {
+        if let selected, selected == Self.quiet ? count > 0 : selected == Self.update ? update != nil : groups.contains(where: { $0.id == selected }) { return selected }
+        if waits(update), AlertGroup.pressing(groups) == 0 { return Self.update }
+        return groups.first?.id ?? (update == nil ? nil : Self.update)
     }
 
     private func empty(_ count: Int) -> some View {
@@ -72,7 +88,7 @@ struct AlertsPage: View {
 
     // MARK: The list
 
-    private func list(_ groups: [AlertGroup], _ count: Int, _ waiting: Bool) -> some View {
+    private func list(_ groups: [AlertGroup], _ update: UpdateCard?, _ count: Int, _ waiting: Bool, _ open: String?) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 3) {
                 if waiting {
@@ -80,21 +96,22 @@ struct AlertsPage: View {
                     ForEach(0..<3, id: \.self) { _ in placeholder }
                 }
                 ForEach(AlertGroup.Place.allCases, id: \.self) { place in
-                    let mine = groups.filter { $0.place == place }
-                    if !mine.isEmpty {
+                    let mine = groups.filter { $0.place == place }, updates = place == .time && waits(update)
+                    if !mine.isEmpty || updates {
                         heading(place.title)
+                        if updates, let update { updateRow(update, open) }
                         ForEach(mine) { g in
                             let text = AlertText.make(g)
-                            row(g.id, g.icon, g.tone, text.row, text.sub, on: g.id == (selected ?? groups.first?.id)).help(text.title)
+                            row(g.id, g.icon, g.tone, text.row, text.sub, on: g.id == open).help(text.title)
                                 .accessibilityLabel("\(g.isSerious ? "Serious. " : "")\(text.row), \(text.sub)")
                                 .contextMenu { AlertMenu(engine: engine, incidents: g.incidents) }
                         }
                     }
                 }
-                if count > 0 {
-                    heading("Handled by Pulse")
-                    row(Self.quiet, "checkmark", .ok, AlertQuietRow.short(count), "Normal for this Mac", on: selected == Self.quiet)
-                }
+                let done = update != nil && !waits(update)
+                if count > 0 || done { heading("Handled by Pulse") }
+                if done, let update { updateRow(update, open) }
+                if count > 0 { row(Self.quiet, "checkmark", .ok, AlertQuietRow.short(count), "Normal for this Mac", on: open == Self.quiet) }
             }
             .padding(EdgeInsets(top: 2, leading: 12, bottom: 12, trailing: 12))
         }
@@ -112,10 +129,15 @@ struct AlertsPage: View {
         .padding(.horizontal, 11).padding(.vertical, 9).accessibilityHidden(true)
     }
 
-    private func row(_ id: String, _ icon: String, _ tone: PKTone, _ title: String, _ sub: String, on: Bool) -> some View {
+    private func updateRow(_ card: UpdateCard, _ open: String?) -> some View {
+        let r = UpdateRow.make(card, found: updater.log.found)
+        return row(Self.update, r.icon, .ok, r.title, r.sub, on: open == Self.update, look: r.look)
+    }
+
+    private func row(_ id: String, _ icon: String, _ tone: PKTone, _ title: String, _ sub: String, on: Bool, look: UpdateCardText.Look? = nil) -> some View {
         Button { selected = id } label: {
             HStack(spacing: 11) {
-                PKTile(icon, tone)
+                UpdateTile(icon, look ?? .tone(tone), size: 30)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(PK.ink).lineLimit(2)
                     Text(sub).font(.system(size: 12)).foregroundStyle(PK.ink2).lineLimit(1)
@@ -352,7 +374,7 @@ extension AlertScene {
 
 // MARK: - The parts of an alert
 
-private struct AlertHead: View {
+struct AlertHead: View {
     let icon: String, tone: PKTone, title: String, sub: String
     init(_ icon: String, _ tone: PKTone, _ title: String, _ sub: String) { self.icon = icon; self.tone = tone; self.title = title; self.sub = sub }
     var body: some View {
@@ -367,10 +389,12 @@ private struct AlertHead: View {
 }
 
 /// The one thing to do first, tinted by how much it matters.
-private struct AlertFirst<Buttons: View>: View {
+struct AlertFirst<Buttons: View>: View {
     let tone: PKTone, title: String, text: String, hasButtons: Bool
+    /// Says something else than how much it matters.
+    var says: String?
     @ViewBuilder var buttons: Buttons
-    private var label: String { switch tone { case .serious: "Do this now"; case .ok: "Most likely fine"; default: "Do this first" } }
+    private var label: String { says ?? { switch tone { case .serious: "Do this now"; case .ok: "Most likely fine"; default: "Do this first" } }() }
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
@@ -719,7 +743,7 @@ private struct AlertValue: Layout {
 }
 
 /// As many equal columns as fit, at least 150 points wide.
-private struct AlertColumns: Layout {
+struct AlertColumns: Layout {
     private let gap = CGSize(width: 18, height: 8)
     private func place(_ width: CGFloat, _ subviews: Subviews) -> (frames: [CGRect], height: CGFloat) {
         let n = max(1, min(subviews.count, Int((width + gap.width) / (150 + gap.width)))), w = (width - CGFloat(n - 1) * gap.width) / CGFloat(n)
@@ -738,7 +762,7 @@ private struct AlertColumns: Layout {
 }
 
 /// Buttons in a row that wrap when the page is narrow.
-private struct AlertFlow: Layout {
+struct AlertFlow: Layout {
     var spacing: CGFloat
     private func place(_ width: CGFloat, _ subviews: Subviews) -> (points: [CGPoint], size: CGSize) {
         var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0, points: [CGPoint] = []
