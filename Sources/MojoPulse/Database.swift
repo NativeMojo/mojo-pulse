@@ -1033,6 +1033,21 @@ final class Database: @unchecked Sendable {
         }
     }
 
+    /// Everything the user ever answered, by signature, oldest first.
+    func fetchAnswers() throws -> [String: [AlertMemory.Answer]] {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT signature, feedback, ts FROM incident_feedback ORDER BY ts;", -1, &stmt, nil) == SQLITE_OK else {
+            throw DBError.prepareFailed
+        }
+        defer { sqlite3_finalize(stmt) }
+        var out: [String: [AlertMemory.Answer]] = [:]
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let s = sqlite3_column_text(stmt, 0), let f = IncidentFeedback(rawValue: Int(sqlite3_column_int(stmt, 1))) else { continue }
+            out[String(cString: s), default: []].append(.init(feedback: f, at: Date(timeIntervalSince1970: TimeInterval(sqlite3_column_int64(stmt, 2)))))
+        }
+        return out
+    }
+
     /// Upsert a suppression entry. Pass `.distantFuture` for mute-forever.
     /// `ackedAt` is non-nil for Dismiss acknowledgments (piercable), nil for
     /// explicit mute rules.
@@ -1298,8 +1313,8 @@ final class DatabaseFeedbackStore: FeedbackStore {
         try? database.insertFeedback(signature: signature, feedback: feedback, ts: now)
 
         switch feedback {
-        case .muted1h:
-            let until = now.addingTimeInterval(3600)
+        case .muted1h, .muted1d:
+            let until = now.addingTimeInterval(feedback == .muted1h ? 3600 : 24 * 3600)
             cache[signature] = Rule(until: until, ackedAt: nil)
             try? database.setSuppression(signature: signature, until: until)
         case .mutedForever:

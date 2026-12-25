@@ -401,22 +401,28 @@ final class UnexpectedListenerDetector: MultiDetector {
             if let path = lead.path { context["path"] = path }
             if let pid = lead.pid { context["pid"] = String(pid) }
             if let cmd = lead.command { context["cmd"] = cmd }
+            if let script = lead.scriptPath {
+                context["script"] = script
+                if let root = AlertSubject.root(script) { context["project"] = (root as NSString).lastPathComponent }
+            }
+            // On Wi-Fi anyone can join it is a different question, with its own
+            // answer: allowing it at home does not allow it here.
+            if onRiskyNetwork { context["away"] = signals.wifi.ssid ?? "1" }
             context["iface"] = members.contains(where: \.bindsAllInterfaces) ? "all interfaces" : "a LAN address"
             // The concrete fix, when the command visibly carries the 0.0.0.0.
             if members.contains(where: { $0.command?.contains("0.0.0.0") == true }) { context["fix"] = "1" }
 
             let name = lead.process.lowercased()
+            let home = "security:listeners:\(djb2(key))", allowed = onRiskyNetwork && isIgnored(home, signals.timestamp)
             let isDevRuntime = Self.devRuntimes.contains { name.hasPrefix($0) }
 
             return Incident(
                 category: .security,
-                severity: onRiskyNetwork ? .issue : .watch,
+                severity: onRiskyNetwork && !allowed ? .issue : .watch,
                 detectorID: id,
-                // Same signature either way, so an existing "Always ignore"
-                // survives the template/severity flip.
                 templateKey: isDevRuntime ? "security.devServerExposed" : "security.unexpectedListener",
                 context: context,
-                signature: "security:listeners:\(djb2(key))",
+                signature: onRiskyNetwork ? "security:listeners:away:\(djb2(key))" : home,
                 startedAt: signals.timestamp,
                 reopenWindow: Self.reopenWindow
             )

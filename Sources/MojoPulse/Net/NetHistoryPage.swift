@@ -92,7 +92,7 @@ struct NetHistoryPage: View {
     }
 }
 extension NetFacts {
-    /// "today at 3:12 AM", "yesterday at 9:40 PM", "on 12 Dec"
+    /// "today at 3:12 AM", "yesterday at 9:40 PM", "on Dec 12"
     static func at(_ d: Date, now: Date) -> String {
         let c = Calendar.current; if c.isDate(d, inSameDayAs: now) { return "today at \(NetText.clock(d))" }
         if let y = c.date(byAdding: .day, value: -1, to: now), c.isDate(d, inSameDayAs: y) { return "yesterday at \(NetText.clock(d))" }

@@ -60,7 +60,7 @@ final class AIPageTests: XCTestCase {
         let g = AlertGroup.make(AIDetector().evaluateAll(signals: s)); XCTAssertEqual(g.count, 2)
         let place = AlertText.make(g[0]), tool = AlertText.make(g[1])
         XCTAssertEqual(place.title, AIFacts.title(o)); XCTAssertEqual(place.row, "python is sending a lot"); XCTAssertEqual(tool.title, "Codex added a tool, computer-use"); XCTAssertEqual(tool.what, "Codex can now see and control the screen with it.")
-        XCTAssertEqual(AlertButton.row(for: g[0], live: nil).map(\.label), ["See AI activity", "Allow", "Dismiss", "Remind me in 1 hour"]); XCTAssertEqual(AlertButton.row(for: g[1], live: nil).first?.label, "See access")
+        XCTAssertEqual((AlertButton.first(for: g[0]) + AlertButton.foot(for: g[0])).map(\.label), ["See AI activity", "Allow", "Remind me in 1 hour", "Dismiss"]); XCTAssertEqual(AlertButton.first(for: g[1]).first?.label, "See access")
     }
     func testNewTodayLeavesOutTheFirstDayAndOldPlaces() {
         let list = [seen(.tool, "chatgpt", "new", ago: 60), seen(.place, "claude", "A", ago: 60), seen(.place, "grok", "A", ago: 9e5), seen(.tool, "claude", "old", ago: 9e5)]
@@ -197,7 +197,7 @@ final class AIPageTests: XCTestCase {
         XCTAssertEqual(all.groups.last?.id, AIProcessList.helpers); XCTAssertTrue(zip(all.groups.dropLast(), all.groups.dropLast().dropFirst()).allSatisfy { $0.memory >= $1.memory })
         XCTAssertEqual(all.groups.reduce(0) { $0 + $1.memory }, e.memory, "the groups add up to the total")
         func found(_ q: String) -> Int { AIProcessList.make(e, lines: [], query: q, working: work).rows.count }
-        XCTAssertEqual(found("48213"), 1); XCTAssertEqual(found(" PYTHON "), 27); XCTAssertGreaterThan(found("mverify"), 5); XCTAssertEqual(found("postgres"), 0); XCTAssertEqual(found("itself"), 52)
+        XCTAssertEqual(found("48213"), 1); XCTAssertEqual(found(" PYTHON "), 27); XCTAssertGreaterThan(found("shop-app"), 5); XCTAssertEqual(found("postgres"), 0); XCTAssertEqual(found("itself"), 52)
     }
     func testConnectionList() {
         let s = AISample.snapshot(), e = s.engines[0], c = AIContext(snap: s), all = AIConnectionList.make(e, c), sent = s.lines(of: "claude").reduce(Bytes()) { $0 + $1.total }

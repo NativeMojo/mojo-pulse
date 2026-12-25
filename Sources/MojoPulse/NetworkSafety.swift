@@ -12,6 +12,8 @@ struct SafetyCheck: Identifiable, Sendable {
     let title: String
     let detail: String
     let status: SafetyStatus
+    /// It looked like an attack at first sight, and is not one.
+    var lookedOdd = false
     var id: String { kind.rawValue }
     /// Active-interception checks — a failure here means the verdict is Risky.
     var isAttackSignal: Bool { kind == .dns || kind == .arp || kind == .tls }
@@ -41,6 +43,8 @@ final class NetworkSafetyModel: ObservableObject {
     /// Called on the main actor after each completed evaluation — the controller
     /// uses it to record the network visit and fire a join notification.
     var onReport: ((NetworkSafetyReport) -> Void)?
+    /// Whether this network's router just changed its hardware address.
+    var routerChanged: () -> Bool = { false }
 
     private let wifi: WiFiCollector
     private let security: SecurityCollector
@@ -65,9 +69,16 @@ final class NetworkSafetyModel: ObservableObject {
         let snap = wifi.current
         let exposed = security.current.exposedServices
         let egress = networkInfo.egress
+        let changed = routerChanged(), confirmed = report?.verdict == .risky && report?.ssid == snap.ssid
         lastSSID = snap.ssid
         task = Task { [weak self] in
-            let r = await NetworkSafetyEngine.evaluate(wifi: snap, exposed: exposed, egress: egress)
+            var r = await NetworkSafetyEngine.evaluate(wifi: snap, exposed: exposed, egress: egress, routerChanged: changed)
+            // One failed lookup or half-loaded login page is not an attack. Say so
+            // only when it is still there a moment later.
+            if r.verdict == .risky, !confirmed, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(8))
+                if !Task.isCancelled { r = await NetworkSafetyEngine.evaluate(wifi: snap, exposed: exposed, egress: egress, routerChanged: changed) }
+            }
             guard let self, !Task.isCancelled else { return }
             self.report = r
             self.isChecking = false
@@ -134,13 +145,13 @@ final class NetworkSafetyModel: ObservableObject {
 /// the main thread; the blocking bits (getaddrinfo, arp) are fine there.
 enum NetworkSafetyEngine {
     static func evaluate(wifi: WiFiSnapshot, exposed: [ExposedService],
-                         egress: GeoInfo? = nil) async -> NetworkSafetyReport {
+                         egress: GeoInfo? = nil, routerChanged: Bool = false) async -> NetworkSafetyReport {
         let enc = encryptionCheck(wifi)
         let vpn = vpnCheck(wifi, egress: egress)
         let exposure = exposureCheck(exposed)
 
         async let dns = dnsCheck()
-        async let arp = arpCheck()
+        async let arp = arpCheck(routerChanged: routerChanged)
         async let tls = tlsCheck()
         async let portal = captivePortalCheck()
 
@@ -290,35 +301,36 @@ enum NetworkSafetyEngine {
                            detail: "Normal — lookups resolve correctly and unknown domains fail.", status: .pass)
     }
 
-    /// ARP: flag if the router's MAC is shared by another IP (classic ARP-spoof
-    /// man-in-the-middle fingerprint). Unprivileged read of the kernel ARP cache.
-    private static func arpCheck() -> SafetyCheck {
+    /// The router's hardware address, and who else answers with it.
+    private static func arpCheck(routerChanged: Bool) -> SafetyCheck {
         guard let gw = ARPCollector.defaultGateway(),
               let out = Shell.run("/usr/sbin/arp", ["-an"]) else {
             return SafetyCheck(kind: .arp, title: "Gateway / ARP",
                                detail: "Couldn't read the ARP table.", status: .info)
         }
-        var macToIPs: [String: Set<String>] = [:]
+        var owners: [String: String] = [:]
         for line in out.split(separator: "\n") {
-            guard let ipR = line.range(of: "("), let ipE = line.range(of: ") at "),
-                  let macStart = line.range(of: ") at ")?.upperBound else { continue }
-            let ip = String(line[ipR.upperBound..<ipE.lowerBound])
-            let rest = line[macStart...]
-            let mac = String(rest.prefix { $0.isHexDigit || $0 == ":" })
-            guard mac.contains(":"), !mac.isEmpty else { continue }   // skip "(incomplete)"
-            macToIPs[mac.lowercased(), default: []].insert(ip)
+            if let (ip, mac) = ARPCollector.parseARP(String(line)), mac != "(incomplete)" { owners[ip] = mac }
         }
-        guard let gwMAC = macToIPs.first(where: { $0.value.contains(gw) })?.key else {
-            return SafetyCheck(kind: .arp, title: "Gateway / ARP",
-                               detail: "Router MAC not yet resolved.", status: .info)
+        return arpCheck(gateway: gw, owners: owners, routerChanged: routerChanged)
+    }
+
+    /// A device that pretends to be the router answers for the router's address
+    /// and for its own, so the two share one hardware address. That alone proves
+    /// nothing: guest Wi-Fi that keeps guests apart answers for everyone with the
+    /// router's address, and many routers have two addresses. It is an attack only
+    /// when the router's hardware address also changed under us.
+    static func arpCheck(gateway: String, owners: [String: String], routerChanged: Bool) -> SafetyCheck {
+        func check(_ detail: String, _ status: SafetyStatus) -> SafetyCheck { SafetyCheck(kind: .arp, title: "Gateway / ARP", detail: detail, status: status) }
+        func odd(_ detail: String) -> SafetyCheck { var c = check(detail, .pass); c.lookedOdd = true; return c }
+        guard let mac = owners[gateway] else { return check("Router MAC not yet resolved.", .info) }
+        let shared = owners.filter { $0.value == mac && $0.key != gateway && ARPCollector.classify($0.value) != .multicast }.keys.sorted()
+        if shared.isEmpty { return check("Stable — the router's MAC is unique; no spoofing detected.", .pass) }
+        if shared.count >= 3 { return odd("This network keeps its guests apart, so the router answers for everyone. Normal for hotels and guest Wi-Fi.") }
+        if routerChanged {
+            return check("Another device (\(shared.joined(separator: ", "))) shares the router's MAC — possible ARP spoofing.", .fail)
         }
-        let sharedWith = macToIPs[gwMAC]?.subtracting([gw]) ?? []
-        if !sharedWith.isEmpty {
-            return SafetyCheck(kind: .arp, title: "Gateway / ARP",
-                               detail: "Another device (\(sharedWith.sorted().joined(separator: ", "))) shares the router's MAC — possible ARP spoofing.", status: .fail)
-        }
-        return SafetyCheck(kind: .arp, title: "Gateway / ARP",
-                           detail: "Stable — the router's MAC is unique; no spoofing detected.", status: .pass)
+        return odd("The router also answers at \(shared.joined(separator: ", ")). Many routers have two addresses.")
     }
 
     /// TLS interception: connect to a stable HTTPS host and inspect the trust

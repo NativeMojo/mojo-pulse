@@ -44,6 +44,11 @@ struct ProcInfo: Sendable, Equatable, Identifiable {
     }
 }
 
+extension ProcInfo {
+    /// The app the user knows it by: a helper has the name of its app.
+    var appName: String { LaunchAttribution.outermostAppName(path) ?? name }
+}
+
 /// One process TREE folded to its root — Chrome plus its 100 helpers as a
 /// single "Google Chrome" entry, the same fold the All Processes explorer
 /// does. `root` is the tree's top process (under launchd), which is what a
@@ -365,7 +370,7 @@ enum LaunchAttribution {
     /// The OUTERMOST .app bundle name on a path — helpers nested inside an
     /// app ("…/Claude.app/…/Claude Helper (Plugin).app/…") roll up to the
     /// app the user actually knows.
-    private static func outermostAppName(_ path: String) -> String? {
+    static func outermostAppName(_ path: String) -> String? {
         guard path.hasPrefix("/") else { return nil }
         return path.split(separator: "/").first { $0.hasSuffix(".app") }
             .map { String($0.dropLast(4)) }

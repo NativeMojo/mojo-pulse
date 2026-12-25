@@ -173,7 +173,8 @@ enum PortsReport {
         let sharing = row.ports.filter { SecurityScanner.sharingPorts[$0] != nil }.map { "security:exposed:\($0)" }
         let mine = listeners.filter { row.ports.contains($0.port) && (row.processes.contains($0.process) || row.paths.contains($0.path ?? "")) }
         let known = sharing.map { [$0] } + mine.map { l in
-            ["security:listeners:\(djb2(ToolIdentity.listenerKey(process: l.process, path: l.path, command: l.command, scriptPath: l.scriptPath)))",
+            let key = djb2(ToolIdentity.listenerKey(process: l.process, path: l.path, command: l.command, scriptPath: l.scriptPath))
+            return ["security:listeners:\(key)", "security:listeners:away:\(key)",
              "security:listener:\(l.process):\(l.port)"]
         }
         let active = Set(incidents.map(\.signature))

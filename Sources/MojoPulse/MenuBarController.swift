@@ -179,6 +179,8 @@ final class MenuBarController: NSObject {
             rootView: HomeMenu(s: services, model: home, actions: HomeActions(
                 open: { [weak self] in self?.open($0) },
                 openAlert: { [weak self] incident in self?.open(.alerts) { $0.alert = incident.signature } },
+                openQuiet: { [weak self] in self?.open(.alerts) { $0.alert = AlertsPage.quiet } },
+                openTest: { [weak self] in self?.open(.network) { $0.overview.tab = .test } },
                 performance: { [weak self] kind in self?.open(.performance) { $0.metric = kind } },
                 topProcesses: { [weak self] in self?.showProcessesWindow() },
                 share: { [weak self] in self?.showSharePicker() },
@@ -339,7 +341,8 @@ final class MenuBarController: NSObject {
     private func render() {
         guard let button = statusItem.button else { return }
 
-        let topIncident = engine.activeIncidents.first
+        // What can wait does not color the menu bar.
+        let topIncident = AlertGroup.make(engine.activeIncidents).first { $0.place < .time }?.lead
         let severity = topIncident?.severity
         let label = topIncident?.category.shortLabel
 

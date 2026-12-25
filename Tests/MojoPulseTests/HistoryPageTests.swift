@@ -17,7 +17,7 @@ private func log(_ r: [IncidentRecord], _ f: HistoryFilter = .all, search: Strin
 
     @Test func buildsShareARow() {
         let l = log(sample), today = l.days[0]
-        #expect(l.days.map(\.title) == ["Today", "Yesterday", "Thu, 10 Dec"])
+        #expect(l.days.map(\.title) == ["Today", "Yesterday", "Thu, Dec 10"])
         #expect(today.rows.map(\.title) == ["Builds used a lot of CPU", "Unknown device joined"])
         #expect(today.rows[0].sub == "rustc and clang, started by cargo")
         #expect(today.rows[0].trail == "14 times, longest 48 sec")

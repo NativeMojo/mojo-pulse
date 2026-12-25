@@ -76,6 +76,8 @@ enum IncidentFeedback: Int, Sendable, Codable {
     /// Legacy "It's real" acknowledgment. No longer offered in the UI; the
     /// case stays so old feedback rows still decode.
     case confirmed = 4
+    /// "Remind me tomorrow"
+    case muted1d = 5
 }
 
 // MARK: - Incident
@@ -136,7 +138,20 @@ struct Incident: Identifiable, Sendable, Hashable {
     enum ContextKey {
         static let content = "content_keys"
         static let exactSignature = "exact_sig"
+        /// The user was told, or why not.
+        static let told = "told", quiet = "quiet"
+        /// Seconds it really went on.
+        static let busy = "busy"
+        /// What the user did about it, and when.
+        static let did = "did", didAt = "did_at"
+        static let kept = [told, did, didAt, busy]
+        /// Worth a banner although it is not a danger: no internet, a full
+        /// memory, a Mac that restarted by itself.
+        static let loud = "loud"
     }
+
+    /// Reaches the user even when Pulse is not open.
+    var isLoud: Bool { severity == .issue || context[ContextKey.loud] != nil }
 
     static func contentKeys(_ context: [String: String]) -> [String] {
         context[ContextKey.content]?.split(separator: ",").map(String.init) ?? []

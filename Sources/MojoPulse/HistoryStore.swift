@@ -17,7 +17,7 @@ import Foundation
 final class HistoryStore: ObservableObject {
     @Published private(set) var recent: [IncidentRecord] = []
     @Published private(set) var all: [IncidentRecord] = []
-    /// Events since midnight; nil when that could not be read.
+    /// Lines on the History page since midnight; nil when that could not be read.
     @Published private(set) var today: Int?
     /// The last read did not work, so an empty list means "unknown", not "nothing".
     @Published private(set) var failed = false
@@ -54,15 +54,17 @@ final class HistoryStore: ObservableObject {
             today = nil
             return
         }
-        today = try? database.countIncidents(since: Calendar.current.startOfDay(for: Date()))
         do {
-            let rows = try database.fetchRecentIncidents(limit: loadsFullLog ? Self.fullLimit : popoverLimit)
+            let count = try database.countIncidents(since: Calendar.current.startOfDay(for: Date()))
+            let rows = try database.fetchRecentIncidents(limit: loadsFullLog ? Self.fullLimit : max(popoverLimit, count))
+            // Counted the way the History page lists them: one line for one thing.
+            today = Set(rows.prefix(count).map(HistoryText.group)).count
             if loadsFullLog { all = rows }
             recent = Array(rows.prefix(popoverLimit))
             failed = false
         } catch {
             NSLog("MojoPulse: fetchRecentIncidents failed: \(error)")
-            failed = true
+            failed = true; today = nil
             // Leave the current caches in place — stale data beats an
             // empty panel flicker if the DB hiccups momentarily.
         }

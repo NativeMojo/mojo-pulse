@@ -81,7 +81,7 @@ struct NetHistory: Equatable {
         if let f = from { out.append(Double(f)...Double(span.count)) }; return out
     }
 
-    /// "3:10 AM to 3:20 AM", "Tue, 3 PM to 4 PM", "Friday, 5 Dec"
+    /// "3:10 AM to 3:20 AM", "Tue, 3 PM to 4 PM", "Friday, Dec 5"
     func title(_ i: Int) -> String {
         let a = span.start(i), b = span.finish(i)
         switch span.length {

@@ -710,6 +710,14 @@ enum IncidentTemplates {
                 actionURL: privacySecurityURL
             )
 
+        case "network.guestsApart":
+            return IncidentCopy(
+                title: "This Wi-Fi hides guests from each other",
+                what: "\(ctx["ssid"] ?? "This network") answers for every device with one address. The real router is answering too.",
+                why: "Hotels and cafes do this to keep guests apart. It can look like a fake router, but it is not one.",
+                action: nil
+            )
+
         // MARK: Fallback
 
         default:

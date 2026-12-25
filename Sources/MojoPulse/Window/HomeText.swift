@@ -5,13 +5,16 @@ import Foundation
 /// No views and no reads here, so every state can be tested and drawn.
 struct HomeReading {
     var groups: [AlertGroup] = []
+    /// What was kept quiet this week.
+    var quiet = 0
+    var scene = AlertScene()
     /// The first security check has not finished.
     var checking = false
     var securityOn = true
     var checkedAt: Date?
     var network = NetworkReading(), checkingNetwork = false
     /// nil until everything the Security page counts has been read once.
-    var security: SecurityReport?
+    var security: SecurityPicture?
     var apps = 0, processes: Int?
     var eventsToday: Int?
     var vitals = HomeVitals()
@@ -34,6 +37,8 @@ struct HomeAlertRow: Identifiable, Equatable {
     /// The alert to open; nil for the line about the network itself.
     var group: AlertGroup?
     let icon: String, tone: PKTone, title: String, text: String
+    /// Does the first step right here.
+    var button: AlertButton?
     var id: String { group?.id ?? "network" }
 }
 
@@ -47,7 +52,7 @@ extension HomeReading {
     var state: HomeState {
         if seriousGroup != nil { return .serious }
         if stopped { return .offline }
-        if !groups.isEmpty { return .review }
+        if AlertGroup.pressing(groups) > 0 { return .review }
         return checking ? .checking : .clear
     }
 
@@ -59,6 +64,8 @@ extension HomeReading {
     }
 
     var listTitle: String { groups.count == 1 ? "1 thing to review" : "\(groups.count) things to review" }
+    /// Kept for later: it does not make the Mac any less fine.
+    private var later: Int { groups.count - AlertGroup.pressing(groups) }
 
     func head(now: Date = Date(), calendar: Calendar = .current) -> HomeHead {
         switch state {
@@ -69,20 +76,20 @@ extension HomeReading {
             if case let n = open.count(where: { $0.tone == .serious }), n > 0 {
                 return HomeHead(tone: .watch, title: n == 1 ? "1 thing to review" : "\(n) things to review", text: "See Security. \(checked(now))")
             }
-            return HomeHead(tone: .ok, title: "Your Mac is fine", text: "\(open.isEmpty ? "Nothing to review" : "No new alerts"). \(checked(now))")
+            return HomeHead(tone: .ok, title: "Your Mac is fine", text: "\(later > 0 ? "\(later) thing\(later == 1 ? "" : "s") for when you have time" : open.isEmpty ? "Nothing needs you" : "No new alerts"). \(checked(now))")
         case .checking: return HomeHead(tone: .neutral, title: "Checking your Mac", text: "The first check is still running")
         case .review:
             // Said of a list only, and not when data may be leaving this Mac.
-            let calm = groups.count > 1 && !groups.contains { ["ai.newPlace", "security.connFlagged", "security.insecureWifi"].contains($0.key) }
-            return HomeHead(tone: .watch, title: listTitle, text: (calm ? "Nothing urgent. " : "") + checked(now))
+            let n = AlertGroup.pressing(groups), calm = n > 1 && !groups.contains { ["ai.newPlace", "security.connFlagged", "security.insecureWifi"].contains($0.key) }
+            return HomeHead(tone: .watch, title: n == 1 ? "1 thing to do" : "\(n) things to do", text: (calm ? "None serious. " : "") + checked(now))
         case .offline:
             let since = groups.first(where: Self.isConnection)?.lead.startedAt ?? network.offlineSince
             return HomeHead(tone: .watch, title: network.hasLink ? "No internet" : "Not connected",
                             text: (since.map { "Since \(AlertWords.moment($0, now: now, calendar: calendar, inSentence: true)). " } ?? "") + "Pulse is still watching this Mac.")
         case .serious:
-            let g = seriousGroup!, text = AlertText.make(g, network: network.name.nonEmpty, now: now, calendar: calendar)
+            let g = seriousGroup!, text = AlertText.make(g, scene: scene, now: now, calendar: calendar)
             guard g.key == "security.impersonation" else { return HomeHead(tone: .serious, title: text.title, text: text.when) }
-            return HomeHead(tone: .serious, title: "A fake app may be running", text: "Found \(AlertWords.ago(g.lead.startedAt, now: now, calendar: calendar))")
+            return HomeHead(tone: .serious, title: "A fake app is running", text: "Found \(AlertWords.ago(g.lead.startedAt, now: now, calendar: calendar))")
         }
     }
 
@@ -93,7 +100,7 @@ extension HomeReading {
             if g.key == "battery.chargerCritical" {
                 return HomeSerious(group: g, before: "", name: "", after: "This Mac uses more power than its \(g.context["charger"].map { "\($0) W " } ?? "")charger can give. Save your work, then pause or quit your busiest apps.", button: "See what to do", showsApps: true)
             }
-            return HomeSerious(group: g, before: "", name: "", after: AlertText.make(g, network: network.name.nonEmpty, now: now).what, path: path)
+            return HomeSerious(group: g, before: "", name: "", after: AlertText.make(g, scene: scene, now: now).what, path: path)
         }
         let brand = g.context["brand"] ?? "another app"
         return HomeSerious(group: g, before: "An app called ", name: brand,
@@ -111,8 +118,15 @@ extension HomeReading {
         case .offline: left.removeAll(where: Self.isConnection); out = [connectionRow]
         default: break
         }
-        let room = state == .serious ? 2 : 3 - (out.isEmpty ? 0 : 2)
-        out += left.prefix(room).map { Self.row($0, now: now, calendar: calendar) }
+        // What can wait shows only when nothing else does.
+        if state != .clear { left.removeAll { $0.place == .time } }
+        let room = state == .serious ? 2 : 3 - (out.isEmpty ? 0 : 2), offline = !out.isEmpty
+        out += left.prefix(room).enumerated().map { n, g in
+            var r = Self.row(g, scene: scene, now: now, calendar: calendar)
+            // One thing to press first; the rest look calmer.
+            r.button = AlertButton.menu(for: g, scene: scene).map { AlertButton($0.act, $0.label, n == 0 && !offline && state != .serious ? .main : .plain) }
+            return r
+        }
         return (out, left.count > room ? groups.count : nil)
     }
 
@@ -126,8 +140,8 @@ extension HomeReading {
         }
     }
 
-    static func row(_ g: AlertGroup, now: Date = Date(), calendar: Calendar = .current) -> HomeAlertRow {
-        let t = AlertText.make(g, now: now, calendar: calendar)
+    static func row(_ g: AlertGroup, scene: AlertScene = AlertScene(), now: Date = Date(), calendar: Calendar = .current) -> HomeAlertRow {
+        let t = AlertText.make(g, scene: scene, now: now, calendar: calendar)
         var title = t.title, text = t.sub
         switch g.key {
         case "security.unexpectedListener", "security.devServerExposed":
@@ -139,6 +153,10 @@ extension HomeReading {
             // Long names must not cut off how many more there are.
             if text.count > 42, names.count > 2 { text = "\(names[0]) and \(names.count - 1) more" }
         case "event.crash", "battery.charger", "battery.chargerCritical": text = t.when
+        case "event.panic":
+            if let n = g.context["times"], let days = g.context["days"] { title = "Restarted by itself \(n) times"; text = "In \(days) day\(days == "1" ? "" : "s"). " + (scene.update == nil ? t.when : "A macOS update may fix it") }
+        case "memory.warn", "memory.critical", "swap.heavy", "swap.severe":
+            text = [t.sub, AlertWords.size(g.context)].compactMap { $0 }.joined(separator: ", ")
         case "ai.newPlace":
             title = "\(g.context["name"] ?? "An AI") is sending a lot of data"
             text = "Over \(g.context["sent"] ?? "50 MB") to a new address in 10 minutes"
@@ -176,7 +194,7 @@ extension HomeReading {
     /// What the Security page counts as still to review.
     private var openSecurity: [SecurityReport.Item] {
         guard securityOn, !checking, let r = security else { return [] }
-        return r.review + r.protection.filter(\.counts)
+        return r.fixes
     }
 
     private var securityPlace: Place {
@@ -184,10 +202,11 @@ extension HomeReading {
         guard securityOn else { return p("Checks are off") }
         guard !checking, let r = security else { return p("Checking protections") }
         let open = openSecurity, serious = open.filter { $0.tone == .serious }.count, rest = open.count - serious
-        if serious > 0 { return p("\(serious) serious" + (rest > 0 ? ", \(rest) to review" : ""), .serious) }
-        if rest > 0 { return p("\(rest) to review") }
-        let ok = r.passing.count
-        return p(r.gaps.isEmpty ? (ok == 1 ? "1 check passing" : "All \(ok) checks passing") : "\(ok) passing, \(r.gaps.count) not checked")
+        if serious > 0 { return p("\(serious) serious" + (rest > 0 ? ", \(rest) to fix" : ""), .serious) }
+        if rest > 0 { return p("\(rest) to fix") }
+        if r.parts.contains(where: { $0.state == .checking }) { return p("Checking protections") }
+        let ok = r.parts.count - r.unread
+        return p(r.unread == 0 ? "All \(ok) checks passing" : "\(ok) passing, \(r.unread) not checked")
     }
 }
 
@@ -201,8 +220,8 @@ struct HomeListItem: Identifiable, Equatable {
     let group: AlertGroup, title: String, text: String, lines: [Line], more: Int, choices: [Choice]
     var id: String { group.id }
 
-    static func make(_ g: AlertGroup, network: String? = nil, now: Date = Date(), calendar: Calendar = .current) -> HomeListItem {
-        let t = AlertText.make(g, network: network, now: now, calendar: calendar), n = g.incidents.count
+    static func make(_ g: AlertGroup, scene: AlertScene = AlertScene(), now: Date = Date(), calendar: Calendar = .current) -> HomeListItem {
+        let t = AlertText.make(g, scene: scene, now: now, calendar: calendar), n = g.incidents.count
         func item(_ text: String, lines: [Line] = [], more: Int = 0, _ choices: Choice...) -> HomeListItem { HomeListItem(group: g, title: t.title, text: text, lines: lines, more: more, choices: choices) }
         let details = Choice(label: "See details", act: .alert)
         switch g.key {
@@ -218,11 +237,11 @@ struct HomeListItem: Identifiable, Equatable {
         case "event.crash":
             return item(t.when, Choice(label: "Dismiss", act: .dismiss), Choice(label: g.context["report"] == nil ? "See details" : "See report", act: .alert))
         case "ai.newPlace", "ai.newTool":
-            return item(HomeReading.row(g, now: now, calendar: calendar).text, Choice(label: "Allow", act: .allow), Choice(label: "See AI activity", act: .page(.ai)))
+            return item(HomeReading.row(g, scene: scene, now: now, calendar: calendar).text, Choice(label: "Allow", act: .allow), Choice(label: "See AI activity", act: .page(.ai)))
         default: break
         }
         // Something serious is not waved away from a list: it is opened.
-        let text = HomeReading.row(g, now: now, calendar: calendar).text
+        let text = HomeReading.row(g, scene: scene, now: now, calendar: calendar).text
         return g.isSerious ? item(text, details) : item(text, Choice(label: "Dismiss", act: .dismiss), details)
     }
 }
@@ -324,7 +343,7 @@ extension HomeReading {
         guard vitals.memoryTotal > 0 else { r.note = "measuring"; r.dot = .waiting; return r }
         func gb(_ b: UInt64) -> String { "\(Int((Double(b) / 1_073_741_824).rounded()))" }
         let calm: HomeVital.Dot
-        switch vitals.pressure { case .normal: r.note = "no pressure"; calm = .fine; case .warn: r.note = "some pressure"; calm = .watch; case .critical: r.note = "high pressure"; calm = .serious }
+        switch vitals.pressure { case .normal: r.note = "no pressure"; calm = .fine; case .warn: r.note = "some pressure"; calm = .watch; case .critical: r.note = "full"; calm = .watch }
         r.dot = dot(calm, .memory, .swap); r.value = [.big(gb(vitals.memoryUsed)), .unit("of \(gb(vitals.memoryTotal)) GB")]
         return r
     }

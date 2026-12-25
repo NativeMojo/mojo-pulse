@@ -113,6 +113,10 @@ final class DetectorEngine: ObservableObject {
     private let multiDetectors: [MultiDetector]
     private let feedback: FeedbackStore
     private let persistence: IncidentPersistence?
+    /// Decides what is worth telling. Without one, everything is.
+    private let judge: AlertJudge?
+    /// What this Mac's alerts were before.
+    let memory: AlertMemory
 
     /// Active incidents keyed by signature. This is the source of truth;
     /// `activeIncidents` is recomputed from it on every tick.
@@ -137,12 +141,16 @@ final class DetectorEngine: ObservableObject {
         detectors: [Detector],
         multiDetectors: [MultiDetector] = [],
         feedback: FeedbackStore,
-        persistence: IncidentPersistence? = nil
+        persistence: IncidentPersistence? = nil,
+        judge: AlertJudge? = nil,
+        memory: AlertMemory? = nil
     ) {
         self.detectors = detectors
         self.multiDetectors = multiDetectors
         self.feedback = feedback
         self.persistence = persistence
+        self.judge = judge
+        self.memory = judge?.memory ?? memory ?? AlertMemory()
     }
 
     /// Adopt incidents that were still open when the app last quit, so an
@@ -158,13 +166,75 @@ final class DetectorEngine: ObservableObject {
         for incident in incidents {
             bySignature[incident.signature] = incident
             resumeGraceUntil[incident.signature] = until
-            if incident.severity == .issue { reportedRed.insert(incident.id) }
+            judge?.resumed(incident, at: Date())
+            if incident.isLoud { reportedRed.insert(incident.id) }
         }
-        activeIncidents = bySignature.values.sorted { a, b in
+        activeIncidents = shown()
+        onChange?()
+    }
+
+    /// What the user is told about, the loudest first.
+    private func shown() -> [Incident] {
+        bySignature.values.filter { judge == nil || $0.context[Incident.ContextKey.told] != nil }.sorted { a, b in
             if a.severity != b.severity { return a.severity > b.severity }
             return a.startedAt < b.startedAt
         }
-        onChange?()
+    }
+
+    /// `proposed` with the judge's decision on it. nil when it is an event that
+    /// was already logged under another name.
+    private func judged(_ proposed: Incident, known: Incident?, now: Date) -> Incident? {
+        guard let judge else { return proposed }
+        var context = proposed.context
+        // What was already decided or done stays with the event.
+        for k in Incident.ContextKey.kept { if let v = known?.context[k] { context[k] = v } }
+        func with(_ c: [String: String]) -> Incident {
+            Incident(id: known?.id ?? proposed.id, category: proposed.category, severity: proposed.severity, detectorID: proposed.detectorID,
+                     templateKey: proposed.templateKey, context: c, signature: proposed.signature,
+                     startedAt: known?.startedAt ?? proposed.startedAt, reopenWindow: proposed.reopenWindow)
+        }
+        let verdict = judge.verdict(for: with(context), now: now)
+        // Once told, it stays told until it is over.
+        let told = context[Incident.ContextKey.told] != nil
+        switch verdict {
+        case .drop: return nil
+        case .tell(let notes):
+            context.merge(notes) { $1 }
+            context[Incident.ContextKey.told] = "1"
+        case .quiet(let why, let notes):
+            context.merge(notes) { $1 }
+            if !told { context[Incident.ContextKey.quiet] = why.rawValue }
+        }
+        return with(context)
+    }
+
+    private func isTold(_ i: Incident) -> Bool { judge == nil || i.context[Incident.ContextKey.told] != nil }
+
+    /// Everything about to be logged as over, with how long it really went on.
+    private func logClosed(_ i: Incident, at now: Date) {
+        if let busy = judge?.busy(i.id), i.endedAt == nil {
+            var context = i.context
+            context[Incident.ContextKey.busy] = String(Int(busy))
+            persistence?.incidentUpdated(Incident(id: i.id, category: i.category, severity: i.severity, detectorID: i.detectorID, templateKey: i.templateKey,
+                                                  context: context, signature: i.signature, startedAt: i.startedAt, reopenWindow: i.reopenWindow))
+        }
+        persistence?.incidentClosed(id: i.id, endedAt: now)
+        judge?.closed(i, at: now)
+    }
+
+    /// The user used one of the alert's buttons to fix it. Kept with the alert, so
+    /// the next one can say what helped.
+    func did(_ act: String, about signature: String, now: Date = Date()) {
+        guard judge != nil, let i = bySignature[signature] else { return }
+        var context = i.context
+        context[Incident.ContextKey.did] = act
+        context[Incident.ContextKey.didAt] = String(Int(now.timeIntervalSince1970))
+        let next = Incident(id: i.id, category: i.category, severity: i.severity, detectorID: i.detectorID, templateKey: i.templateKey,
+                            context: context, signature: i.signature, startedAt: i.startedAt, reopenWindow: i.reopenWindow)
+        bySignature[signature] = next
+        persistence?.incidentUpdated(next)
+        judge?.updated(next)
+        activeIncidents = shown()
     }
 
     /// Run one pass over all detectors with the given signals. Call this
@@ -176,7 +246,8 @@ final class DetectorEngine: ObservableObject {
         // Shared handling for one proposed incident, whether it came from a
         // single-shot Detector or a per-item MultiDetector. Captures the two
         // mutable locals above so the dedup bookkeeping is identical for both.
-        func consider(_ proposed: Incident) {
+        func consider(_ found: Incident) {
+            var proposed = found
             // Suppress if the user has told us to shut up about this exact
             // signature — a snooze/ignore rule, or a Dismiss acknowledgment.
             // Evidence newer than the acknowledgment (a fresh crash report)
@@ -193,6 +264,13 @@ final class DetectorEngine: ObservableObject {
                 feedback.isSuppressed(signature: Self.contentSignature(proposed.signature, $0),
                                       evidenceAt: nil, now: signals.timestamp)
             }) { return }
+
+            let closedLately = recentlyClosed[proposed.signature].flatMap {
+                signals.timestamp.timeIntervalSince($0.closedAt) <= proposed.reopenWindow ? $0.incident : nil
+            }
+            guard let decided = judged(proposed, known: bySignature[proposed.signature] ?? closedLately, now: signals.timestamp) else { return }
+            proposed = decided
+            let told = isTold(proposed)
 
             seenSignatures.insert(proposed.signature)
 
@@ -220,9 +298,14 @@ final class DetectorEngine: ObservableObject {
                 // the latest state instead of freezing at first detection.
                 if existing.severity != proposed.severity || existing.context != proposed.context {
                     persistence?.incidentUpdated(refreshed)
+                    judge?.updated(refreshed)
                     historyDirty = true
                 }
-                reportIfNewlyRed(refreshed, was: existing.severity)
+                // It was kept quiet, and now it matters.
+                if told, !isTold(existing), existing.context[Incident.ContextKey.quiet] != nil {
+                    if refreshed.isLoud { reportedRed.insert(refreshed.id) }
+                    onIncidentOpened?(refreshed)
+                } else if told { reportIfNewlyLoud(refreshed, was: existing) }
             } else if let prior = recentlyClosed.removeValue(forKey: proposed.signature),
                       signals.timestamp.timeIntervalSince(prior.closedAt) <= proposed.reopenWindow {
                 // Back within its window: the same event continuing. Same row,
@@ -240,14 +323,21 @@ final class DetectorEngine: ObservableObject {
                 )
                 bySignature[proposed.signature] = reopened
                 persistence?.incidentReopened(reopened)
+                judge?.opened(reopened)
                 historyDirty = true
-                reportIfNewlyRed(reopened, was: prior.incident.severity)
+                if told, !isTold(prior.incident) {
+                    if reopened.isLoud { reportedRed.insert(reopened.id) }
+                    onIncidentOpened?(reopened)
+                } else if told { reportIfNewlyLoud(reopened, was: prior.incident) }
             } else {
                 // New incident. Adopt it and log the opening to persistence.
                 bySignature[proposed.signature] = proposed
                 persistence?.incidentStarted(proposed)
-                if proposed.severity == .issue { reportedRed.insert(proposed.id) }
-                onIncidentOpened?(proposed)
+                judge?.opened(proposed)
+                if told {
+                    if proposed.isLoud { reportedRed.insert(proposed.id) }
+                    onIncidentOpened?(proposed)
+                }
                 historyDirty = true
             }
         }
@@ -266,12 +356,13 @@ final class DetectorEngine: ObservableObject {
             if let until = resumeGraceUntil[sig], until > signals.timestamp { continue }
             resumeGraceUntil.removeValue(forKey: sig)
             bySignature.removeValue(forKey: sig)
-            persistence?.incidentClosed(id: incident.id, endedAt: signals.timestamp)
-            if incident.reopenWindow > 0 { recentlyClosed[sig] = (incident, signals.timestamp) }
+            logClosed(incident, at: signals.timestamp)
+            if incident.reopenWindow > 0 { recentlyClosed[sig] = (incident, signals.timestamp) } else { judge?.forget(incident.id) }
             historyDirty = true
         }
-        recentlyClosed = recentlyClosed.filter {
-            signals.timestamp.timeIntervalSince($0.value.closedAt) <= $0.value.incident.reopenWindow
+        for (sig, closed) in recentlyClosed where signals.timestamp.timeIntervalSince(closed.closedAt) > closed.incident.reopenWindow {
+            recentlyClosed[sig] = nil
+            judge?.forget(closed.incident.id)
         }
         if !reportedRed.isEmpty {
             reportedRed.formIntersection(bySignature.values.map(\.id) + recentlyClosed.values.map(\.incident.id))
@@ -279,10 +370,7 @@ final class DetectorEngine: ObservableObject {
 
         // Publish. Sort by severity desc, then startedAt asc, so the loudest
         // thing always shows at the top and same-severity items stay stable.
-        let list = bySignature.values.sorted { a, b in
-            if a.severity != b.severity { return a.severity > b.severity }
-            return a.startedAt < b.startedAt
-        }
+        let list = shown()
         if list != activeIncidents {
             activeIncidents = list
             onChange?()
@@ -292,8 +380,8 @@ final class DetectorEngine: ObservableObject {
         }
     }
 
-    private func reportIfNewlyRed(_ incident: Incident, was: IncidentSeverity) {
-        guard incident.severity == .issue, was < .issue,
+    private func reportIfNewlyLoud(_ incident: Incident, was: Incident) {
+        guard incident.isLoud, !was.isLoud,
               reportedRed.insert(incident.id).inserted else { return }
         onIncidentEscalated?(incident)
     }
@@ -365,6 +453,7 @@ final class DetectorEngine: ObservableObject {
             recordFeedback(fb, for: active, now: now)
         } else {
             feedback.record(fb, signature: signature, evidenceAt: evidenceAt, now: now)
+            judge?.answered(signature, fb, at: now)
             if fb == .mutedForever { onAllowed?(signature, true) }
         }
     }
@@ -387,9 +476,10 @@ final class DetectorEngine: ObservableObject {
             feedback.record(fb, signature: incident.signature, evidenceAt: incident.evidenceAt, now: now)
             if fb == .mutedForever { onAllowed?(incident.signature, true) }
         }
+        judge?.answered(incident.signature, fb, at: now)
 
         switch fb {
-        case .dismissed, .muted1h, .mutedForever:
+        case .dismissed, .muted1h, .muted1d, .mutedForever:
             close(signature: incident.signature, now: now, canReopen: false)
         case .none, .confirmed:
             break
@@ -407,11 +497,8 @@ final class DetectorEngine: ObservableObject {
         // Close the persisted row too — from the historical log's
         // perspective the user interaction ends the incident just
         // as surely as the underlying condition lifting.
-        persistence?.incidentClosed(id: removed.id, endedAt: now)
-        activeIncidents = bySignature.values.sorted { a, b in
-            if a.severity != b.severity { return a.severity > b.severity }
-            return a.startedAt < b.startedAt
-        }
+        logClosed(removed, at: now)
+        activeIncidents = shown()
         onChange?()
         onHistoryChange?()
     }
@@ -494,6 +581,8 @@ final class InMemoryFeedbackStore: FeedbackStore {
         switch feedback {
         case .muted1h:
             rules[signature] = Rule(until: now.addingTimeInterval(3600), ackedAt: nil)
+        case .muted1d:
+            rules[signature] = Rule(until: now.addingTimeInterval(24 * 3600), ackedAt: nil)
         case .mutedForever:
             rules[signature] = Rule(until: .distantFuture, ackedAt: nil)
         case .dismissed:

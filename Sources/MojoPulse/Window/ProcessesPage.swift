@@ -14,6 +14,7 @@ struct ProcessesPage: View {
         .onAppear { model.readsThreads = false; takeRequest() }
         .onChange(of: router.processFilter) { takeRequest() }
         .onChange(of: router.processTab) { takeRequest() }
+        .onChange(of: router.byMemory) { takeRequest() }
         .onReceive(NotificationCenter.default.publisher(for: .pulseSetProcessFilter)) { note in
             if let tab = note.object as? ProcTab { router.processTab = tab } else { router.processFilter = note.object as? String }
             router.inspect = nil
@@ -28,6 +29,7 @@ struct ProcessesPage: View {
     /// so a background tool can't hide behind the Apps tab.
     private func takeRequest() {
         if let tab = router.processTab { router.processTab = nil; model.query = ""; model.tab = tab == .all ? .apps : tab }
+        if router.byMemory { router.byMemory = false; model.query = ""; model.tab = .apps; model.sortKey = .memory; model.ascending = false }
         if let f = router.processFilter { router.processFilter = nil; if !f.isEmpty { model.query = f; model.tab = .all } }
     }
 }

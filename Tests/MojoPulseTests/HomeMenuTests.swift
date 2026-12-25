@@ -12,6 +12,8 @@ private func alert(_ key: String, _ c: [String: String] = [:], _ sev: IncidentSe
 }
 private let port = alert("security.unexpectedListener", ["process": "livekit-server", "port": "52685, 52688, 52754"])
 private let startup = ["Redis", "Postgres", "a", "b", "c"].map { alert("security.persistenceNew", ["name": $0]) }
+private let restarts = alert("event.panic", ["evidence_ts": "\(Int(day(22, 15, 12).timeIntervalSince1970))", "times": "3", "days": "10"], .watch, .system)
+private let memory = alert("memory.critical", ["topProcess": "Docker (18 GB)", "topMemory": "Docker", "parts": "memory,swap,cpu,thermal"], .watch, .memory)
 private let updates = alert("system.updatesPending", ["count": "3"], .watch, .system)
 private let crash = alert("event.crash", ["process": "eza"], .watch, .system, at: day(22, 18, 58))
 private let fake = alert("security.impersonation", ["name": "Google Chrome", "brand": "Google Chrome", "path": NSHomeDirectory() + "/Downloads/Google Chrome.app/Contents/MacOS/Google Chrome"], .issue, at: now.addingTimeInterval(-125))
@@ -25,7 +27,7 @@ private func home(_ incidents: [Incident] = [], _ s: SecuritySnapshot? = safe())
     var r = HomeReading()
     r.groups = AlertGroup.make(incidents); r.securityOn = true; r.checkedAt = now.addingTimeInterval(-70)
     r.network.name = "Home Wi-Fi"; r.network.state = .normal; r.network.internetMs = 18; r.network.verdict = .safe; r.network.vpn = true
-    r.security = s.map { .make($0, sharing: SharingState(on: [:]), incidents: incidents, allowed: []) }
+    r.security = s.map { .make($0, sharing: SharingState(on: [:]), incidents: incidents, allowed: [], wifi: .fine(name: "Home Wi-Fi", how: "WPA3", router: true), updates: .waiting(0)) }
     r.apps = 27; r.processes = 1027; r.eventsToday = 4; r.vitals.ready = true
     return r
 }
@@ -39,16 +41,31 @@ private extension HomeReading {
     @Test func allClear() {
         let r = home()
         #expect(r.state == .clear)
-        #expect(r.top == HomeHead(tone: .ok, title: "Your Mac is fine", text: "Nothing to review. Checked 1 minute ago."))
+        #expect(r.top == HomeHead(tone: .ok, title: "Your Mac is fine", text: "Nothing needs you. Checked 1 minute ago."))
         #expect(r.lines.rows.isEmpty && r.lines.all == nil)
-        #expect(r.place("Security") == "All 8 checks passing")
+        #expect(r.place("Security") == "All 13 checks passing")
     }
 
     @Test func severalThingsAreCountedAsGroups() {
         let r = home([port] + startup + [updates, crash])
-        #expect(r.top == HomeHead(tone: .watch, title: "4 things to review", text: "Nothing urgent. Checked 1 minute ago."))
         #expect(r.lines.rows.count == 3 && r.lines.all == 4)
         #expect(r.listTitle == "4 things to review")
+    }
+
+    @Test("What can wait does not make the Mac any less fine")
+    func later() {
+        let r = home([port] + startup + [updates, crash])
+        #expect(r.state == .clear && r.top == HomeHead(tone: .ok, title: "Your Mac is fine", text: "4 things for when you have time. Checked 1 minute ago."))
+        #expect(home([updates]).top.text == "1 thing for when you have time. Checked 1 minute ago.")
+    }
+
+    @Test func thingsToDoComeFirstWithTheirButton() {
+        var r = home([port, restarts, memory]); r.scene = AlertScene(open: ["Docker"], update: day(11, 9, 0))
+        #expect(r.top == HomeHead(tone: .watch, title: "2 things to do", text: "None serious. Checked 1 minute ago."))
+        #expect(r.lines.rows.map(\.title) == ["Restarted by itself 3 times", "Memory is full, so this Mac is slow"])
+        #expect(r.lines.rows.map(\.text) == ["In 10 days. A macOS update may fix it", "Docker uses the most, 18 GB"])
+        #expect(r.lines.rows.map { $0.button?.label } == ["Open Software Update", "Quit Docker"] && r.lines.rows.map { $0.button?.look } == [.main, .plain])
+        r.scene = AlertScene(); #expect(r.lines.rows[0].text.hasSuffix("3:12 PM") && !r.lines.rows[0].text.contains("update"))
     }
 
     @Test("Three alerts all fit, so there is no See all")
@@ -57,20 +74,20 @@ private extension HomeReading {
     @Test("Data that may be leaving this Mac is never called not urgent")
     func dataLeaving() {
         let r = home([updates, alert("ai.newPlace", ["name": "Codex", "sent": "240 MB"])])
-        #expect(!r.top.text.contains("Nothing urgent"))
-        #expect(home([updates]).top.text == "Checked 1 minute ago.")
+        #expect(r.top == HomeHead(tone: .watch, title: "1 thing to do", text: "Checked 1 minute ago."))
+        #expect(!home([memory, alert("ai.newPlace", ["name": "Codex"])]).top.text.contains("None serious"))
     }
 
     @Test func aFakeAppTakesOver() {
-        let r = home([fake, port] + startup + [updates])
+        let r = home([fake, memory, restarts, alert("security.insecureWifi"), port])
         #expect(r.state == .serious)
-        #expect(r.top == HomeHead(tone: .serious, title: "A fake app may be running", text: "Found 2 minutes ago"))
+        #expect(r.top == HomeHead(tone: .serious, title: "A fake app is running", text: "Found 2 minutes ago"))
         let box = r.serious(now: now)
         #expect(box?.name == "Google Chrome")
         #expect([box?.before, box?.name, box?.after].compactMap { $0 }.joined() == "An app called Google Chrome is running from Downloads, but Google did not sign it.")
         #expect(box?.path?.hasSuffix("MacOS/Google Chrome") == true)
         // The box is the first alert, so it is not repeated below.
-        #expect(r.lines.rows.count == 2 && r.lines.all == 4)
+        #expect(r.lines.rows.count == 2 && r.lines.all == 5)
         #expect(!r.lines.rows.contains { $0.group?.key == "security.impersonation" })
         #expect(r.places[1].tone == .serious)
     }
@@ -87,7 +104,7 @@ private extension HomeReading {
     @Test("Without the security checks the menu does not say it checked")
     func checksOff() {
         var r = home([], nil); r.securityOn = false
-        #expect(r.top.text == "Nothing to review. Security checks are off.")
+        #expect(r.top.text == "Nothing needs you. Security checks are off.")
         #expect(r.place("Security") == "Checks are off")
     }
 
@@ -95,7 +112,7 @@ private extension HomeReading {
     @Test func dismissedButStillOff() {
         let firewall = home([], safe { $0.firewall = .problem })
         #expect(firewall.top == HomeHead(tone: .ok, title: "Your Mac is fine", text: "No new alerts. Checked 1 minute ago."))
-        #expect(firewall.place("Security") == "1 to review")
+        #expect(firewall.place("Security") == "1 to fix")
         let sip = home([], safe { $0.sip = .problem })
         #expect(sip.top == HomeHead(tone: .watch, title: "1 thing to review", text: "See Security. Checked 1 minute ago."))
         #expect(sip.place("Security") == "1 serious")
@@ -133,7 +150,7 @@ private extension HomeReading {
     @Test func rowsReadAsDrawn() {
         let r = home([port] + startup + [updates]).lines.rows
         #expect(r.map(\.title) == ["livekit-server is open to your network", "5 new startup items", "3 software updates"])
-        #expect(r.map(\.text) == ["3 ports, first seen 16 Dec", "Redis, Postgres and 3 more", "Ready to install"])
+        #expect(r.map(\.text) == ["3 ports, first seen Dec 16", "Redis, Postgres and 3 more", "Ready to install"])
         let ai = HomeReading.row(AlertGroup(id: "x", incidents: [alert("ai.newPlace", ["name": "Codex", "sent": "240 MB"])]), now: now, calendar: cal)
         #expect(ai.title == "Codex is sending a lot of data")
         #expect(ai.text == "Over 240 MB to a new address in 10 minutes")
@@ -165,7 +182,7 @@ private extension HomeReading {
 @Suite struct HomePlaceTests {
     @Test func placesReadAsDrawn() {
         let r = home([port] + startup)
-        #expect(r.places.map(\.text) == ["Home Wi-Fi is safe, VPN on", "2 to review", "27 apps, 1,027 in all", "4 events today"])
+        #expect(r.places.map(\.text) == ["Home Wi-Fi is safe, VPN on", "2 to fix", "27 apps, 1,027 in all", "4 events today"])
         #expect(r.places.map(\.page) == [.network, .security, .processes, .history])
     }
 
@@ -179,7 +196,7 @@ private extension HomeReading {
     }
 
     @Test("A check that could not be read is not counted as passing")
-    func unread() { #expect(home([], safe { $0.firewall = .unknown }).place("Security") == "7 passing, 1 not checked") }
+    func unread() { #expect(home([], safe { $0.firewall = .unknown }).place("Security") == "12 passing, 1 not checked") }
 }
 
 @Suite struct HomeVitalTests {

@@ -209,6 +209,7 @@ enum HistoryText {
         let worst = all.map(\.severity).max() ?? .info, r = all[0]
         if worst == .issue, r.category == .security || r.templateKey == "event.diskFailing" { return .serious }
         let routine: Set<String> = ["cpu.runaway", "cpu.sustained.watch", "event.crash", "system.updatesPending", "network.connNewCountry", "engine.neural", "network.speedtest"]
+        if all.allSatisfy({ $0.context["quiet"] != nil }) { return .neutral }
         return worst == .info || routine.contains(r.templateKey) ? .neutral : .watch
     }
 
@@ -245,6 +246,7 @@ enum HistoryText {
             let who = v("who") ?? "Unknown device"
             return who == "Unknown device" ? ("Unknown device joined", ssid) : ("\(who) joined", ssid)
         case "network.lan.gatewayMAC": return ("Your router's address changed", ssid)
+        case "network.guestsApart": return ("\(AlertWords.upperFirst(v("ssid") ?? "this Wi-Fi")) hides guests from each other", "Pulse checked: the real router is answering")
         case "security.unexpectedListener", "security.devServerExposed":
             let ports = each("port"); return ("\(v("process") ?? "A program") opened to your network", ports.isEmpty ? "Port unknown" : "Port \(AlertWords.list(ports))")
         case "security.suspectProcess", "security.unsignedApp":
@@ -265,7 +267,7 @@ enum HistoryText {
         case "battery.serviceNeeded", "battery.health": return ("Battery is wearing out", v("health").map { "\($0)% of its original capacity" } ?? v("condition") ?? "Check its health")
         case "disk.low", "disk.critical": return ("Disk was getting full", v("freeGB").map { "\($0) GB free" } ?? "Little space left")
         case "event.crash": return ("\(v("app") ?? "An app") quit unexpectedly", v("reason").map(AlertWords.crashReason) ?? "No cause in the report")
-        case "event.panic": return ("This Mac restarted by itself", "macOS stopped working")
+        case "event.panic": return ("This Mac restarted by itself", v("cause").flatMap(PanicReport.Cause.init).map { AlertWords.upperFirst($0.words) } ?? "macOS stopped working")
         case "event.diskFailing": return ("Disk reported a failure", v("disk") ?? "The internal disk")
         case "security.exposedService", "security.exposedServiceRisky": return ("\(v("services") ?? "A sharing service") was open to your network", r.templateKey.hasSuffix("Risky") ? "On Wi-Fi that was not secure" : "Other devices could connect")
         case "security.insecureWifi": return ("Joined Wi-Fi that is not secure", v("ssid") ?? "Name unknown")

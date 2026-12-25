@@ -21,14 +21,10 @@ enum NetText {
     /// "9:20 AM"
     static func clock(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
 
-    /// "16 Dec", or "16 Dec 2025" when it was another year.
-    static func date(_ d: Date, now: Date = Date()) -> String {
-        let f = DateFormatter()
-        f.dateFormat = Calendar.current.isDate(d, equalTo: now, toGranularity: .year) ? "d MMM" : "d MMM yyyy"
-        return f.string(from: d)
-    }
+    /// "Dec 16", or "Dec 16, 2025" when it was another year.
+    static func date(_ d: Date, now: Date = Date()) -> String { AlertWords.day(d, now: now) }
 
-    /// "Today, 9:20 AM", "Yesterday", "16 Dec"; the time is added to all when asked.
+    /// "Today, 9:20 AM", "Yesterday", "Dec 16"; the time is added to all when asked.
     static func when(_ d: Date, now: Date = Date(), alwaysTime: Bool = false) -> String {
         switch dayGap(d, now) {
         case 0: return "Today, \(clock(d))"
@@ -37,9 +33,9 @@ enum NetText {
         }
     }
 
-    /// "today", "yesterday", "on 16 Dec".
+    /// "today", "yesterday", "on Dec 16".
     static func day(_ d: Date, now: Date = Date()) -> String { switch dayGap(d, now) { case 0: "today"; case 1: "yesterday"; default: "on \(date(d, now: now))" } }
-    /// The same inside a sentence: "today at 9:40 AM", "yesterday at 9:12 AM", "on 16 Dec".
+    /// The same inside a sentence: "today at 9:40 AM", "yesterday at 9:12 AM", "on Dec 16".
     static func inSentence(_ d: Date, now: Date = Date()) -> String {
         switch dayGap(d, now) {
         case 0: return "today at \(clock(d))"

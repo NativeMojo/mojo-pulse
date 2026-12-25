@@ -2136,6 +2136,7 @@ struct MutedItemsView: View {
     /// (preferred) or parsed from the signature as a fallback.
     private func detail(for entry: SuppressionEntry) -> String? {
         if let ctx = entry.record?.context, !ctx.isEmpty {
+            if let project = ctx["project"] { return project }
             if let proc = ctx["process"], let port = ctx["port"] { return "\(proc):\(port)" }
             if let port = ctx["port"] { return "port \(port)" }
             if let name = ctx["name"] { return name }
@@ -2186,6 +2187,7 @@ struct MutedItemsView: View {
             }
         case "cpu" where p.count >= 3 && p[1] == "runaway": return "\(p[2]) running away"
         case "event" where p.count >= 3 && p[1] == "crash": return "\(p[2]) crashing"
+        case "load" where p.count >= 3 && p[1] == "app": return "\(p[2]) using a lot of this Mac"
         default: return signature
         }
     }

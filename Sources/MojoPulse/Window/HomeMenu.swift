@@ -9,6 +9,8 @@ import SwiftUI
 @MainActor struct HomeActions {
     var open: (PulsePage) -> Void = { _ in }
     var openAlert: (Incident) -> Void = { _ in }
+    var openQuiet: () -> Void = {}
+    var openTest: () -> Void = {}
     var performance: (MetricKind) -> Void = { _ in }
     var topProcesses: () -> Void = {}
     var share: () -> Void = {}
@@ -27,6 +29,7 @@ import SwiftUI
     @Published private(set) var showsMedia = false
     @Published private(set) var showsAI = false
     @Published private(set) var showsPlans = false
+    @Published private(set) var updates = SecurityUpdates.checking
     let ports = OpenPortsModel()
 
     func opened(_ s: PulseServices) {
@@ -35,6 +38,7 @@ import SwiftUI
         s.ai.menuOpened()
         s.networkInfo.refresh(); s.history.refresh()
         if s.settings.securityMonitoringEnabled, ports.readAt.map({ Date().timeIntervalSince($0) > 60 }) ?? true { ports.refresh() }
+        Task { let found = await SecurityUpdates.read(); if updates != found { updates = found } }
         isOpen = true
     }
     func closed() { isOpen = false; listsAll = false }
@@ -61,6 +65,7 @@ struct HomeMenu: View {
     @ObservedObject private var settings: Settings
     @ObservedObject private var ai: AIMonitor
     @ObservedObject private var ports: OpenPortsModel
+    @ObservedObject private var memory: AlertMemory
     @State private var router = NetworkReading.Router.unknown
     @State private var allowed: Set<String> = []
     @State private var middle: CGFloat = 400
@@ -75,7 +80,7 @@ struct HomeMenu: View {
     init(s: PulseServices, model: HomeModel, actions: HomeActions) {
         self.s = s; self.model = model; self.actions = actions
         engine = s.engine; wifi = s.wifi; system = s.system; security = s.security; safety = s.networkSafety; processes = s.processes; sentinel = s.sentinel
-        peripherals = s.peripherals; history = s.history; metrics = s.metricHistory; info = s.networkInfo; settings = s.settings; ai = s.ai; ports = model.ports
+        peripherals = s.peripherals; history = s.history; metrics = s.metricHistory; info = s.networkInfo; settings = s.settings; ai = s.ai; ports = model.ports; memory = s.engine.memory
     }
 
     // MARK: Reading the Mac
@@ -86,6 +91,7 @@ struct HomeMenu: View {
         #endif
         var r = HomeReading()
         r.groups = AlertGroup.make(engine.activeIncidents)
+        if !r.groups.isEmpty { r.scene = .now(s); r.quiet = memory.failed ? 0 : memory.kept(now: Date()).reduce(0) { $0 + $1.events.count } }
         r.securityOn = settings.securityMonitoringEnabled
         r.checking = r.securityOn && !security.current.scanned
         r.checkedAt = security.lastScanAt
@@ -93,7 +99,10 @@ struct HomeMenu: View {
         // Before the first reading, no network means "not looked yet".
         if !system.hasRates { r.network.hasLink = true }
         r.network.router = router; r.checkingNetwork = safety.isChecking || !system.hasRates
-        if r.securityOn, !r.checking, ports.scannedOnce { r.security = .make(security.current, sharing: SharingState(ports), incidents: engine.activeIncidents, allowed: allowed) }
+        if r.securityOn, !r.checking, ports.scannedOnce { 
+            r.security = .make(security.current, sharing: SharingState(ports), incidents: engine.activeIncidents, allowed: allowed,
+                               wifi: .make(safety.report, now: wifi.current, trusted: wifi.current.ssid.map(s.networkTrust.isTrusted) ?? false), updates: model.updates)
+        }
         r.apps = NSWorkspace.shared.runningApplications.count { $0.activationPolicy == .regular }
         r.processes = processes.current.count
         r.eventsToday = history.today
@@ -118,7 +127,10 @@ struct HomeMenu: View {
         v.battery = c.battery; v.earbuds = peripherals.primaryEarbuds; v.otherBattery = peripherals.neediest
         v.diskFree = c.diskFreeBytes; v.diskTotal = c.diskTotalBytes
         v.celsius = c.thermal.cpuTempC; v.thermalState = ThermalCollector.read(); v.heat = e.topEngine?.name
-        for i in engine.activeIncidents { v.alerts[i.category] = v.alerts[i.category] == true || i.severity == .issue }
+        for i in engine.activeIncidents {
+            // One alert can be about the memory, the processor and the heat at once.
+            for part in [i.category] + (i.context["parts"] ?? "").split(separator: ",").compactMap({ IncidentCategory(rawValue: String($0)) }) { v.alerts[part] = v.alerts[part] == true || i.severity == .issue }
+        }
         v.netIn = metrics.netIn.samples; v.netOut = metrics.netOut.samples; v.cpuLine = metrics.cpu.samples; v.gpuLine = metrics.gpu.samples
         v.memoryLine = metrics.memoryUsed.samples; v.swapLine = metrics.swapUsed.samples
         return v
@@ -127,7 +139,7 @@ struct HomeMenu: View {
     // MARK: Layout
 
     /// As tall as its content until it would leave the screen, then it scrolls.
-    private var tallest: CGFloat { max(240, (NSScreen.main?.visibleFrame.height ?? 800) - 150) }
+    private var tallest: CGFloat { max(240, (NSScreen.main?.visibleFrame.height ?? 800) - 166) }
 
     var body: some View {
         let r = reading, all = model.listsAll && !r.groups.isEmpty
@@ -177,6 +189,7 @@ struct HomeMenu: View {
         return HStack(spacing: 12) {
             HomeDisc(tone: h.tone)
             VStack(alignment: .leading, spacing: 1) {
+                Text("Mojo Pulse").font(.system(size: 12, weight: .bold)).tracking(0.1).foregroundStyle(PK.blue)
                 HStack(spacing: 0) {
                     Text(h.title).font(.system(size: 17, weight: .bold)).tracking(-0.2).lineLimit(2).accessibilityAddTraits(.isHeader).layoutPriority(1)
                     // The wave takes the room beside the title and runs to the edge. A long title gets it all.
@@ -228,34 +241,59 @@ struct HomeMenu: View {
         if !rows.isEmpty {
             PKCard {
                 ForEach(rows) { a in
-                    Button { if let g = a.group { actions.openAlert(g.lead) } else { actions.open(.network) } } label: {
-                        HStack(spacing: 11) {
-                            PKTile(a.icon, a.tone, size: 28)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(a.title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
-                                Text(a.text).font(.system(size: 12)).foregroundStyle(PK.ink2).lineLimit(1)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Button { if let g = a.group { actions.openAlert(g.lead) } else { actions.open(.network) } } label: {
+                            HStack(spacing: 11) {
+                                PKTile(a.icon, a.tone, size: 28)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(a.title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
+                                    Text(a.text).font(.system(size: 12)).foregroundStyle(PK.ink2).lineLimit(1)
+                                }
+                                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                                HomeChevron(size: 9.5)
                             }
-                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                            HomeChevron(size: 9.5)
+                            .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, a.button == nil ? 10 : 8)
                         }
-                        .padding(.horizontal, 12).padding(.vertical, 9)
+                        .buttonStyle(PKRowButtonStyle()).help(a.text)
+                        if let b = a.button, let g = a.group {
+                            Button(b.label) { perform(b.act, g) }.buttonStyle(PKButtonStyle(kind: b.look == .main ? .main : .plain)).accessibilityLabel("\(b.label), \(a.title)")
+                                .padding(EdgeInsets(top: 0, leading: 51, bottom: 11, trailing: 12))
+                        }
                     }
-                    .buttonStyle(PKRowButtonStyle()).help(a.text)
                     .contextMenu { if let g = a.group { AlertMenu(engine: engine, incidents: g.incidents) } }
-                    .overlay(alignment: .bottom) { if a.id != rows.last?.id || all != nil { Rectangle().fill(PK.line).frame(height: 1) } }
+                    .overlay(alignment: .bottom) { if a.id != rows.last?.id || all != nil || r.quiet > 0 { Rectangle().fill(PK.line).frame(height: 1) } }
                 }
                 if let all {
                     Button { show(all: true) } label: { Text("See all \(all)").font(.system(size: 12.5, weight: .medium)).foregroundStyle(PK.blue).frame(maxWidth: .infinity).frame(height: 32) }
-                        .buttonStyle(PKRowButtonStyle())
+                        .buttonStyle(PKRowButtonStyle()).overlay(alignment: .bottom) { if r.quiet > 0 { Rectangle().fill(PK.line).frame(height: 1) } }
+                }
+                if r.quiet > 0 {
+                    Button { actions.openQuiet() } label: {
+                        HStack(spacing: 7) { PKIcon("checkmark", size: 10.5).foregroundStyle(PK.teal); Text("\(r.quiet) more kept quiet this week").font(.system(size: 12.5)).foregroundStyle(PK.ink2) }.frame(maxWidth: .infinity).frame(height: 32)
+                    }
+                    .buttonStyle(PKRowButtonStyle())
                 }
             }
+        }
+    }
+
+    /// The first step of an alert, without leaving the menu when that is possible.
+    private func perform(_ act: AlertAct, _ g: AlertGroup) {
+        switch act {
+        case .memory, .processes: actions.topProcesses()
+        case .battery: actions.open(.battery)
+        case .disk: actions.open(.disk)
+        case .ai: actions.open(.ai)
+        case .speedTest: actions.openTest()
+        case .allow, .dismiss, .remind, .tomorrow, .normal, .quitApp, .reports, .open: AlertDo.run(act, g, engine)
+        default: actions.openAlert(g.lead)
         }
     }
 
     // MARK: Every alert
 
     private func list(_ r: HomeReading) -> some View {
-        ForEach(r.groups.map { HomeListItem.make($0, network: r.network.name.nonEmpty) }) { i in
+        ForEach(r.groups.map { HomeListItem.make($0, scene: r.scene) }) { i in
             PKCard {
                 HStack(spacing: 11) {
                     PKTile(i.group.icon, i.group.tone, size: 28)

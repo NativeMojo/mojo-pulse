@@ -269,7 +269,7 @@ final class ARPCollector: ObservableObject {
     // MARK: - Parsing / classification (pure, unit-testable)
 
     /// Classify a normalized MAC by its first-octet bits.
-    static func classify(_ mac: String) -> MACKind {
+    nonisolated static func classify(_ mac: String) -> MACKind {
         guard mac != "(incomplete)" else { return .incomplete }
         guard let first = mac.split(separator: ":").first,
               let b = Int(first, radix: 16) else { return .incomplete }
@@ -281,7 +281,7 @@ final class ARPCollector: ObservableObject {
     /// Parse one `arp -an` line into (ip, normalized-mac). MAC octets from `arp`
     /// drop leading zeros ("a" not "0a"), so we re-pad to a stable 2-hex form.
     /// Example line: `? (192.168.0.1) at f0:a7:31:a:4a:84 on en0 ifscope [ethernet]`
-    static func parseARP(_ line: String) -> (ip: String, mac: String)? {
+    nonisolated static func parseARP(_ line: String) -> (ip: String, mac: String)? {
         guard let lp = line.firstIndex(of: "("),
               let rp = line.firstIndex(of: ")"), lp < rp else { return nil }
         let ip = String(line[line.index(after: lp)..<rp])

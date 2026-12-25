@@ -810,7 +810,7 @@ enum AppCheckEngine {
 
         // -- signals ---------------------------------------------------------
         let name = t.displayName.replacingOccurrences(of: ".app", with: "")
-        let impersonated = TrustEvaluator.impersonatedBrand(name: name, info: trust)
+        let impersonated = TrustEvaluator.impersonatedBrand(name: name, info: trust, path: t.checkPath)
         let postureFlags = ProcessPosture.quickFlags(path: t.checkPath, name: t.displayName)
         let hiddenChars = postureFlags.contains { $0.id == "uni" }
         let brokenSeal = integrity.intact == false

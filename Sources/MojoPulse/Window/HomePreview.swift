@@ -31,7 +31,7 @@ import SwiftUI
             AlertPreviews.alerts("empty", router, s)
             s.engine.resume([Incident(category: .battery, severity: f.isAlmostEmpty ? .issue : .watch, detectorID: "charger", templateKey: f.isAlmostEmpty ? "battery.chargerCritical" : "battery.charger", context: ChargerDetector.context(b, f, .empty, Date()), signature: "battery:charger", startedAt: f.since)])
             reading = sample(s); reading!.vitals.battery = b; reading!.vitals.alerts = [.battery: f.isAlmostEmpty]
-        case "", "all", "offline", "nolink": AlertPreviews.alerts("board", router, s); reading = sample(s); model.listsAll = state == "all"
+        case "", "all", "offline", "nolink": AlertPreviews.alerts(["all", "offline", "nolink"].contains(state) ? "old" : "", router, s); reading = sample(s); model.listsAll = state == "all"
         default: return nil
         }
         router.alert = nil
@@ -74,14 +74,16 @@ import SwiftUI
 
     private static func sample(_ s: PulseServices) -> HomeReading {
         var r = HomeReading()
+        let full = s.engine.activeIncidents.contains { $0.category == .memory }
+        r.scene = AlertLook.scene ?? AlertScene(); r.quiet = s.engine.memory.kept(now: Date()).reduce(0) { $0 + $1.events.count }
         r.groups = AlertGroup.make(s.engine.activeIncidents); r.checkedAt = Date(timeIntervalSinceNow: -70)
         r.network.name = "Home Wi-Fi"; r.network.state = .normal; r.network.internetMs = 18; r.network.usualMs = 21; r.network.verdict = .safe; r.network.vpn = !Film.on
         var safe = SecuritySnapshot.empty
         safe.scanned = true; safe.fileVault = .ok; safe.sip = .ok; safe.gatekeeper = .ok; safe.firewall = .ok; safe.autoLogin = .ok; safe.guestAccount = .ok; safe.xprotect.automaticScans = true
-        r.security = .make(safe, sharing: SharingState(on: [:]), incidents: s.engine.activeIncidents, allowed: [])
+        r.security = .make(safe, sharing: SharingState(on: [:]), incidents: s.engine.activeIncidents, allowed: [], wifi: .fine(name: "Home Wi-Fi", how: "WPA3", router: true), updates: .waiting(0))
         r.apps = 27; r.processes = 1027; r.eventsToday = 4
         r.vitals.ready = true; r.vitals.down = 28 * 1024; r.vitals.up = 16 * 1024; r.vitals.hourDown = 1.1 * 1_073_741_824; r.vitals.hourUp = 268 * 1_048_576
-        r.vitals.cpu = 61; r.vitals.gpu = 5; r.vitals.cpuNote = "mostly Xcode"; r.vitals.memoryUsed = 46 << 30; r.vitals.memoryTotal = 64 << 30
+        r.vitals.cpu = 61; r.vitals.gpu = 5; r.vitals.cpuNote = "mostly Xcode"; r.vitals.memoryUsed = (full ? 63 : 46) << 30; if full { r.vitals.pressure = .critical; r.vitals.alerts[.memory] = false }; r.vitals.memoryTotal = 64 << 30
         r.vitals.battery = BatterySnapshot(percent: 79, isCharging: true, isPluggedIn: true, healthLabel: "Good", healthCondition: nil, timeToFullMinutes: 52, timeToEmptyMinutes: nil, healthPercent: 87, cycleCount: 208, designCapacitymAh: nil, fullChargeCapacitymAh: nil, temperatureC: nil, voltageV: nil, adapterWatts: nil, adapterName: nil)
         r.vitals.earbuds = PeripheralBatteryDevice(id: "a", name: "AirPods Pro", symbol: "airpodspro", modelName: "AirPods Pro", components: [.init(label: "Left", percent: 71, isCharging: false), .init(label: "Right", percent: 64, isCharging: false), .init(label: "Case", percent: 93, isCharging: false)], updatedAt: nil, isEarbuds: true)
         r.vitals.diskFree = 616_000_000_000; r.vitals.diskTotal = 1_995_000_000_000; r.vitals.celsius = 64; r.vitals.heat = "CPU"

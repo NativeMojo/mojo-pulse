@@ -48,6 +48,8 @@ struct PulsePlace {
     @Published var inspect: ProcInfo?
     @Published var processFilter: String?
     @Published var processTab: ProcTab?
+    /// Processes: the biggest users of memory first.
+    @Published var byMemory = false
     /// Performance: the metric to scroll to.
     @Published var metric: MetricKind?
     /// AI activity: one AI opened in detail.
@@ -151,6 +153,9 @@ struct PulseWindowView: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 1) {
             Color.clear.frame(height: 24)   // the window's close, minimize and zoom buttons
+            // Whose window this is, on every page. It stays put when the list scrolls.
+            HStack(spacing: 9) { PulseLogo(); Text("Mojo Pulse").font(.system(size: 15.5, weight: .bold)).tracking(-0.15).foregroundStyle(PK.ink) }
+                .padding(EdgeInsets(top: 5, leading: 9, bottom: 13, trailing: 8)).accessibilityElement(children: .combine)
             // A short window scrolls the list, so Settings and the window's buttons stay in view.
             ScrollViewReader { reader in
             ScrollView {
@@ -172,7 +177,7 @@ struct PulseWindowView: View {
     }
 
     private func item(_ p: PulsePage) -> some View {
-        let on = router.page == p, alerts = p == .alerts ? AlertGroup.make(engine.activeIncidents).count : 0
+        let on = router.page == p, alerts = p == .alerts ? AlertGroup.pressing(AlertGroup.make(engine.activeIncidents)) : 0
         return Button { router.go(p) } label: {
             HStack(spacing: 8) {
                 PKIcon(p.icon, size: 13.5).foregroundStyle(on ? PK.blue : PK.ink3)
@@ -181,6 +186,6 @@ struct PulseWindowView: View {
             }
             .padding(.horizontal, 10).frame(height: 30).background { if on { RoundedRectangle(cornerRadius: 11, style: .continuous).fill(PK.soft).strokeBorder(PK.glow) } }.contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : []).accessibilityLabel(alerts > 0 ? "\(p.title), \(alerts) to review" : p.title)
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : []).accessibilityLabel(alerts > 0 ? "\(p.title), \(alerts) need you" : p.title)
     }
 }

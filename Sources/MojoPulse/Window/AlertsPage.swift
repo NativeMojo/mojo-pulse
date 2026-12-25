@@ -1,86 +1,131 @@
 import AppKit
 import SwiftUI
 
-/// Everything that needs a decision: the list on the left, one alert explained
-/// on the right. The words live in `AlertText`.
+/// What needs the user, most pressing first, on the left; one of them explained
+/// on the right. The words live in `AlertText`, what the history says in
+/// `AlertPast`.
 struct AlertsPage: View {
     let s: PulseServices
     @EnvironmentObject var router: PulseRouter
     @ObservedObject private var engine: DetectorEngine
     @ObservedObject private var security: SecurityCollector
+    @ObservedObject private var memory: AlertMemory
     @State private var selected: String?
 
-    init(s: PulseServices) { self.s = s; engine = s.engine; security = s.security }
+    /// The row of everything Pulse dealt with itself.
+    static let quiet = "quiet"
+
+    init(s: PulseServices) { self.s = s; engine = s.engine; security = s.security; memory = s.engine.memory }
 
     private var groups: [AlertGroup] { AlertGroup.make(engine.activeIncidents) }
-    private var stillChecking: Bool { s.settings.securityMonitoringEnabled && !security.current.scanned }
+    private var stillChecking: Bool {
+        #if DEBUG
+        if AlertLook.waiting { return true }
+        #endif
+        return s.settings.securityMonitoringEnabled && !security.current.scanned
+    }
 
     var body: some View {
-        let groups = groups
-        PKPage("Alerts", groups.isEmpty && stillChecking ? "Checking" : AlertGroup.summary(groups), flush: true, tools: {
+        let groups = groups, kept = memory.failed ? [] : memory.kept(now: Date()), count = kept.reduce(0) { $0 + $1.events.count }, waiting = groups.isEmpty && stillChecking
+        PKPage("Alerts", waiting ? "Checking" : AlertGroup.summary(groups), flush: true, tools: {
             PKTool("Allowed items", "checkmark") { s.openIgnoredItems() }
+            PKTool("Alert settings", "bell") { router.open(.settings) }
         }) {
-            if groups.isEmpty { empty } else {
-                GeometryReader { g in
-                    HStack(spacing: 0) {
-                        list(groups).frame(width: g.size.width >= 690 ? 270 + (g.size.width - 690) / 3 : g.size.width * 0.39)
+            GeometryReader { g in
+                HStack(spacing: 0) {
+                    if waiting || !groups.isEmpty || count > 0 {
+                        list(groups, count, waiting).frame(width: g.size.width >= 760 ? 262 : 232)
                         Rectangle().fill(PK.line).frame(width: 1)
-                        if let open = groups.first(where: { $0.id == selected }) ?? groups.first {
-                            AlertDetail(s: s, group: open).id(open.id).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        }
                     }
+                    Group {
+                        if waiting {
+                            AlertCenter("clock", .neutral, "Checking this Mac", "Pulse is comparing what it sees with this Mac\u{2019}s history. This takes a few seconds.") {}
+                        } else if selected == Self.quiet, count > 0 {
+                            AlertQuietView(s: s, memory: memory, kept: kept, count: count)
+                        } else if let open = groups.first(where: { $0.id == selected }) ?? groups.first {
+                            AlertDetail(s: s, group: open, memory: memory).id(open.id)
+                        } else { empty(count) }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
         }
         .kept("alert", $selected)
         .onChange(of: router.alert, initial: true) { _, signature in
             guard let signature else { return }
-            if let g = groups.first(where: { $0.incidents.contains { $0.signature == signature } }) { selected = g.id }
+            if signature == Self.quiet { selected = Self.quiet } else if let g = groups.first(where: { $0.incidents.contains { $0.signature == signature } }) { selected = g.id }
             router.alert = nil
         }
         .onChange(of: groups.map(\.id)) { old, new in
             // The open alert ended or was dealt with: move to the one that took its place.
-            guard let was = selected ?? old.first, !new.contains(was) else { return }
+            guard let was = selected ?? old.first, was != Self.quiet, !new.contains(was) else { return }
             selected = new.isEmpty ? nil : new[min(old.firstIndex(of: was) ?? 0, new.count - 1)]
         }
     }
 
-    @ViewBuilder private var empty: some View {
-        if stillChecking {
-            PKEmpty("clock", "Checking your Mac", "The first check is still running.", working: true).frame(maxHeight: .infinity)
-        } else {
-            PKEmpty("checkmark", "Nothing needs you", "New alerts show here and in the menu bar. Everything Pulse has seen is in History."
+    private func empty(_ count: Int) -> some View {
+        AlertCenter("checkmark", .ok, "Nothing needs you", "Pulse is watching. It speaks up only when there is something for you to do."
                     + (s.settings.securityMonitoringEnabled ? "" : " Security monitoring is off, so startup items, open ports and unknown apps are not checked.")) {
-                Button("Open History") { router.open(.history) }.buttonStyle(.pk)
-            }
-            .frame(maxHeight: .infinity)
+            if count > 0 { Button("See what was kept quiet") { selected = Self.quiet }.buttonStyle(.pk) } else { Button("Open History") { router.open(.history) }.buttonStyle(.pk) }
         }
     }
 
-    private func list(_ groups: [AlertGroup]) -> some View {
+    // MARK: The list
+
+    private func list(_ groups: [AlertGroup], _ count: Int, _ waiting: Bool) -> some View {
         ScrollView {
-            LazyVStack(spacing: 3) {
-                ForEach(groups) { g in
-                    let text = AlertText.make(g), on = g.id == (selected ?? groups.first?.id)
-                    Button { selected = g.id } label: {
-                        HStack(spacing: 11) {
-                            PKTile(g.icon, g.tone)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(text.row).font(.system(size: 13, weight: .semibold)).foregroundStyle(PK.ink)
-                                Text(text.sub).font(.system(size: 12)).foregroundStyle(PK.ink2)
-                            }
-                            .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            LazyVStack(alignment: .leading, spacing: 3) {
+                if waiting {
+                    heading(AlertGroup.Place.needs.title)
+                    ForEach(0..<3, id: \.self) { _ in placeholder }
+                }
+                ForEach(AlertGroup.Place.allCases, id: \.self) { place in
+                    let mine = groups.filter { $0.place == place }
+                    if !mine.isEmpty {
+                        heading(place.title)
+                        ForEach(mine) { g in
+                            let text = AlertText.make(g)
+                            row(g.id, g.icon, g.tone, text.row, text.sub, on: g.id == (selected ?? groups.first?.id)).help(text.title)
+                                .accessibilityLabel("\(g.isSerious ? "Serious. " : "")\(text.row), \(text.sub)")
+                                .contextMenu { AlertMenu(engine: engine, incidents: g.incidents) }
                         }
-                        .padding(.horizontal, 12).padding(.vertical, 10)
-                        .background(on ? PK.btn : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous)).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).help(text.title)
-                    .accessibilityLabel("\(g.isSerious ? "Serious. " : "")\(text.row), \(text.sub)").accessibilityAddTraits(on ? .isSelected : [])
-                    .contextMenu { AlertMenu(engine: engine, incidents: g.incidents) }
+                }
+                if count > 0 {
+                    heading("Handled by Pulse")
+                    row(Self.quiet, "checkmark", .ok, AlertQuietRow.short(count), "Normal for this Mac", on: selected == Self.quiet)
                 }
             }
-            .padding(12)
+            .padding(EdgeInsets(top: 2, leading: 12, bottom: 12, trailing: 12))
         }
+    }
+
+    private func heading(_ t: String) -> some View {
+        Text(t).font(.system(size: 12, weight: .semibold)).foregroundStyle(PK.ink2).padding(EdgeInsets(top: 10, leading: 11, bottom: 3, trailing: 11)).accessibilityAddTraits(.isHeader)
+    }
+
+    private var placeholder: some View {
+        HStack(spacing: 11) {
+            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(PK.btn).frame(width: 30, height: 30)
+            VStack(alignment: .leading, spacing: 6) { Capsule().fill(PK.btn).frame(width: 130, height: 11); Capsule().fill(PK.btn).frame(width: 90, height: 9) }
+        }
+        .padding(.horizontal, 11).padding(.vertical, 9).accessibilityHidden(true)
+    }
+
+    private func row(_ id: String, _ icon: String, _ tone: PKTone, _ title: String, _ sub: String, on: Bool) -> some View {
+        Button { selected = id } label: {
+            HStack(spacing: 11) {
+                PKTile(icon, tone)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(PK.ink).lineLimit(2)
+                    Text(sub).font(.system(size: 12)).foregroundStyle(PK.ink2).lineLimit(1)
+                }
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 11).padding(.vertical, 9)
+            .background { if on { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(PK.pair(0xe3edf3, 0x182332)).strokeBorder(PK.line) } }.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -88,66 +133,80 @@ struct AlertsPage: View {
 
 private struct AlertDetail: View {
     let s: PulseServices, group: AlertGroup
+    @ObservedObject var memory: AlertMemory
     @EnvironmentObject var router: PulseRouter
     @State private var live: AlertLive?
+    @State private var scene = AlertScene()
     @State private var now = Date()
     @State private var showAll = false
     @State private var factWidth: CGFloat = 0
-    @State private var confirmQuit = false
+    @State private var asking: Asking?
     @State private var quitFailed = false
+
+    private enum Asking: Equatable { case program(String), app(String); var name: String { switch self { case .program(let n), .app(let n): n } } }
 
     private var context: [String: String] { group.context }
     private var path: String? { context["path"].flatMap { $0.hasPrefix("/") && !$0.contains("*") ? $0 : nil } }
     private var report: String? { context["report"].flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil } }
-    private var name: String { context["name"] ?? context["process"] ?? AlertText.make(group).row }
+    private var name: String { context["project"] ?? context["name"] ?? context["process"] ?? AlertText.make(group).row }
+    private var subject: String { AlertSubject.key(template: group.key, signature: group.lead.signature, context: context) }
 
     var body: some View {
-        let text = AlertText.make(group, network: s.wifi.current.ssid, live: live, now: now)
+        let text = AlertText.make(group, scene: scene, live: live, now: now), proof = AlertText.proof(group, scene: scene, live: live)
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 12) {
-                    PKTile(group.icon, group.tone)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(text.title).font(.system(size: 17, weight: .bold)).foregroundStyle(PK.ink).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                        Text(text.when).font(.system(size: 12.5)).foregroundStyle(PK.ink2)
-                    }
+            VStack(alignment: .leading, spacing: 15) {
+                AlertHead(group.icon, group.tone, text.title, text.when)
+                let first = AlertButton.first(for: group, scene: scene, live: live, hasReport: report != nil)
+                AlertFirst(tone: group.isSerious ? .serious : text.isFine ? .ok : .watch, title: text.step, text: text.why, hasButtons: !first.isEmpty) {
+                    ForEach(first) { button($0) }
                 }
-                block("What is happening", text.what)
+                if !proof.isEmpty { AlertProof(proof: proof) }
+                facts
+                if memory.failed {
+                    PKCard {
+                        PKRow("Pulse could not read this Mac\u{2019}s history", sub: "So it cannot say if this is normal here. Alerts still work, and you may see a few more than usual.", last: true) { PKTile("questionmark.circle") } trail: {
+                            Button("Try again") { memory.reload() }.buttonStyle(.pk)
+                        }
+                    }
+                } else if proof.isEmpty, let past = AlertPast.make(group, memory, scene: scene, now: now) { AlertPastCard(past: past, tone: group.tone) }
+                // The proofs already say what a fake app does.
+                if proof.isEmpty, group.key != "event.panic" { block("What is happening", text.what) }
                 if let matters = text.matters { block("Does it matter?", matters) }
-                // With a battery running down, what to do comes before the numbers.
-                let fixFirst = group.key.hasPrefix("battery.charger")
-                if !fixFirst { facts }
-                if let fix = text.fix { block(text.fixTitle, fix) }
-                if fixFirst { facts }
-                AlertFlow(spacing: 8) { ForEach(AlertButton.row(for: group, live: live, hasReport: report != nil)) { button($0) } }
-                if let note = text.note { Text(note).font(.system(size: 12)).foregroundStyle(PK.ink2).fixedSize(horizontal: false, vertical: true) }
+                ForEach(text.more) { block($0.title, $0.text) }
+                if !text.then.isEmpty { AlertSteps(title: text.thenTitle, steps: text.then) }
+                AlertFlow(spacing: 8) { ForEach(AlertButton.foot(for: group, scene: scene, live: live, wasAsked: memory.alwaysTell.contains(subject))) { button($0) } }
             }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 26)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(EdgeInsets(top: 10, leading: 24, bottom: 26, trailing: 24))
         }
         .task {
             #if DEBUG
-            if let fake = AlertLook.preview[group.id] { live = fake; return }
+            if let fake = AlertLook.preview[group.id] { live = fake }
+            if let fake = AlertLook.scene { scene = fake; return }
             #endif
-            // Keeps "still running" and the connection count true while the alert is open.
+            // Keeps "still running" and what is open true while the alert is open.
             while !Task.isCancelled {
+                scene = AlertScene.now(s, for: group); now = Date()
                 let found = await AlertLook.run(group); guard !Task.isCancelled else { return }
-                live = found; now = Date()
+                live = found
                 try? await Task.sleep(for: .seconds(8))
             }
         }
-        .confirmationDialog("Quit \(name)?", isPresented: $confirmQuit) {
-            Button("Quit \(name)", role: .destructive) { quit() }
+        .confirmationDialog("\(stops ? "Stop" : "Quit") \(asking?.name ?? "it")?", isPresented: Binding { asking != nil } set: { if !$0 { asking = nil } }, presenting: asking) { what in
+            Button("\(stops ? "Stop" : "Quit") \(what.name)", role: .destructive) { switch what { case .program: quit(); case .app(let app): quit(app: app) } }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("Unsaved changes in it may be lost.") }
+        } message: { _ in Text("Unsaved changes in it may be lost.") }
         .alert("Couldn't quit \(name)", isPresented: $quitFailed) { Button("OK", role: .cancel) {} } message: {
             Text("It likely belongs to another user or the system, which Pulse can't quit without elevated privileges.")
         }
     }
 
+    /// A server is stopped, an app is quit.
+    private var stops: Bool { group.key == "security.unexpectedListener" || group.key == "security.devServerExposed" }
+
     private func block(_ title: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(PK.ink).accessibilityAddTraits(.isHeader)
-            Text(text).font(.system(size: 13)).foregroundStyle(PK.ink2).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 560, alignment: .leading)
+            Text(text).font(.system(size: 13)).foregroundStyle(PK.ink2).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 600, alignment: .leading)
         }
     }
 
@@ -185,31 +244,31 @@ private struct AlertDetail: View {
 
     private func perform(_ act: AlertAct) {
         switch act {
-        case .quit: confirmQuit = true
-        case .allow: group.incidents.forEach { s.engine.recordFeedback(.mutedForever, for: $0) }
-        case .dismiss: group.incidents.forEach { s.engine.recordFeedback(.dismissed, for: $0) }
-        case .remind: group.incidents.forEach { s.engine.recordFeedback(.muted1h, for: $0) }
+        case .quit: asking = .program(name)
+        case .quitApp(let app): asking = .app(app)
         case .showProcess: showProcess()
+        case .finder: if let path { AlertMenu.reveal(path) }
+        case .report: if let report { NSWorkspace.shared.open(URL(fileURLWithPath: report)) }
+        case .quiet: memory.tell(subject, false); AlertDo.run(.dismiss, group, s.engine)
         case .processes: router.open(.processes)
+        case .memory: router.open(.processes) { $0.byMemory = true }
         case .battery: router.open(.battery)
-        case .connections: router.open(.activity)
+        case .disk: router.open(.disk)
         case .speedTest: router.open(.network) { $0.overview.tab = .test }
         case .ai: router.open(.ai) { $0.aiTab = group.key == "ai.newTool" ? .access : .live }
         case .networkSafety: s.openNetworkSafety()
-        case .finder: if let path { AlertMenu.reveal(path) }
-        case .report: if let report { NSWorkspace.shared.open(URL(fileURLWithPath: report)) }
-        case .open(let url): NSWorkspace.shared.open(url)
-        case .ignoreMenu: break
+        case .allow, .dismiss, .remind, .tomorrow, .normal, .reports, .open, .ignoreMenu: AlertDo.run(act, group, s.engine)
         }
     }
 
     /// The program itself while it runs, otherwise the list filtered to it.
     private func showProcess() {
+        let name = context["name"] ?? context["process"] ?? name, path = path
         guard let pid = live?.pid else {
             router.open(.processes) { $0.processFilter = path ?? name }
             return
         }
-        let name = name, path = path, router = router
+        let router = router
         Task {
             let info = await Task.detached { EventProcessInfo.fetch(pid: pid, name: name, fallbackPath: path) }.value
             router.open(.processes) { $0.inspect = info }
@@ -220,8 +279,255 @@ private struct AlertDetail: View {
         guard let pid = live?.pid else { return }
         // The number may belong to another program by now.
         if let path, ProcessPath.resolve(pid: pid, fallback: "") != path { live?.pid = nil; live?.running = false; return }
+        s.engine.did("quit \(name)", about: group.lead.signature)
         if let app = NSRunningApplication(processIdentifier: pid_t(pid)), app.terminate() { return }
         if kill(pid_t(pid), SIGTERM) != 0 { quitFailed = true } else { live?.pid = nil; live?.running = nil }
+    }
+
+    private func quit(app: String) { if !AlertDo.quit(app, about: group, s.engine) { quitFailed = true } }
+}
+
+/// What a button does when it needs nothing but the alert, for the page and the
+/// menu alike.
+@MainActor enum AlertDo {
+    static func run(_ act: AlertAct, _ g: AlertGroup, _ engine: DetectorEngine) {
+        switch act {
+        case .allow: g.incidents.forEach { engine.recordFeedback(.mutedForever, for: $0) }
+        case .dismiss: g.incidents.forEach { engine.recordFeedback(.dismissed, for: $0) }
+        case .remind: g.incidents.forEach { engine.recordFeedback(.muted1h, for: $0) }
+        case .tomorrow: g.incidents.forEach { engine.recordFeedback(.muted1d, for: $0) }
+        case .normal(let app):
+            engine.applyFeedback(.mutedForever, signature: LoadDetector.normal(app), evidenceAt: nil)
+            g.incidents.forEach { engine.recordFeedback(.dismissed, for: $0) }
+        case .quitApp(let app): _ = quit(app, about: g, engine)
+        case .reports: NSWorkspace.shared.open(URL(fileURLWithPath: "/Library/Logs/DiagnosticReports", isDirectory: true))
+        case .open(let url): NSWorkspace.shared.open(url)
+        default: break
+        }
+    }
+
+    /// The same as Quit in the app's own menu: it can still ask to save.
+    static func quit(_ name: String, about g: AlertGroup, _ engine: DetectorEngine) -> Bool {
+        guard let app = AlertScene.app(name) else { return false }
+        engine.did("quit \(name)", about: g.lead.signature)
+        return app.terminate()
+    }
+}
+
+extension AlertScene {
+    /// What is true right now, for one alert.
+    @MainActor static func now(_ s: PulseServices, for g: AlertGroup) -> AlertScene {
+        var x = AlertScene.now(s)
+        let memory = s.engine.memory, key = AlertSubject.key(template: g.key, signature: g.lead.signature, context: g.context)
+        x.isFirst = !memory.failed && memory.since.map { Date().timeIntervalSince($0) > 86400 } ?? false && Calendar.current.isDateInToday(g.lead.startedAt) && !memory.knows(key, besides: g.lead.id)
+        return x
+    }
+
+    @MainActor static func now(_ s: PulseServices) -> AlertScene {
+        #if DEBUG
+        if let fake = AlertLook.scene { return fake }
+        #endif
+        var x = AlertScene(), booted = timeval(), size = MemoryLayout<timeval>.size
+        let wifi = s.wifi.current
+        x.network = wifi.ssid; x.onWiFi = wifi.hasWiFiLink
+        x.isOpenWiFi = wifi.hasWiFiLink && wifi.security.isInsecure && !wifi.vpnActive
+        x.open = openApps()
+        // Found again after every start, so the oldest time it was seen without a break counts.
+        x.update = s.engine.memory.events("system:updates:pending").last.flatMap { $0.end == nil && $0.context["macos"] == "yes" ? $0.start : nil }
+        if sysctlbyname("kern.boottime", &booted, &size, nil, 0) == 0, booted.tv_sec > 0 { x.uptime = Date().timeIntervalSince1970 - TimeInterval(booted.tv_sec) }
+        x.reports = ((try? FileManager.default.contentsOfDirectory(atPath: "/Library/Logs/DiagnosticReports")) ?? []).count { $0.lowercased().contains("panic") && !$0.hasPrefix(".") }
+        return x
+    }
+
+    private static func canQuit(_ a: NSRunningApplication) -> Bool { a.activationPolicy == .regular && a.bundleIdentifier != "com.apple.finder" && a.processIdentifier != getpid() }
+    /// An app goes by the name macOS shows, or by the name of its file.
+    private static func names(_ a: NSRunningApplication) -> [String] { [a.localizedName, a.bundleURL?.deletingPathExtension().lastPathComponent, a.executableURL?.lastPathComponent].compactMap { $0 } }
+    static func openApps() -> Set<String> { Set(NSWorkspace.shared.runningApplications.filter(canQuit).flatMap(names)) }
+    static func app(_ name: String) -> NSRunningApplication? { NSWorkspace.shared.runningApplications.first { canQuit($0) && names($0).contains(name) } }
+}
+
+// MARK: - The parts of an alert
+
+private struct AlertHead: View {
+    let icon: String, tone: PKTone, title: String, sub: String
+    init(_ icon: String, _ tone: PKTone, _ title: String, _ sub: String) { self.icon = icon; self.tone = tone; self.title = title; self.sub = sub }
+    var body: some View {
+        HStack(spacing: 12) {
+            PKTile(icon, tone, size: 34)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).font(.system(size: 18, weight: .bold)).tracking(-0.2).foregroundStyle(PK.ink).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                Text(sub).font(.system(size: 12.5)).foregroundStyle(PK.ink2).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+/// The one thing to do first, tinted by how much it matters.
+private struct AlertFirst<Buttons: View>: View {
+    let tone: PKTone, title: String, text: String, hasButtons: Bool
+    @ViewBuilder var buttons: Buttons
+    private var label: String { switch tone { case .serious: "Do this now"; case .ok: "Most likely fine"; default: "Do this first" } }
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) {
+            Text(label).font(.system(size: 12, weight: .bold)).foregroundStyle(tone.ink)
+            Text(title).font(.system(size: 16, weight: .bold)).foregroundStyle(PK.ink).fixedSize(horizontal: false, vertical: true).padding(.top, 2).accessibilityAddTraits(.isHeader)
+            Text(text).font(.system(size: 13)).foregroundStyle(PK.ink2).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 580, alignment: .leading).padding(.top, 3)
+            if hasButtons { AlertFlow(spacing: 8) { buttons }.padding(.top, 12) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(EdgeInsets(top: 13, leading: 16, bottom: 14, trailing: 16))
+        .background(GeometryReader { g in
+            let line = HaloSurface.line(120, in: g.size)
+            shape.fill(LinearGradient(stops: [.init(color: tone.bg, location: 0), .init(color: tone.bg.opacity(0), location: 0.75)], startPoint: line.from, endPoint: line.to))
+        })
+        .background(shape.fill(PK.card))
+        .overlay(GeometryReader { g in
+            let line = HaloSurface.line(130, in: g.size)
+            shape.strokeBorder(LinearGradient(stops: [.init(color: tone.fill.opacity(0.67), location: 0), .init(color: PK.line, location: 0.6)], startPoint: line.from, endPoint: line.to))
+        }.allowsHitTesting(false))
+        .accessibilityElement(children: .contain)
+    }
+}
+
+private struct AlertProof: View {
+    let proof: [AlertText.Block]
+    var body: some View {
+        PKCard {
+            Text("Why Pulse is sure").font(.system(size: 13, weight: .semibold)).foregroundStyle(PK.ink).padding(EdgeInsets(top: 11, leading: 14, bottom: 9, trailing: 14)).accessibilityAddTraits(.isHeader)
+            Rectangle().fill(PK.line).frame(height: 1)
+            ForEach(proof) { p in PKRow(p.title, sub: p.text, last: p.id == proof.last?.id) { PKIcon("xmark", size: 12).foregroundStyle(PK.red).frame(width: 16) } trail: {} }
+        }
+    }
+}
+
+private struct AlertPastCard: View {
+    let past: AlertPast, tone: PKTone
+    var body: some View {
+        PKCard {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 7) {
+                    PKIcon("clock", size: 13).foregroundStyle(PK.down)
+                    Text("What this Mac\u{2019}s history says").font(.system(size: 13, weight: .semibold)).foregroundStyle(PK.ink).accessibilityAddTraits(.isHeader)
+                }
+                .padding(.bottom, 8)
+                if let bars = past.bars { AlertStrip(bars: bars, color: tone == .neutral ? PK.amber : tone.fill) }
+                if past.bars != nil, !past.facts.isEmpty { Rectangle().fill(PK.line).frame(height: 1).padding(.top, 11).padding(.bottom, 10) }
+                AlertColumns {
+                    ForEach(past.facts) { f in
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(f.name).font(.system(size: 12)).foregroundStyle(PK.ink2)
+                            Text(f.value).font(.system(size: 13, weight: .semibold)).foregroundStyle(PK.ink)
+                        }
+                        .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
+                    }
+                }
+            }
+            .padding(EdgeInsets(top: 12, leading: 16, bottom: 13, trailing: 16))
+        }
+    }
+}
+
+/// The last 30 days, one mark each. A day it happened stands up.
+private struct AlertStrip: View {
+    let bars: [AlertPast.Bar], color: Color
+    @State private var width: CGFloat = 0
+    var body: some View {
+        let cal = Calendar.current, now = Date(), n = AlertPast.days
+        func day(_ back: Int) -> String { AlertWords.day(cal.date(byAdding: .day, value: -back, to: now) ?? now, now: now) }
+        return VStack(spacing: 3) {
+            Canvas { c, size in
+                let step = size.width / CGFloat(n), at = Dictionary(uniqueKeysWithValues: bars.map { ($0.day, $0) }), narrow = size.width < 460
+                for d in 0..<n {
+                    let bar = at[d], h = bar.map { 14 + (size.height - 34) * $0.height } ?? 7
+                    c.fill(Path(roundedRect: CGRect(x: CGFloat(d) * step + 2, y: size.height - h, width: step - 4, height: h), cornerRadius: 3, style: .continuous), with: .color(bar == nil ? PK.ink3.opacity(0.35) : color))
+                }
+                // The latest labels win when there is no room for all of them.
+                var free = size.width + 8
+                let first = bars.first { $0.label != nil }?.day
+                for b in bars.reversed() {
+                    guard let label = narrow && b.day != first ? b.short ?? b.label : b.label else { continue }
+                    let text = c.resolve(Text(label).font(.system(size: 11, weight: .semibold)).foregroundStyle(PK.ink)), w = text.measure(in: size).width
+                    let mid = (CGFloat(b.day) + 0.5) * step, x = min(max(0, mid - w / 2), size.width - w)
+                    guard x + w + 6 <= free else { continue }
+                    c.draw(text, at: CGPoint(x: x, y: size.height - 14 - (size.height - 34) * b.height - 4), anchor: .bottomLeading); free = x
+                }
+            }
+            .frame(height: 70)
+            HStack { Text(day(n - 1)); Spacer(); Text("Today") }.overlay { Text(day(n / 2)) }.font(.system(size: 11)).foregroundStyle(PK.ink2).padding(.horizontal, 2)
+        }
+        .accessibilityElement().accessibilityLabel("The last 30 days. It happened on " + AlertWords.list(bars.map { $0.day == n - 1 ? "today" : day(n - 1 - $0.day) }, limit: 30))
+    }
+}
+
+private struct AlertSteps: View {
+    let title: String, steps: [String]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(PK.ink).accessibilityAddTraits(.isHeader)
+            ForEach(steps.indices, id: \.self) { i in
+                HStack(alignment: .top, spacing: 9) {
+                    Text("\(i + 2)").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(PK.ink).frame(width: 19, height: 19).background(PK.btn, in: Circle())
+                    Text(steps[i]).font(.system(size: 13)).foregroundStyle(PK.ink2).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).padding(.top, 1.5)
+                }
+                .frame(maxWidth: 600, alignment: .leading).accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+/// The middle of the page when there is nothing to list.
+private struct AlertCenter<Actions: View>: View {
+    let icon: String, tone: PKTone, title: String, text: String
+    @ViewBuilder var actions: Actions
+    init(_ icon: String, _ tone: PKTone, _ title: String, _ text: String, @ViewBuilder actions: () -> Actions) { self.icon = icon; self.tone = tone; self.title = title; self.text = text; self.actions = actions() }
+    var body: some View {
+        VStack(spacing: 4) {
+            Group {
+                // Blue while there is no answer yet.
+                if tone == .neutral { RoundedRectangle(cornerRadius: 12.4, style: .continuous).fill(PK.down.opacity(0.18)).frame(width: 46, height: 46).overlay(PKIcon(icon, size: 22).foregroundStyle(PK.down)) } else { PKTile(icon, tone, size: 46) }
+            }
+            .padding(.bottom, 8)
+            Text(title).font(.system(size: 19, weight: .bold)).tracking(-0.2).foregroundStyle(PK.ink).accessibilityAddTraits(.isHeader)
+            Text(text).font(.system(size: 13)).foregroundStyle(PK.ink2).fixedSize(horizontal: false, vertical: true)
+            actions.padding(.top, 10)
+        }
+        .multilineTextAlignment(.center).frame(maxWidth: 400).padding(.bottom, 60).padding(.horizontal, 24).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - Kept quiet
+
+private struct AlertQuietView: View {
+    let s: PulseServices
+    @ObservedObject var memory: AlertMemory
+    let kept: [AlertMemory.Kept], count: Int
+    @EnvironmentObject var router: PulseRouter
+    @State private var showAll = false
+    var body: some View {
+        let rows = (showAll || kept.count <= 10 ? kept : Array(kept.prefix(8))).map { AlertQuietRow.make($0, memory) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 15) {
+                AlertHead("checkmark", .ok, AlertQuietRow.title(count), "Pulse saw them, checked them, and did not interrupt you")
+                PKCard {
+                    ForEach(rows) { r in
+                        PKRow(r.title, sub: r.text, last: r.id == rows.last?.id && rows.count == kept.count) { PKTile(r.icon) } trail: {
+                            Button(r.asked ? "Will alert you" : "Alert me") { memory.tell(r.id, !r.asked) }.buttonStyle(.pk)
+                                .help(r.asked ? "Click to keep it quiet again" : "Tell me about this from now on").accessibilityLabel("\(r.asked ? "Will alert you" : "Alert me") about: \(r.title)")
+                        }
+                    }
+                    if rows.count < kept.count {
+                        Button { showAll = true } label: { PKRow("\(kept.count - rows.count) more", last: true) { Text("Show"); PKIcon("chevron.right", size: 9).foregroundStyle(PK.ink3) } }.buttonStyle(PKRowButtonStyle())
+                    }
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("How Pulse decides").font(.system(size: 13, weight: .semibold)).foregroundStyle(PK.ink).accessibilityAddTraits(.isHeader)
+                    Text("It compares each event with what this Mac did before, and with what you allowed. It never keeps quiet about malware, a fake app, or a protection that turns itself off.")
+                        .font(.system(size: 13)).foregroundStyle(PK.ink2).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 600, alignment: .leading)
+                }
+                Button("See all in History") { router.open(.history) }.buttonStyle(.pk)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(EdgeInsets(top: 10, leading: 24, bottom: 26, trailing: 24))
+        }
     }
 }
 
@@ -288,6 +594,8 @@ private struct AlertIgnoreMenu: View {
 @MainActor enum AlertLook {
     #if DEBUG
     static var preview: [String: AlertLive] = [:]
+    static var scene: AlertScene?
+    static var waiting = false
     #endif
 
     private static let programs: Set<String> = ["security.unexpectedListener", "security.devServerExposed", "security.impersonation", "security.suspectProcess", "security.unsignedApp", "security.connFlagged", "network.connNewCountry", "cpu.runaway"]
@@ -297,13 +605,13 @@ private struct AlertIgnoreMenu: View {
         guard programs.contains(key), let name = c["name"] ?? c["process"] else { return AlertLive() }
         let path = c["path"].flatMap { $0.hasPrefix("/") ? $0 : nil }, pid = c["pid"].flatMap(Int.init)
         let app = path == nil ? NSWorkspace.shared.runningApplications.first { $0.activationPolicy == .regular && $0.localizedName == name }.map { Int($0.processIdentifier) } : nil
-        var live = await Task.detached { read(name: name, path: path, pid: pid, app: app, connections: key == "security.impersonation") }.value
-        if case .count(let n, _, _) = live.connections, n > 0, let pid = live.pid { live.connections = await reputation(pid: pid) }
+        var live = await Task.detached { read(name: name, path: path, pid: pid, app: app) }.value
+        if key == "security.impersonation" { live.realOne = await Task.detached { realOne(c["brand"], not: path) }.value }
         if let path, case .known("App Store") = live.signer, let seller = await AppStoreLookup.verifiedSeller(forExecutable: path) { live.signer = .known("\(seller), App Store") }
         return live
     }
 
-    nonisolated private static func read(name: String, path: String?, pid: Int?, app: Int?, connections: Bool) -> AlertLive {
+    nonisolated private static func read(name: String, path: String?, pid: Int?, app: Int?) -> AlertLive {
         var live = AlertLive()
         var procs: [Int: ProcInfo] = [:], parents: [Int: Int] = [:]
         for line in (Shell.complete("/bin/ps", ["-axo", "pid=,ppid=,comm="]) ?? "").split(separator: "\n") {
@@ -335,36 +643,19 @@ private struct AlertIgnoreMenu: View {
         }
         var info = proc_bsdinfo()
         if proc_pidinfo(Int32(found), PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0 { live.openedAt = Date(timeIntervalSince1970: TimeInterval(info.pbi_start_tvsec)) }
-        if connections { live.connections = remotes(pid: found).map { .count($0.count, flagged: 0, unchecked: $0.count) } ?? .failed }
         return live
     }
 
-    /// The other ends of this program's connections. nil when macOS did not answer.
-    nonisolated private static func remotes(pid: Int) -> Set<String>? {
-        guard let out = Shell.complete("/usr/sbin/lsof", ["-nP", "-i", "-a", "-p", "\(pid)"]) else { return nil }
-        return AlertWords.remotes(lsof: out)
-    }
-
-    /// Only what Pulse already knows: opening an alert never sends an address anywhere.
-    private static func reputation(pid: Int) async -> AlertLive.Connections {
-        guard let all = await Task.detached(operation: { remotes(pid: pid) }).value else { return .failed }
-        var flagged = 0, unchecked = 0
-        for ip in all where IPClass.isPublic(ip) {
-            if let known = await GeoIPClient.shared.recent(ip) { flagged += known.isFlagged ? 1 : 0 } else { unchecked += 1 }
-        }
-        return .count(all.count, flagged: flagged, unchecked: unchecked)
+    /// The real app is installed, and its own developer signed it.
+    nonisolated private static func realOne(_ brand: String?, not fake: String?) -> Bool? {
+        guard let brand else { return nil }
+        let app = "/Applications/\(brand).app"
+        guard fake?.hasPrefix(app + "/") != true, let path = Bundle(path: app)?.executablePath else { return nil }
+        switch ProcessTrust.evaluate(path: path).label { case .apple, .macAppStore: return true; case .developerID(let who): return AlertWords.developer(who).localizedCaseInsensitiveContains(AlertWords.maker(of: brand)); default: return nil }
     }
 }
 
 extension AlertWords {
-    static func remotes(lsof out: String) -> Set<String> {
-        Set(out.split(separator: "\n").compactMap { line in
-            guard let r = line.range(of: "->"), let end = line[r.upperBound...].split(separator: " ").first, let colon = end.lastIndex(of: ":") else { return nil }
-            let ip = end[..<colon].trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-            return ip == "127.0.0.1" || ip == "::1" ? nil : ip
-        })
-    }
-
     /// The script's project first, then the folders around it, never the home
     /// folder itself or anything outside it.
     static func scriptFolders(_ script: String?, isProject: (String) -> Bool = { FileManager.default.fileExists(atPath: $0 + "/.git") }) -> [String] {
@@ -390,12 +681,12 @@ extension AlertWords {
 // MARK: - Parts only this page needs
 
 /// The shared button, plus the red one for stopping a harmful app.
-private struct AlertButtonStyle: ButtonStyle {
+struct AlertButtonStyle: ButtonStyle {
     let look: AlertButton.Look
     func makeBody(configuration c: Configuration) -> some View {
         if look == .danger {
             c.label.font(.system(size: 12.5, weight: .medium)).lineLimit(1).fixedSize().foregroundStyle(.white).padding(.horizontal, 13).frame(height: 28)
-                .background(PK.hex(0xc22f26), in: Capsule(style: .circular)).opacity(c.isPressed ? 0.7 : 1).contentShape(Rectangle())
+                .background(Capsule(style: .circular).fill(PK.hex(0xc4414f)).shadow(color: PK.hex(0xff6f80).opacity(0.5), radius: 8, y: 2)).opacity(c.isPressed ? 0.7 : 1).contentShape(Rectangle())
         } else { PKButtonStyle(kind: look == .main ? .main : .plain).makeBody(configuration: c) }
     }
 }
@@ -411,6 +702,25 @@ private struct AlertValue: Layout {
         let s = subviews[0].sizeThatFits(.unspecified); return CGSize(width: min(s.width, max(0, limit)), height: s.height)
     }
     func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) { subviews[0].place(at: b.origin, proposal: ProposedViewSize(b.size)) }
+}
+
+/// As many equal columns as fit, at least 150 points wide.
+private struct AlertColumns: Layout {
+    private let gap = CGSize(width: 18, height: 8)
+    private func place(_ width: CGFloat, _ subviews: Subviews) -> (frames: [CGRect], height: CGFloat) {
+        let n = max(1, min(subviews.count, Int((width + gap.width) / (150 + gap.width)))), w = (width - CGFloat(n - 1) * gap.width) / CGFloat(n)
+        var out: [CGRect] = [], y: CGFloat = 0
+        for start in stride(from: 0, to: subviews.count, by: n) {
+            let row = start..<min(start + n, subviews.count), h = row.map { subviews[$0].sizeThatFits(ProposedViewSize(width: w, height: nil)).height }.max() ?? 0
+            for k in row { out.append(CGRect(x: CGFloat(k - start) * (w + gap.width), y: y, width: w, height: h)) }
+            y += h + gap.height
+        }
+        return (out, max(0, y - gap.height))
+    }
+    func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { let w = p.width.flatMap { $0.isFinite ? $0 : nil } ?? 560; return CGSize(width: w, height: place(w, subviews).height) }
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (v, f) in zip(subviews, place(b.width, subviews).frames) { v.place(at: CGPoint(x: b.minX + f.minX, y: b.minY + f.minY), proposal: ProposedViewSize(width: f.width, height: f.height)) }
+    }
 }
 
 /// Buttons in a row that wrap when the page is narrow.

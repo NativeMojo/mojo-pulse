@@ -226,7 +226,7 @@ enum TrustEvaluator {
         // brand's signature. Checked before anything else because it's the
         // one signal where "signed by a real Developer ID" makes it WORSE
         // (a signed fake), not better.
-        if c.isGUIApp, let brand = impersonatedBrand(name: c.name, info: info) {
+        if c.isGUIApp, let brand = impersonatedBrand(name: c.name, info: info, path: c.path) {
             signals.append(.impersonation(brand))
         }
 
@@ -345,13 +345,23 @@ enum TrustEvaluator {
         return nil
     }
 
+    /// A browser that Playwright, Puppeteer or Selenium downloaded into its own cache.
+    static func isTestBrowser(_ path: String) -> Bool {
+        let home = NSHomeDirectory()
+        return ["/Library/Caches/ms-playwright/", "/.cache/puppeteer/", "/.cache/selenium/"].contains { path.hasPrefix(home + $0) }
+    }
+
     /// Internal (not private) so App Check can run the same brand check on
     /// files at rest — one table, one matching rule, no drift.
-    static func impersonatedBrand(name: String, info: TrustInfo) -> String? {
+    static func impersonatedBrand(name: String, info: TrustInfo, path: String? = nil) -> String? {
         // Compare what the user SEES: strip zero-width/bidi scalars first so
         // "Zoom​" (hidden U+200B) still matches the "Zoom" table entry.
         let trimmed = ProcessPosture.strippingHiddenChars(name)
             .trimmingCharacters(in: .whitespaces)
+
+        // Google's own test build of Chrome carries no team. It is only believed
+        // where the tools that download it keep it.
+        if let path, trimmed.hasPrefix("Google Chrome for Testing"), isTestBrowser(path) { return nil }
 
         // Apple-branded names: anything not signed by Apple/App Store is fake.
         if appleBrands.contains(trimmed) {

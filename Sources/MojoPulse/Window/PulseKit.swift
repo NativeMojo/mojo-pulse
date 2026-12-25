@@ -87,6 +87,20 @@ private struct PulseLine: Shape {
     }
 }
 
+/// Pulse's own mark: its line in a thin Halo ring. It never takes a warning
+/// color, so nobody reads it as a status.
+struct PulseLogo: View {
+    var size: CGFloat = 24
+    var body: some View {
+        let halo = LinearGradient(stops: [.init(color: Halo.Hue.aqua.color, location: 0), .init(color: Halo.Hue.ice.color, location: 0.55), .init(color: Halo.Hue.lilac.color, location: 1)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        ZStack {
+            Circle().strokeBorder(style: StrokeStyle(lineWidth: size * 0.075)).padding(size * 0.02)
+            PulseLine().stroke(style: StrokeStyle(lineWidth: size / 12, lineCap: .round, lineJoin: .round)).frame(width: size * 0.6, height: size * 0.4)
+        }
+        .foregroundStyle(halo).frame(width: size, height: size).accessibilityHidden(true)
+    }
+}
+
 private struct FlowMark: Shape {
     func path(in r: CGRect) -> Path {
         func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + (x - 2.5) / 19 * r.width, y: r.minY + (y - 3.8) / 16.4 * r.height) }

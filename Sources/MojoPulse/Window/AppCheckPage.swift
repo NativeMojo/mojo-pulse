@@ -314,7 +314,7 @@ enum AppCheckSummary {
         switch v.tier {
         case .risky:
             let name = t.displayName.replacingOccurrences(of: ".app", with: "")
-            if let brand = TrustEvaluator.impersonatedBrand(name: name, info: s.trust) {
+            if let brand = TrustEvaluator.impersonatedBrand(name: name, info: s.trust, path: t.checkPath) {
                 return (.serious, "xmark.shield", "This is not the real \(brand)", "It uses that name, but its maker did not sign it. Do not open it.")
             }
             if i.intact == false { return (.serious, "xmark.shield", "Do not open this \(thing)", "It was changed after its maker signed it.") }

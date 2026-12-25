@@ -72,7 +72,7 @@ final class CPUDetector: Detector {
     private func context(pct: Double, signals: Signals) -> [String: String] {
         var ctx = ["pct": String(format: "%.0f", pct)]
         if let p = signals.processes.topByCPU.first, p.cpuPercent >= 20 {
-            ctx["topProcess"] = "\(p.name) (\(p.cpuDisplay))"
+            ctx["topProcess"] = "\(p.appName) (\(p.cpuDisplay))"
         }
         return ctx
     }
@@ -169,8 +169,11 @@ final class MemoryDetector: Detector {
             "used": String(format: "%.1f", usedGB),
             "total": String(format: "%.0f", totalGB)
         ]
-        if let p = signals.processes.topByMemory.first {
-            ctx["topProcess"] = "\(p.name) (\(p.memoryDisplay))"
+        // The app with everything it started: that is what quitting it frees.
+        if let g = signals.processes.topGroupsByMemory.first {
+            ctx["topProcess"] = "\(g.root.appName) (\(g.memoryDisplay))"
+        } else if let p = signals.processes.topByMemory.first {
+            ctx["topProcess"] = "\(p.appName) (\(p.memoryDisplay))"
         }
         return ctx
     }
@@ -298,9 +301,30 @@ final class ChargerDetector: Detector {
 @MainActor
 final class BatteryDetector: Detector {
     let id = "battery"
+    private let isIgnored: IgnoreCheck
+    private var lowAt: Date?, emptyAt: Date?
+
+    init(isIgnored: @escaping IgnoreCheck = { _, _ in false }) { self.isIgnored = isIgnored }
 
     func evaluate(signals: Signals) -> Incident? {
         guard let battery = signals.system.battery else { return nil }
+
+        // Charge alerts only while unplugged — a "low battery" warning during
+        // active charging would be noise. Low and almost empty are one story; a
+        // dismissal holds until the next one of them.
+        let now = signals.timestamp
+        if battery.isPluggedIn || battery.percent > 20 { lowAt = nil; emptyAt = nil }
+        if !battery.isPluggedIn, battery.percent <= 20 {
+            let empty = battery.percent <= 10
+            if lowAt == nil { lowAt = now }
+            if empty, emptyAt == nil { emptyAt = now }
+            if !isIgnored(empty ? "battery:critical" : "battery:low", now) {
+                var context = contextFor(battery)
+                context["evidence_ts"] = String(Int((emptyAt ?? lowAt ?? now).timeIntervalSince1970))
+                return Incident(category: .battery, severity: empty ? .issue : .watch, detectorID: id, templateKey: empty ? "battery.critical" : "battery.low",
+                                context: context, signature: "battery:charge", startedAt: lowAt ?? now, reopenWindow: 3600)
+            }
+        }
 
         if battery.needsService, let condition = battery.healthCondition {
             return Incident(
@@ -310,35 +334,9 @@ final class BatteryDetector: Detector {
                 templateKey: "battery.serviceNeeded",
                 context: ["condition": condition],
                 signature: "battery:service:\(condition)",
-                startedAt: signals.timestamp
+                startedAt: signals.timestamp,
+                reopenWindow: 12 * 3600
             )
-        }
-
-        // Charge alerts only while unplugged — a "low battery" warning during
-        // active charging would be noise.
-        if !battery.isPluggedIn {
-            if battery.percent <= 10 {
-                return Incident(
-                    category: .battery,
-                    severity: .issue,
-                    detectorID: id,
-                    templateKey: "battery.critical",
-                    context: contextFor(battery),
-                    signature: "battery:critical",
-                    startedAt: signals.timestamp
-                )
-            }
-            if battery.percent <= 20 {
-                return Incident(
-                    category: .battery,
-                    severity: .watch,
-                    detectorID: id,
-                    templateKey: "battery.low",
-                    context: contextFor(battery),
-                    signature: "battery:low",
-                    startedAt: signals.timestamp
-                )
-            }
         }
 
         // Capacity health — lowest priority, fires regardless of plug state. A
@@ -355,7 +353,8 @@ final class BatteryDetector: Detector {
                 templateKey: "battery.health",
                 context: ctx,
                 signature: "battery:health:low",
-                startedAt: signals.timestamp
+                startedAt: signals.timestamp,
+                reopenWindow: 12 * 3600
             )
         }
         return nil
@@ -396,12 +395,11 @@ final class DiskDetector: Detector {
     func evaluate(signals: Signals) -> Incident? {
         let s = signals.system
         guard s.diskTotalBytes > 0 else { return nil }
-        let pct = s.diskFreePercent
-
-        if pct < 5 || s.diskFreeBytes < absoluteIssueBytes {
+        // Room left is what counts: 5% of a big disk is still plenty.
+        if s.diskFreeBytes < absoluteIssueBytes {
             return makeIncident(.issue, "disk.critical", signals: signals)
         }
-        if pct < 10 {
+        if Double(s.diskFreeBytes) < min(20 * StorageSize.gigabyte, Double(s.diskTotalBytes) / 10) {
             return makeIncident(.watch, "disk.low", signals: signals)
         }
         return nil
@@ -618,15 +616,19 @@ final class PanicDetector: Detector {
 
     func evaluate(signals: Signals) -> Incident? {
         guard signals.events.scanned, let date = signals.events.lastPanic else { return nil }
+        var context = [
+            "when": Self.dateFormatter.string(from: date),
+            "evidence_ts": String(Int(date.timeIntervalSince1970)),
+            Incident.ContextKey.loud: "1"
+        ]
+        context["cause"] = signals.events.panicReport?.cause?.rawValue
+        context["uptime"] = signals.events.panicReport?.uptime.map { String(Int($0)) }
         return Incident(
             category: .system,
-            severity: .issue,
+            severity: .watch,
             detectorID: id,
             templateKey: "event.panic",
-            context: [
-                "when": Self.dateFormatter.string(from: date),
-                "evidence_ts": String(Int(date.timeIntervalSince1970))
-            ],
+            context: context,
             signature: "event:panic:\(Int(date.timeIntervalSince1970))",
             // Timestamped at the panic itself, not at our scan.
             startedAt: date
@@ -655,6 +657,8 @@ final class UpdateDetector: Detector {
             templateKey: "system.updatesPending",
             context: [
                 "count": String(signals.events.pendingUpdates.count),
+                // Only macOS itself; Safari and the tools update on their own.
+                "macos": signals.events.pendingUpdates.contains { $0.localizedCaseInsensitiveContains("macos") || $0.hasPrefix("MSU_UPDATE") } ? "yes" : "no",
                 Incident.ContextKey.content: signals.events.pendingUpdates.map(djb2).joined(separator: ",")
             ],
             signature: "system:updates:pending",
@@ -698,7 +702,9 @@ final class InsecureNetworkDetector: Detector {
                 "security": wifi.security.label
             ],
             signature: "security:insecureWifi:\(ssidForSig):\(wifi.security.rawValue)",
-            startedAt: signals.timestamp
+            startedAt: signals.timestamp,
+            // Coming and going from one café in a day is one thing to know.
+            reopenWindow: 12 * 3600
         )
     }
 }
@@ -732,7 +738,7 @@ final class RiskyNetworkDetector: MultiDetector {
     }
 
     func evaluateAll(signals: Signals) -> [Incident] {
-        guard let report = signals.safety, report.verdict == .risky else { return [] }
+        guard let report = signals.safety else { return [] }
         // The report must describe the network we're on *now* — after a
         // switch, the old network's report lingers until the async re-check
         // lands, and its verdict must not follow us to the new network.
@@ -744,7 +750,14 @@ final class RiskyNetworkDetector: MultiDetector {
 
         let ssidForSig = report.ssid ?? (report.onWiFi ? "unknown" : "wired")
         let displaySSID = report.ssid ?? (report.onWiFi ? "this Wi-Fi network" : "this network")
-        return report.checks
+        // Something that looked like an attack and is not: logged, never an alert.
+        let harmless = report.checks.filter(\.lookedOdd).map { check in
+            Incident(category: .network, severity: .watch, detectorID: id, templateKey: "network.guestsApart",
+                     context: ["ssid": displaySSID, "evidence": check.detail], signature: "network:guestsApart:\(ssidForSig)",
+                     startedAt: signals.timestamp, reopenWindow: 24 * 3600)
+        }
+        guard report.verdict == .risky else { return harmless }
+        return harmless + report.checks
             .filter { $0.isAttackSignal && $0.status == .fail }
             .map { check in
                 Incident(

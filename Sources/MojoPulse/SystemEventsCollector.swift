@@ -32,6 +32,8 @@ struct SystemEventsSnapshot: Sendable, Equatable {
     var smartFailing: Bool
     var smartDisk: String?
     var lastPanic: Date?
+    /// What the report of that restart says, when it can be read.
+    var panicReport: PanicReport?
     /// One stable identity per recommended update (product and version).
     var pendingUpdates: [String]
     var scanned: Bool
@@ -40,6 +42,34 @@ struct SystemEventsSnapshot: Sendable, Equatable {
         crashes: [], smartFailing: false, smartDisk: nil, lastPanic: nil,
         pendingUpdates: [], scanned: false
     )
+}
+
+/// Why macOS had to restart, and how long it had been on.
+struct PanicReport: Sendable, Equatable {
+    enum Cause: String, Sendable { case graphics, sleep, memory, accessory, stuck, macos }
+    var cause: Cause?
+    var uptime: TimeInterval?
+
+    /// Reads the first line of the report, which names what went wrong. Anything
+    /// it does not recognize stays unknown.
+    init(_ text: String) {
+        guard let start = text.range(of: "panic(")?.lowerBound else { return }
+        let body = text[start...]
+        // Reports come as JSON, with the line breaks written out.
+        let first = body.prefix(600).components(separatedBy: "\\n")[0].components(separatedBy: "\n")[0].lowercased()
+        func has(_ words: String...) -> Bool { words.contains { first.contains($0) } }
+        if has("windowserver", "agx", "gpu", "iomfb", "display", "dcp ") { cause = .graphics }
+        else if has("sleep", "wake transition", "hibernat") { cause = .sleep }
+        else if has("memory exhaust", "zone_map_exhaustion", "compressor", "jetsam") { cause = .memory }
+        else if has("usb", "xhci", "thunderbolt", "apciec", "pcie") { cause = .accessory }
+        else if has("watchdog", "no successful checkins") { cause = .stuck }
+        else if has("kernel data abort", "kernel trap", "kernel instruction", "page fault", "unexpected exit") { cause = .macos }
+        func number(_ pattern: String) -> Double? {
+            guard let m = String(body).firstMatch(of: try! Regex(pattern)), let n = m.output[1].substring else { return nil }
+            return Double(n)
+        }
+        uptime = number(#"System uptime in nanoseconds: (\d+)"#).map { $0 / 1e9 } ?? number(#"successful checkins in (\d+) seconds"#)
+    }
 }
 
 // MARK: - Collector
@@ -102,12 +132,13 @@ final class SystemEventsCollector: ObservableObject {
 
 enum SystemEventsScanner {
     static func scan() -> SystemEventsSnapshot {
-        let smart = smartStatus()
+        let smart = smartStatus(), panic = recentPanic()
         return SystemEventsSnapshot(
             crashes: recentCrashes(),
             smartFailing: smart.failing,
             smartDisk: smart.disk,
-            lastPanic: recentPanic(),
+            lastPanic: panic?.date,
+            panicReport: panic.flatMap { panicReport(near: $0.written) },
             pendingUpdates: pendingUpdates(),
             scanned: true
         )
@@ -118,14 +149,16 @@ enum SystemEventsScanner {
     /// The updates macOS already knows are recommended, read from the local
     /// SoftwareUpdate preferences. No network call — this reflects the last
     /// scheduled background check. Unprivileged: the plist is world-readable.
-    private static func pendingUpdates() -> [String] {
+    private static func pendingUpdates() -> [String] { listedUpdates() ?? [] }
+
+    /// The same list, or nil when it could not be read.
+    static func listedUpdates() -> [String]? {
         let path = "/Library/Preferences/com.apple.SoftwareUpdate.plist"
         guard let data = FileManager.default.contents(atPath: path),
-              let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
-              let updates = plist["RecommendedUpdates"] as? [Any] else {
-            return []
+              let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] else {
+            return nil
         }
-        return updates.map(updateIdentity).sorted()
+        return (plist["RecommendedUpdates"] as? [Any] ?? []).map(updateIdentity).sorted()
     }
 
     /// macOS renumbers "Product Key" when it re-lists an update, so prefer the
@@ -352,7 +385,7 @@ enum SystemEventsScanner {
     /// identity (and the boot time is closer to when the Mac actually went
     /// down than the report's write time). Evidence older than this boot
     /// keeps its file date, which no longer changes once a report settles.
-    private static func recentPanic() -> Date? {
+    private static func recentPanic() -> (date: Date, written: Date)? {
         let fm = FileManager.default
         let dirs = [
             URL(fileURLWithPath: "/Library/Logs/DiagnosticReports", isDirectory: true),
@@ -376,7 +409,25 @@ enum SystemEventsScanner {
             }
         }
         guard let found = latest else { return nil }
-        return found >= bootTime ? bootTime : found
+        return (found >= bootTime ? bootTime : found, found)
+    }
+
+    /// The report itself. Every version macOS leaves of it is good for this, the
+    /// hidden one too, as long as it was written with the one that was found.
+    private static func panicReport(near written: Date) -> PanicReport? {
+        let fm = FileManager.default
+        for folder in ["/Library/Logs/DiagnosticReports", "/Library/Logs/DiagnosticReports/Retired"] {
+            let files = (try? fm.contentsOfDirectory(at: URL(fileURLWithPath: folder, isDirectory: true), includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+            for f in files where f.lastPathComponent.lowercased().contains("panic") {
+                guard let at = try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, abs(at.timeIntervalSince(written)) < 3600,
+                      let handle = try? FileHandle(forReadingFrom: f) else { continue }
+                defer { try? handle.close() }
+                guard let data = try? handle.read(upToCount: 65_536), let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { continue }
+                let r = PanicReport(text)
+                if r.cause != nil || r.uptime != nil { return r }
+            }
+        }
+        return nil
     }
 
     /// Wall-clock boot moment (`kern.boottime`), minute-rounded so the panic

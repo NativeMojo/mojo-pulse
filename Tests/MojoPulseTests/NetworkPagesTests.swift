@@ -14,9 +14,9 @@ private func geo(_ ip: String, _ d: [String: Any] = [:]) -> GeoInfo { GeoInfo(ip
         #expect(NetText.when(at(2026, 12, 23, 9, 20), now: now).hasPrefix("Today, 9:20"))
         #expect(NetText.when(at(2026, 12, 22), now: now) == "Yesterday")
         #expect(NetText.when(at(2026, 12, 22, 9, 12), now: now, alwaysTime: true).hasPrefix("Yesterday, 9:12"))
-        #expect(NetText.when(at(2026, 12, 16), now: now) == "16 Dec")
-        #expect(NetText.when(at(2025, 12, 16), now: now) == "16 Dec 2025")
-        #expect(NetText.inSentence(at(2026, 12, 16), now: now) == "on 16 Dec")
+        #expect(NetText.when(at(2026, 12, 16), now: now) == "Dec 16")
+        #expect(NetText.when(at(2025, 12, 16), now: now) == "Dec 16, 2025")
+        #expect(NetText.inSentence(at(2026, 12, 16), now: now) == "on Dec 16")
     }
     @Test func spansAndRates() {
         #expect([10, 59.4, 60, 28 * 60 + 40, 3600, 7320, 86_400, 3 * 86_400].map(NetText.span) == ["10 sec", "59 sec", "1 min", "28 min", "1 hr", "2 hr 2 min", "1 day", "3 days"])
@@ -113,7 +113,7 @@ private func geo(_ ip: String, _ d: [String: Any] = [:]) -> GeoInfo { GeoInfo(ip
         #expect(DevicesReading.seen(device(1, first: start), first: start, now: now) == "Always here")
         #expect(DevicesReading.seen(device(1, first: at(2026, 3, 9)), first: start, now: now) == "Since March")
         #expect(DevicesReading.seen(device(1, first: at(2025, 3, 9)), first: at(2024, 1, 1), now: now) == "Since March 2025")
-        #expect(DevicesReading.seen(device(1, first: at(2026, 12, 16)), first: start, now: now) == "Since 16 Dec")
+        #expect(DevicesReading.seen(device(1, first: at(2026, 12, 16)), first: start, now: now) == "Since Dec 16")
         // A network first seen today has no "always" yet.
         #expect(DevicesReading.seen(device(1, first: at(2026, 12, 23, 9)), first: at(2026, 12, 23, 9), now: now) == "Since today")
     }

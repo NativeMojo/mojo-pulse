@@ -38,7 +38,7 @@ import SwiftUI
         let speed = SpeedTestEngine(database: db, wifi: wifi)
         let sentinel = NetworkSentinel(settings: settings, wifi: wifi, system: system, reachability: reach, database: db)
         let info = NetworkInfo(), trust = NetworkTrustStore(), safety = NetworkSafetyModel(wifi: wifi, security: security, networkInfo: info, trust: trust)
-        let engine = DetectorEngine(detectors: [], multiDetectors: [], feedback: InMemoryFeedbackStore(), persistence: nil)
+        let engine = DetectorEngine(detectors: [], multiDetectors: [], feedback: InMemoryFeedbackStore(), persistence: nil, memory: AlertMemory(database: db, defaults: nil))
         engine.resume((try? db?.fetchOpenIncidents()) ?? [])
         let metrics = MetricHistoryStore(database: db), notes = NotificationManager(settings: settings)
         let history = HistoryStore(database: db); history.loadsFullLog = true; history.refresh()

@@ -24,11 +24,22 @@ import Foundation
         let crash = make("event.crash", .app, .watch, ["app": crashed, "count": "1", "reason": "Shut itself down after a fatal internal error", "rawReason": "EXC_CRASH (SIGABRT) · Abort trap: 6", "crashedIn": crashed, "evidence_ts": "\(Int(at(1, 18, 58).timeIntervalSince1970))", "report": "/etc/hosts"], at(1, 18, 58))
         let fake = make("security.impersonation", .security, .issue, ["name": "Google Chrome", "brand": "Google Chrome", "signer": "Unsigned", "path": home + "/Downloads/Google Chrome.app/Contents/MacOS/Google Chrome", "pid": "1", "runBy": "Finder"], Date().addingTimeInterval(-125))
         AlertLook.preview[server.signature] = AlertLive(pid: 1, running: true, openedAt: at(7, 21, 9), signer: .nobody, startedBy: "Terminal")
-        AlertLook.preview[fake.signature] = AlertLive(pid: 1, running: true, openedAt: Date().addingTimeInterval(-130), signer: .nobody, startedBy: "Finder", connections: .count(2, flagged: 0, unchecked: 0))
+        AlertLook.preview[fake.signature] = AlertLive(pid: 1, running: true, openedAt: Date().addingTimeInterval(-130), signer: .nobody, startedBy: "Finder", realOne: true)
         let board = [server] + startup + [updates, crash]
+        AlertLook.waiting = state == "wait"
+        AlertLook.scene = AlertScene(network: "Home Wi-Fi", open: ["Docker"], update: at(12, 9, 0), uptime: state == "memory" ? 31.2 * 86400 : nil, reports: 3, isFirst: state == "serious")
+        s.engine.memory.preview([])
         switch state {
-        case "empty": break
-        case "serious": s.engine.resume(board + [fake])
+        case "", "restart", "small", "memory", "port", "quiet", "serious", "nohistory", "empty":
+            let now = past(s, state)
+            s.engine.resume(state == "empty" ? [] : state == "nohistory" ? [now.memory] : state == "serious" ? [fake, now.port] : [now.restart, now.memory, now.port])
+            router.alert = switch state { case "memory": now.memory.signature; case "port": now.port.signature; case "quiet": AlertsPage.quiet; default: nil }
+        case "wait": break
+        case let k where k.hasPrefix("key="):
+            // Any kind, with the values its detector would send.
+            let key = String(k.dropFirst(4)).split(separator: "+"), all = ["name": "node", "process": "node", "app": "Notely", "pct": "38", "reasons": "unsigned, running from a hidden folder", "path": home + "/bin/tool", "ssid": "Cafe Wi-Fi", "net": "Home Wi-Fi", "from": "20", "to": "90", "mins": "12", "ip": "203.0.113.7", "who": "Unknown device", "place": "Germany", "freeGB": "9.2", "freePct": "2", "health": "71", "cycles": "940", "services": "Screen Sharing", "security": "Open", "rtt": "210", "delta": "140", "topProcess": "Docker (18 GB)", "count": "3", "gatewayIP": "192.168.1.1", "used": "30.1", "total": "32", "plugin": "XProtectRemediatorPirrit", "status": "Found and removed", "evidence": "The router and another device have the same hardware address."]
+            s.engine.resume([make(String(key[0]), .security, key.count > 1 ? .issue : .watch, all, Date().addingTimeInterval(-14 * 60))])
+        case "old", "oldserious": s.engine.resume(state == "old" ? board : board + [fake])
         case "startup", "updates", "crash": s.engine.resume(board); router.alert = ["startup": startup[0], "updates": updates, "crash": crash][state]?.signature
         case "suspect":
             let odd = make("security.suspectProcess", .security, .watch, ["name": "python3.12", "signer": "Ad-hoc", "path": "/private/tmp/work/env/bin/python3.12", "cmd": "/private/tmp/work/env/bin/python3.12 \(home)/Projects/app/tools/watch.py --seconds 180", "script": home + "/Projects/app/tools/watch.py", "runBy": "claude ‹ iTerm2", "reasons": "no developer identity (ad-hoc signature), running from a temporary folder, first seen in the last day", "procs": "4", "exact_sig": "x"], Date().addingTimeInterval(-400))
@@ -50,6 +61,35 @@ import Foundation
             if let f = s.engine.activeIncidents.first(where: { $0.templateKey == "security.persistenceNew" }) { router.alert = f.signature }
         default: s.engine.resume(board)
         }
+    }
+
+    /// Seven made-up months, with the alerts of the drawings at their end.
+    private static func past(_ s: PulseServices, _ state: String) -> (restart: Incident, memory: Incident, port: Incident) {
+        func log(_ i: Incident, _ minutes: Double?, _ more: [String: String] = [:]) -> IncidentRecord {
+            IncidentRecord(id: i.id, signature: i.signature, category: i.category, severity: i.severity, detectorID: i.detectorID, templateKey: i.templateKey, startedAt: i.startedAt,
+                           endedAt: minutes.map { i.startedAt.addingTimeInterval($0 * 60) }, context: i.context.merging(more) { $1 })
+        }
+        func restart(_ days: Int, _ h: Int, _ m: Int, up: Double, _ more: [String: String] = [:]) -> Incident {
+            let t = at(days, h, m); return make("event.panic", .system, .watch, ["evidence_ts": "\(Int(t.timeIntervalSince1970))", "cause": "graphics", "uptime": "\(Int(up * 86400))"].merging(more) { $1 }, t, "event:panic:\(days)")
+        }
+        func full(_ from: Date, _ more: [String: String] = [:]) -> Incident {
+            make("memory.critical", .memory, .watch, ["topProcess": "Docker (18 GB)", "topMemory": "Docker", "used": "63.0", "total": "64", "parts": "memory,swap,cpu,thermal"].merging(more) { $1 }, from, "load")
+        }
+        func port(_ name: String, _ from: Date) -> Incident { make("security.unexpectedListener", .security, .watch, ["process": "node", "project": name, "port": "5173", "path": "/opt/homebrew/bin/node", "cmd": "node \(home)/Projects/\(name)/server.js", "script": home + "/Projects/\(name)/server.js", "runBy": "Terminal"], from, "security:listeners:\(name)") }
+        let last = restart(1, 15, 12, up: 3.4, ["times": "3", "days": "10"]), memory = full(Date().addingTimeInterval(-14 * 60)), site = port("my-site", at(0, 0, 40))
+        var rows = [log(restart(212, 9, 30, up: 4), 0), log(restart(10, 11, 5, up: 6.2), 0), log(restart(5, 16, 40, up: 1.4), 0), log(last, nil), log(memory, nil), log(site, nil)]
+        for (days, minutes) in [(25, 5.2), (19, 7), (13, 9), (7, 11)] { rows.append(log(full(at(days, 14, 20)), minutes, days == 7 ? ["did": "quit Docker", "did_at": "\(Int(at(7, 14, 20).timeIntervalSince1970) + 9 * 60)"] : [:])) }
+        let others = ["shop", "blog", "notes", "api"].enumerated().map { port($1, at(40 + $0 * 9, 10, 0)) }; rows += others.map { log($0, 60) }
+        for d in 1...25 { rows.append(log(make("cpu.runaway", .cpu, .watch, ["name": "Xcode"], at(d, 10, 12), "cpu:runaway:Xcode"), 3.5, d <= 6 ? ["quiet": "usual"] : [:])) }
+        for d in 1...4 { rows.append(log(make("network.offline", .network, .watch, [:], at(d, 9, 3), "internet"), 0.7, ["quiet": "short"])) }
+        rows.append(log(make("network.guestsApart", .network, .watch, ["ssid": "Hotel Wi-Fi"], at(3, 20, 15), "network:apart:hotel"), 60, ["quiet": "checked"]))
+        for d in 2...3 { rows.append(log(make("event.crash", .app, .watch, ["app": "Notely Helper"], at(d, 17, 45), "event:crash:notely"), 0, ["quiet": "helper"])) }
+        let docker = make("security.persistenceNew", .security, .watch, ["name": "com.docker.helper"], at(4, 8, 30), "security:persistence:docker"); rows.append(log(docker, 1, ["quiet": "seen"]))
+        var answers = Dictionary(uniqueKeysWithValues: others.map { ($0.signature, [AlertMemory.Answer(feedback: .mutedForever, at: $0.startedAt)]) })
+        answers[docker.signature] = [.init(feedback: .mutedForever, at: at(15, 12, 0))]
+        AlertLook.preview[site.signature] = AlertLive(pid: 1, running: true, openedAt: at(0, 0, 40), signer: .nobody, startedBy: "Terminal")
+        s.engine.memory.preview(rows, answers: answers, failed: state == "nohistory")
+        return (last, memory, site)
     }
 
     static func history(_ state: String, _ s: PulseServices) {

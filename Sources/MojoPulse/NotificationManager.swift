@@ -94,16 +94,16 @@ final class NotificationManager: NSObject {
     /// incident (deduped — fires once per signature, not every tick).
     func handleIncidentOpened(_ incident: Incident) {
         guard settings.notificationsEnabled else { return }
-        guard incident.severity == .issue || incident.category == .security else { return }
+        guard incident.isLoud || incident.category == .security else { return }
         post(incident)
     }
 
-    /// Called when an incident that opened yellow turns red. Only CPU load moves
-    /// between the two as one event; the security ones that can turn red (an
+    /// Called when an incident that opened yellow turns red. The Mac's load and its
+    /// battery move between the two as one event; the security ones that can turn red (an
     /// exposed service on a network that isn't safe) already notified when they
     /// opened, and refresh quietly by design.
     func handleIncidentEscalated(_ incident: Incident) {
-        guard settings.notificationsEnabled, incident.category == .cpu else { return }
+        guard settings.notificationsEnabled, ["load", "internet", "battery"].contains(incident.detectorID) else { return }
         post(incident)
     }
 
@@ -111,13 +111,14 @@ final class NotificationManager: NSObject {
         guard let center else { return }
         // Red always gets through. Yellow is worth a banner, not a stream of
         // them: past the limit the alert is still in the app.
-        guard incident.severity == .issue || limiter.allow(incident.detectorID, at: Date()) else { return }
+        guard incident.isLoud || limiter.allow(incident.detectorID, at: Date()) else { return }
 
-        let copy = IncidentTemplates.render(incident)
+        // The same words as the Alerts page: what it is, then what to do first.
+        let text = AlertText.make(AlertGroup(id: incident.signature, incidents: [incident]), scene: AlertScene(open: AlertScene.openApps()))
         let content = UNMutableNotificationContent()
-        content.title = copy.title
-        content.body = copy.what
-        if incident.severity == .issue {
+        content.title = text.title
+        content.body = "\(text.step). \(text.why)"
+        if incident.isLoud {
             content.sound = .default
         }
         content.interruptionLevel = incident.severity == .issue ? .timeSensitive : .active

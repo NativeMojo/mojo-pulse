@@ -201,24 +201,22 @@ private func run(_ w: inout FallWatch, from: Double, perMinute: Double, minutes:
         #expect(t.row == "Your charger can't keep up" && t.title == t.row && t.sub == "30% and falling" && t.when == "30% and falling, about 1 hr 15 min left")
         #expect(t.what == "This Mac is using more power than its charger can give, so the battery makes up the rest. It has gone from 63% to 30% since 4:20 PM.")
         #expect(t.matters == "Yes, if you keep working like this. The battery will be empty in about 1 hr 15 min, even though the Mac is plugged in.")
-        #expect(t.fix == "Use a charger of 96 W or more. If yours is already that big, try another cable, or plug it straight into the Mac and not through a hub. Until then, pause your busiest apps.")
-        #expect(t.note == "Dismiss clears this. Pulse tells you again if the battery reaches 10%.")
+        #expect(t.step == "Use a charger of 96 W or more" && t.why == "If yours is already that big, try another cable, or plug it straight into the Mac and not through a hub." && t.thenTitle == "Until then" && t.then == ["Pause your busiest apps."])
         #expect(AlertText.facts(g, live: nil, now: at(18, 0)).map { "\($0.name): \($0.value)" } == ["Charger: 65 W, giving 60 W", "This Mac is using: 80 W", "From the battery: 20 W", "Busiest apps: Xcode, Claude and Python"])
-        #expect(AlertButton.row(for: g, live: nil).map(\.label) == ["See battery", "Show busiest apps", "Dismiss", "Remind me in 1 hour"])
+        #expect((AlertButton.first(for: g) + AlertButton.foot(for: g)).map(\.label) == ["See battery", "Show busiest apps", "Remind me in 1 hour", "Dismiss"])
     }
     @Test func almostEmpty() {
         let t = text(incident(mac(8, fall: empty)))
         #expect(t.row == "Battery is almost empty" && t.sub == "8%, about 20 min left" && t.when == "8%, about 20 min left, and plugged in")
         #expect(t.what == "This Mac is using more power than its charger can give, so the battery is still running down. It was at 63% at 4:20 PM.")
         #expect(t.matters == "Yes. The Mac will go to sleep in about 20 minutes, even though it is plugged in.")
-        #expect(t.fix == "Save your work first, then pause or quit your busiest apps. A charger of 96 W or more would stop this.")
-        #expect(t.note == "This clears by itself once the battery starts rising.")
+        #expect(t.step == "Save your work, then quit your busiest apps" && t.then == ["Use a charger of 96 W or more. That would stop this."])
     }
     @Test func unknownsAreLeftOut() {
         let f = ChargeFall(since: at(16, 20), from: 63, low: 30), i = incident(mac(30, watts: nil, nil, fall: f)), t = text(i)
         #expect(t.when == "30% and falling")
         #expect(t.matters == "Yes, if you keep working like this. The battery will run out, even though the Mac is plugged in.")
-        #expect(t.fix == "Try another cable, or plug the charger straight into the Mac and not through a hub. Until then, pause your busiest apps.")
+        #expect(t.step == "Plug the charger straight into the Mac" && t.why == "A hub or a thin cable can hold the power back.")
         #expect(AlertText.facts(AlertGroup(id: "x", incidents: [i]), live: nil, now: at(18, 0)).map(\.name) == ["Busiest apps"])
     }
     @Test func itLeadsTheListUnderAnythingSerious() {
@@ -230,7 +228,7 @@ private func run(_ w: inout FallWatch, from: Double, perMinute: Double, minutes:
     @Test func theMenu() {
         var r = HomeReading(); r.securityOn = false; r.checkedAt = at(17, 59); r.vitals.ready = true
         r.groups = AlertGroup.make([incident(mac(30, fall: falling))])
-        #expect(r.head(now: at(18, 0), calendar: cal).title == "1 thing to review")
+        #expect(r.head(now: at(18, 0), calendar: cal).title == "1 thing to do")
         #expect(r.rows(now: at(18, 0), calendar: cal).rows.map { [$0.title, $0.text] } == [["Your charger can't keep up", "30% and falling, about 1 hr 15 min left"]])
         r.groups = AlertGroup.make([incident(mac(8, fall: empty))])
         let head = r.head(now: at(18, 0), calendar: cal), box = r.serious()

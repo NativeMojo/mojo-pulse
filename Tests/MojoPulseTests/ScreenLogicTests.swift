@@ -97,4 +97,23 @@ import Testing
         history.loadsFullLog = false
         #expect(history.all.isEmpty)
     }
+
+    @Test("The menu counts today the way the History page lists it")
+    func countsToday() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("pulse-history-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let db = try Database.open(at: dir.appendingPathComponent("test.sqlite3")), midnight = Calendar.current.startOfDay(for: Date())
+        func add(_ key: String, _ name: String, _ at: Date) throws {
+            try db.insertIncidentStart(Incident(id: UUID(), category: .cpu, severity: .watch, detectorID: "t", templateKey: key, context: ["name": name], signature: "\(key):\(name)", startedAt: at))
+        }
+        // More of one thing than the short list holds, one other thing, and one from yesterday.
+        for i in 0..<14 { try add("cpu.runaway", "python3.13", midnight + Double(i)) }
+        try add("cpu.runaway", "node", midnight + 20); try add("cpu.runaway", "ruby", midnight - 60)
+        let history = HistoryStore(database: db)
+        history.refresh()
+        #expect(history.today == 2); #expect(history.recent.count == 10)
+        history.loadsFullLog = true
+        #expect(history.today == HistoryLog.make(history.all).week.last?.count)
+    }
 }

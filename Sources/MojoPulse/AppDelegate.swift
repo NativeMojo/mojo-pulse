@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var networkSentinel: NetworkSentinel?
     private var speedTestEngine: SpeedTestEngine?
     private var detectorEngine: DetectorEngine?
+    private var alertMemory: AlertMemory?
     private var signalAggregator: SignalAggregator?
     private var aiMonitor: AIMonitor?, netMonitor: NetMonitor?
     private var networkInfo: NetworkInfo?
@@ -190,6 +191,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let networkTrust = NetworkTrustStore()
         let networkSafety = NetworkSafetyModel(wifi: wifi, security: security,
                                                networkInfo: info, trust: networkTrust)
+        networkSafety.routerChanged = { [weak arp] in
+            guard let lan = arp?.current, let now = lan.gatewayMAC, let was = lan.priorGatewayMAC else { return false }
+            return now != was && !GatewayMACDetector.sameMaker(now, was)
+        }
 
         // Detectors. Order here is irrelevant — DetectorEngine sorts by
         // severity for display — but we keep the same order as the UI would
@@ -200,13 +205,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             feedback.isSuppressed(signature: signature, evidenceAt: nil, now: now)
         }
         let detectors: [Detector] = [
-            ThermalDetector(),
+            LoadDetector(isIgnored: isIgnored),
             NeuralActivityDetector(),
-            NetworkDetector(),
-            CPUDetector(isIgnored: isIgnored),
-            MemoryDetector(),
-            SwapDetector(),
-            BatteryDetector(),
+            InternetDetector(isIgnored: isIgnored),
+            BatteryDetector(isIgnored: isIgnored),
             ChargerDetector(),
             DiskDetector(),
             InsecureNetworkDetector(),
@@ -231,7 +233,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             RunawayProcessDetector(isEnabled: { settings.runawayAlertsEnabled }, quietAboutCompilers: { settings.developerMode }),
             CrashDetector(),
             NewDeviceDetector(settings: settings),
-            DegradationDetector(),
             RiskyNetworkDetector(trust: networkTrust),
             AIDetector()
         ]
@@ -239,11 +240,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Engine and aggregator. Persistence flows straight into SQLite when
         // the DB is available; otherwise the engine runs without a historical
         // log and the history UI shows an empty state.
+        let memory = AlertMemory(database: db)
+        self.alertMemory = memory
         let engine = DetectorEngine(
             detectors: detectors,
             multiDetectors: multiDetectors,
             feedback: feedback,
-            persistence: db
+            persistence: db,
+            judge: AlertJudge(memory: memory)
         )
         // Resume still-open incidents from the prior session before the first
         // tick, so ongoing conditions continue as the same incident.

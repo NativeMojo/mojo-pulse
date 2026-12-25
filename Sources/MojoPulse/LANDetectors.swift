@@ -36,10 +36,10 @@ final class NewDeviceDetector: MultiDetector {
     }
 }
 
-/// Fires when the gateway's MAC changes for a known network — the fingerprint
-/// of an ARP-spoofing man-in-the-middle. High-signal: `.security`/`.issue`, so
-/// it both shows as a red card and (with notifications on) alerts. Rare by
-/// design — the gateway MAC is stable unless the router reboots or is replaced.
+/// Fires when the router's hardware address changes on a known network. Red only
+/// with proof: a device that was already here now answers for the router too. A
+/// new address from the same maker is another box of the same mesh, and says
+/// nothing; any other change is worth a calm look.
 @MainActor
 final class GatewayMACDetector: Detector {
     let id = "network.lan.gatewayMAC"
@@ -51,11 +51,14 @@ final class GatewayMACDetector: Detector {
               let nowMAC = signals.lan.gatewayMAC,
               let priorMAC = signals.lan.priorGatewayMAC,
               nowMAC != priorMAC else { return nil }
+        // Mesh points hand the router's address to each other all day.
+        if Self.sameMaker(nowMAC, priorMAC) { return nil }
+        let proof = Self.takenOver(signals.lan)
         let ssidLabel = signals.lan.ssid ?? "this network"
         let ssidKey = signals.lan.networkKey
         return Incident(
             category: .security,
-            severity: .issue,
+            severity: proof ? .issue : .watch,
             detectorID: id,
             templateKey: "network.lan.gatewayMAC",
             context: [
@@ -67,5 +70,25 @@ final class GatewayMACDetector: Detector {
             signature: "lan:gwmac:\(ssidKey)",
             startedAt: signals.timestamp
         )
+    }
+
+    /// Another device's address and the router's now lead to the same hardware.
+    /// Three or more is guest Wi-Fi that answers for everyone.
+    static func takenOver(_ lan: LANSnapshot) -> Bool {
+        let same = lan.devices.filter { !$0.isGateway && $0.mac == lan.gatewayMAC }
+        return !same.isEmpty && same.count < 3
+    }
+
+    /// The first half of a hardware address names its maker. Mesh points and
+    /// guest networks flip one bit of it for their extra addresses.
+    static func sameMaker(_ a: String, _ b: String) -> Bool {
+        func maker(_ mac: String) -> [Int] {
+            var o = mac.split(separator: ":").prefix(3).compactMap { Int($0, radix: 16) }
+            if !o.isEmpty { o[0] &= ~0x02 }
+            return o
+        }
+        if maker(a) == maker(b) { return true }
+        let v = [a, b].map { OUILookup.vendor(forMAC: $0, kind: ARPCollector.classify($0)) }
+        return v[0] != nil && v[0] == v[1]
     }
 }
