@@ -44,7 +44,7 @@ import SwiftUI
         let history = HistoryStore(database: db); history.loadsFullLog = true; history.refresh()
         sentinel.metricHistory = metrics
         let ai = AIMonitor(database: db, defaults: nil)
-        let s = PulseServices(engine: engine, networkInfo: info, history: history, metricHistory: metrics, loginItem: LoginItem(), wifi: wifi, system: system, security: security, processes: processes, arp: arp, settings: settings, updater: Updater(starting: false), database: db, notifications: notes, networkTrust: trust, networkSafety: safety, location: LocationAuthorizer(), peripherals: PeripheralBatteryCollector(metricHistory: metrics), speedTest: speed, sentinel: sentinel, bluetooth: BluetoothScanManager(), disk: DiskUsageModel(), ai: ai, net: NetMonitor(reader: ai.reader, store: try? NetStore(at: URL(fileURLWithPath: folder + "/network.sqlite3")), settings: settings, wifi: wifi, arp: arp, info: info, defaults: nil))
+        let s = PulseServices(engine: engine, networkInfo: info, history: history, metricHistory: metrics, loginItem: LoginItem(), wifi: wifi, system: system, security: security, processes: processes, arp: arp, settings: settings, updater: Updater(starting: false), database: db, notifications: notes, networkTrust: trust, networkSafety: safety, location: LocationAuthorizer(), peripherals: PeripheralBatteryCollector(metricHistory: metrics), speedTest: speed, sentinel: sentinel, bluetooth: BluetoothScanManager(), disk: DiskUsageModel(), ai: ai, net: NetMonitor(reader: ai.reader, store: try? NetStore(at: URL(fileURLWithPath: folder + "/network.sqlite3")), settings: settings, wifi: wifi, arp: arp, info: info, defaults: nil), sharing: SharePreviews.sharing(engine.memory, db))
         // The page's own sampling, without the detectors: a preview must not raise alerts.
         thermal.start(); system.start(); security.start(); arp.start(); s.ai.start(); s.net.start()
         _ = (events, watch)
@@ -149,6 +149,7 @@ import SwiftUI
         case (.history, "past"): router.pastEvent = s.history.all.first { !$0.isActive }
         case (.history, let state) where !state.isEmpty: AlertPreviews.history(state, s)
         case (.alerts, let state) where !state.isEmpty: AlertPreviews.alerts(state, router, s)
+        case (.settings, let state) where state.hasPrefix("share.") || state.hasPrefix("list."): SharePreviews.settings(state, router, s)
         case (.settings, "blocked"): SettingsPage.previewPermission = .denied
         case (.settings, "ask"): SettingsPage.previewPermission = .notDetermined
         case (.settings, "get"): MyMaestro.previewInstalled = false

@@ -7,6 +7,7 @@ struct SettingsPage: View {
     @EnvironmentObject var router: PulseRouter
     @ObservedObject private var settings: Settings
     @ObservedObject private var login: LoginItem
+    @ObservedObject private var sharing: OtherMacs
     /// macOS's own answer about notifications. nil until it is known.
     @State private var permission: UNAuthorizationStatus?
     @State private var testSent = false
@@ -16,7 +17,7 @@ struct SettingsPage: View {
     static var previewPermission: UNAuthorizationStatus?
     #endif
 
-    init(s: PulseServices) { self.s = s; settings = s.settings; login = s.loginItem }
+    init(s: PulseServices) { self.s = s; settings = s.settings; login = s.loginItem; sharing = s.sharing }
 
     private var version: String { SettingsText.version(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) }
     private var canTest: Bool { permission != .denied && permission != .notDetermined }
@@ -93,7 +94,7 @@ struct SettingsPage: View {
     }
 
     private var alerts: some View {
-        HueSection("Alerts", .gold, on: [settings.notificationsEnabled, settings.securityMonitoringEnabled, settings.runawayAlertsEnabled, settings.developerMode]) {
+        HueSection("Alerts", .gold, on: [settings.notificationsEnabled, settings.securityMonitoringEnabled, settings.runawayAlertsEnabled, settings.developerMode, sharing.isOn]) {
             toggle("bell", "Notifications", "Serious problems and security events.", $settings.notificationsEnabled)
             if permission == .denied {
                 row("exclamationmark.triangle", "macOS is blocking notifications", "Turn on Allow notifications for Mojo Pulse.") {
@@ -107,7 +108,20 @@ struct SettingsPage: View {
             toggle("shield", "Security monitoring", "Startup items, open ports and unknown apps.", $settings.securityMonitoringEnabled)
             toggle("flame", "Busy app alerts", "When one app keeps a core full for over a minute.", $settings.runawayAlertsEnabled)
             toggle("terminal", "Developer mode", "Stay quiet about compilers, package folders and local builds.", $settings.developerMode)
+            learning
             link("list.bullet", "Allowed and ignored items", "\(ignored)", last: true) { s.openIgnoredItems() }
+        }
+    }
+
+    /// Off until the user has seen what is sent.
+    @ViewBuilder private var learning: some View {
+        let state = sharing.state, words = ShareText.row(state)
+        row("macs", ShareText.name, words.text) {
+            if words.retry { Button("Try now") { sharing.tryNow() }.buttonStyle(.pk).disabled(sharing.working) }
+            PKSwitch(label: ShareText.name, isOn: Binding { sharing.isOn } set: { if $0 { router.question = .start } else { router.stopSharing(sharing) } })
+        }
+        if state == .refused, let id = sharing.saved.id { row("list.bullet", "This Mac\u{2019}s number, for support") { ShareNumber(id: id) } } else if sharing.isOn, let sent = sharing.saved.sent {
+            link("list.bullet", "What this Mac shares", ShareText.sent(sent)) { router.open(.settings) { $0.sharing = true } }
         }
     }
 

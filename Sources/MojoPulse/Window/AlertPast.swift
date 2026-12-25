@@ -151,6 +151,8 @@ extension AlertWords {
 struct AlertQuietRow: Equatable, Identifiable {
     let id: String, icon: String, title: String, text: String
     var asked = false
+    /// Quiet because other Macs know it.
+    var others = false
 
     @MainActor
     static func make(_ k: AlertMemory.Kept, _ memory: AlertMemory, now: Date = Date(), calendar: Calendar = .current) -> AlertQuietRow {
@@ -161,7 +163,11 @@ struct AlertQuietRow: Equatable, Identifiable {
         let longest = AlertWords.span(k.events.map { $0.busy ?? ($0.end ?? now).timeIntervalSince($0.start) }.max() ?? 0, up: true)
         let brief = "\(n == 1 ? "It ended in" : "Each time for") less than \(longest)"
         func earlier() -> String? { memory.events(k.key).first { $0.quiet == nil }.map { "Pulse told you about it on \(AlertWords.day($0.start, now: now, calendar: calendar))" } }
-        func row(_ icon: String, _ title: String, _ text: String) -> AlertQuietRow { AlertQuietRow(id: k.key, icon: icon, title: title, text: why == .dismissed ? "You dismissed it less than a day before" : text, asked: memory.alwaysTell.contains(k.key)) }
+        func row(_ icon: String, _ title: String, _ text: String) -> AlertQuietRow { AlertQuietRow(id: k.key, icon: icon, title: title, text: why == .dismissed ? "You dismissed it less than a day before" : text, asked: memory.alwaysTell.contains(k.key), others: why == .others) }
+        // New here, and only a busy processor can get here.
+        if why == .others, let name = v("name") ?? v("topCPU") {
+            return row("cpu", (MacPart.named(name)?.did ?? "\(name) used a lot of processor") + times, "New here, but \(v("others") ?? "20") or more other Macs see it too")
+        }
 
         switch k.last.template {
         case "cpu.runaway":

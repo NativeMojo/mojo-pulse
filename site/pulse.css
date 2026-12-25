@@ -153,7 +153,7 @@ footer{padding:20px var(--pad) 90px;color:var(--ink3);font-size:15px;display:gri
   .reel{margin:0 -22px;padding:4px 22px 22px;scroll-padding-left:22px}
   .tools{gap:18px 22px}
   .toolhead{padding:104px 22px 0}.steps{grid-template-columns:1fr}
-  .answers td{display:block;padding:14px 0 0}.answers td+td{border:0;padding:3px 0 14px}.answers td:first-child{width:auto}
+  .site .answers td{display:block;padding:14px 0 0}.site .answers td+td{border:0;padding:3px 0 14px}.site .answers td:first-child{width:auto}
   .pause{opacity:1;font-size:12px;padding:8px 12px}
 }
 

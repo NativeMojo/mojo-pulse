@@ -33,8 +33,10 @@ enum PulsePage: String, CaseIterable, Identifiable {
 struct PulsePlace {
     var page: PulsePage
     var inspect: ProcInfo?, pastEvent: IncidentRecord?, aiEngine: String?, aiTab = AITab.live, aiFocus = AIFocus(), net = NetWhere(), overview = OverviewWhere()
+    /// Settings: what this Mac shares.
+    var sharing = false
     var kept: [String: AnyHashable] = [:], scroll: CGFloat = 0
-    var title: String { inspect?.name ?? net.place ?? net.appName ?? aiEngine.map { Engine.named($0)?.name ?? $0 } ?? page.name }
+    var title: String { sharing ? "What this Mac shares" : inspect?.name ?? net.place ?? net.appName ?? aiEngine.map { Engine.named($0)?.name ?? $0 } ?? page.name }
 }
 
 /// Where the window is, and what it was asked to show there.
@@ -66,6 +68,10 @@ struct PulsePlace {
     @Published var checkURL: URL?
     @Published var lookUpMine = false
     @Published var lookUp: String?
+    /// Settings: what this Mac shares, instead of the settings themselves.
+    @Published var sharing = false
+    /// Asked over whatever page is open.
+    @Published var question: ShareQuestion?
     var onLeave: ((PulsePage) -> Void)?, onEnter: ((PulsePage) -> Void)?
 
     /// The places before this one, oldest first.
@@ -84,14 +90,14 @@ struct PulsePlace {
         show(PulsePlace(page: p)); setup(self)
     }
 
-    var here: PulsePlace { PulsePlace(page: page, inspect: inspect, pastEvent: pastEvent, aiEngine: aiEngine, aiTab: aiTab, aiFocus: aiFocus, net: net, overview: overview, kept: kept, scroll: scroll) }
+    var here: PulsePlace { PulsePlace(page: page, inspect: inspect, pastEvent: pastEvent, aiEngine: aiEngine, aiTab: aiTab, aiFocus: aiFocus, net: net, overview: overview, sharing: sharing, kept: kept, scroll: scroll) }
     /// Where Back goes. Something opened straight from the menu bar sits inside a page, so that page comes next.
-    var cameFrom: PulsePlace? { trail.last ?? (inspect != nil || pastEvent != nil || aiEngine != nil || net.isInside ? PulsePlace(page: page) : nil) }
+    var cameFrom: PulsePlace? { trail.last ?? (inspect != nil || pastEvent != nil || aiEngine != nil || net.isInside || sharing ? PulsePlace(page: page) : nil) }
     func back() { guard let to = cameFrom else { return }; _ = trail.popLast(); show(to) }
 
     private func show(_ p: PulsePlace) {
         inspect = p.inspect; pastEvent = p.pastEvent; aiEngine = p.aiEngine; aiTab = p.aiTab; aiFocus = p.aiFocus; net = p.net; overview = p.overview
-        kept = p.kept; scroll = 0; returnTo = p.scroll > 0 ? p.scroll : nil
+        sharing = p.sharing; question = nil; kept = p.kept; scroll = 0; returnTo = p.scroll > 0 ? p.scroll : nil
         page = p.page
     }
 }
@@ -102,16 +108,16 @@ struct PulsePlace {
     let wifi: WiFiCollector, system: SystemCollector, security: SecurityCollector, processes: ProcessCollector, arp: ARPCollector
     let settings: Settings, updater: Updater, database: Database?, notifications: NotificationManager, networkTrust: NetworkTrustStore
     let networkSafety: NetworkSafetyModel, location: LocationAuthorizer, peripherals: PeripheralBatteryCollector, speedTest: SpeedTestEngine
-    let sentinel: NetworkSentinel, bluetooth: BluetoothScanManager, disk: DiskUsageModel, ai: AIMonitor, net: NetMonitor
+    let sentinel: NetworkSentinel, bluetooth: BluetoothScanManager, disk: DiskUsageModel, ai: AIMonitor, net: NetMonitor, sharing: OtherMacs
     /// Screens that keep their own window: Top Processes, About, and the ones
     /// not drawn in the new design yet.
     var openTopProcesses: () -> Void = {}, openAbout: () -> Void = {}, openIgnoredItems: () -> Void = {}, openNetworkSafety: () -> Void = {}, openMalwareInfo: () -> Void = {}
 
-    init(engine: DetectorEngine, networkInfo: NetworkInfo, history: HistoryStore, metricHistory: MetricHistoryStore, loginItem: LoginItem, wifi: WiFiCollector, system: SystemCollector, security: SecurityCollector, processes: ProcessCollector, arp: ARPCollector, settings: Settings, updater: Updater, database: Database?, notifications: NotificationManager, networkTrust: NetworkTrustStore, networkSafety: NetworkSafetyModel, location: LocationAuthorizer, peripherals: PeripheralBatteryCollector, speedTest: SpeedTestEngine, sentinel: NetworkSentinel, bluetooth: BluetoothScanManager, disk: DiskUsageModel, ai: AIMonitor, net: NetMonitor) {
+    init(engine: DetectorEngine, networkInfo: NetworkInfo, history: HistoryStore, metricHistory: MetricHistoryStore, loginItem: LoginItem, wifi: WiFiCollector, system: SystemCollector, security: SecurityCollector, processes: ProcessCollector, arp: ARPCollector, settings: Settings, updater: Updater, database: Database?, notifications: NotificationManager, networkTrust: NetworkTrustStore, networkSafety: NetworkSafetyModel, location: LocationAuthorizer, peripherals: PeripheralBatteryCollector, speedTest: SpeedTestEngine, sentinel: NetworkSentinel, bluetooth: BluetoothScanManager, disk: DiskUsageModel, ai: AIMonitor, net: NetMonitor, sharing: OtherMacs) {
         self.engine = engine; self.networkInfo = networkInfo; self.history = history; self.metricHistory = metricHistory; self.loginItem = loginItem
         self.wifi = wifi; self.system = system; self.security = security; self.processes = processes; self.arp = arp; self.settings = settings; self.updater = updater
         self.database = database; self.notifications = notifications; self.networkTrust = networkTrust; self.networkSafety = networkSafety; self.location = location
-        self.peripherals = peripherals; self.speedTest = speedTest; self.sentinel = sentinel; self.bluetooth = bluetooth; self.disk = disk; self.ai = ai; self.net = net
+        self.peripherals = peripherals; self.speedTest = speedTest; self.sentinel = sentinel; self.bluetooth = bluetooth; self.disk = disk; self.ai = ai; self.net = net; self.sharing = sharing
     }
 }
 
@@ -125,7 +131,10 @@ struct PulseWindowView: View {
             sidebar.frame(width: 208).padding([.leading, .vertical], 10)
             page.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(HaloField()).ignoresSafeArea().environmentObject(router)
+        .accessibilityHidden(router.question != nil)
+        .background(HaloField())
+        .overlay { if let q = router.question { ShareAsk(question: q, sharing: services.sharing) } }
+        .ignoresSafeArea().environmentObject(router)
     }
 
     @ViewBuilder private var page: some View {
@@ -146,7 +155,7 @@ struct PulseWindowView: View {
         case .security: SecurityPage(s: services)
         case .ports: PortsPage(s: services)
         case .appCheck: AppCheckPage(s: services)
-        case .settings: SettingsPage(s: services)
+        case .settings: if router.sharing { SharePage(s: services) } else { SettingsPage(s: services) }
         }
     }
 

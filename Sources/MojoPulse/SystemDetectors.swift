@@ -72,7 +72,7 @@ final class CPUDetector: Detector {
     private func context(pct: Double, signals: Signals) -> [String: String] {
         var ctx = ["pct": String(format: "%.0f", pct)]
         if let p = signals.processes.topByCPU.first, p.cpuPercent >= 20 {
-            ctx["topProcess"] = "\(p.appName) (\(p.cpuDisplay))"
+            ctx["topProcess"] = "\(p.appName) (\(p.cpuDisplay))"; ctx["appPath"] = p.path
         }
         return ctx
     }
@@ -171,9 +171,9 @@ final class MemoryDetector: Detector {
         ]
         // The app with everything it started: that is what quitting it frees.
         if let g = signals.processes.topGroupsByMemory.first {
-            ctx["topProcess"] = "\(g.root.appName) (\(g.memoryDisplay))"
+            ctx["topProcess"] = "\(g.root.appName) (\(g.memoryDisplay))"; ctx["appPath"] = g.root.path
         } else if let p = signals.processes.topByMemory.first {
-            ctx["topProcess"] = "\(p.appName) (\(p.memoryDisplay))"
+            ctx["topProcess"] = "\(p.appName) (\(p.memoryDisplay))"; ctx["appPath"] = p.path
         }
         return ctx
     }
@@ -508,7 +508,7 @@ final class RunawayProcessDetector: MultiDetector {
         // Raw number, matching every other "pct" context slot — the
         // template layer owns the % suffix (cpuDisplay already has
         // one, which rendered "741%%" on the card).
-        var ctx = ["name": p.name, "pct": String(format: "%.0f", p.cpuPercent)]
+        var ctx = ["name": p.name, "pct": String(format: "%.0f", p.cpuPercent), "appPath": p.path]
         // Who launched it — resolved by the sampler while the parent
         // chain was still alive. The difference between "Claude is
         // running a job for you" and "a stray python is spinning".

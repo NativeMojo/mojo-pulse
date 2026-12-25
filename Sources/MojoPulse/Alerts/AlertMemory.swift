@@ -18,6 +18,8 @@ enum AlertQuiet: String, Sendable {
     case dismissed
     /// Only good to know.
     case noted
+    /// New here, but many other Macs see it too. Only for a busy processor.
+    case others
 }
 
 /// What one alert is about, the same across restarts, updates and new numbers.
@@ -46,6 +48,9 @@ enum AlertSubject {
             return signature
         }
     }
+
+    /// A busy Mac kept quiet because other Macs know it, by the app that kept it busy.
+    static func others(_ app: String) -> String { "others|" + app }
 
     /// Coming back within this is the same event.
     static func gap(_ key: String) -> TimeInterval {
@@ -120,7 +125,7 @@ final class AlertMemory: ObservableObject {
     private var load: (() throws -> ([IncidentRecord], [String: [Answer]]))?
     private let defaults: UserDefaults?
 
-    static let limit = 12_000
+    nonisolated static let limit = 12_000
 
     init(load: (() throws -> ([IncidentRecord], [String: [Answer]]))? = nil, defaults: UserDefaults? = nil) {
         self.load = load
@@ -158,18 +163,19 @@ final class AlertMemory: ObservableObject {
     }
 
     /// Lines in the history that were never alerts.
-    private static let journal: Set<String> = ["network.speedtest", "network.egress.change", "engine.neural"]
+    nonisolated static let journal: Set<String> = ["network.speedtest", "network.egress.change", "engine.neural"]
 
     /// The parts of an alert that later ones are compared with. Commands and file
-    /// paths stay in the database.
+    /// paths stay in the database, except where an app is that kept the Mac busy,
+    /// filled its memory or crashed.
     private static let kept: Set<String> = ["name", "app", "process", "project", "brand", "net", "ssid", "place", "topMemory", "topCPU", "topProcess", "parts", "condition",
-                                            "evidence_ts", "did", "did_at", "usual", "times", "days", "by", "cause", "uptime", "macos", "pct", Incident.ContextKey.content]
+                                            "evidence_ts", "did", "did_at", "usual", "times", "days", "by", "cause", "uptime", "macos", "pct", "others", "appPath", "topMemoryPath", "topCPUPath", Incident.ContextKey.content]
 
     private static func event(_ r: IncidentRecord, key: String? = nil) -> Event {
         Event(id: r.id, signature: r.signature, template: r.templateKey,
               key: key ?? AlertSubject.key(template: r.templateKey, signature: r.signature, context: r.context),
               severity: r.severity, start: r.startedAt, end: r.endedAt, busy: r.context["busy"].flatMap(TimeInterval.init),
-              quiet: r.context["quiet"].flatMap(AlertQuiet.init), context: r.context.filter { kept.contains($0.key) })
+              quiet: r.context["quiet"].flatMap(AlertQuiet.init), context: r.context.filter { kept.contains($0.key) || ($0.key == "path" && r.templateKey == "event.crash") })
     }
 
     private func insert(_ e: Event) {
@@ -256,6 +262,29 @@ final class AlertMemory: ObservableObject {
 
     func answers(_ signature: String) -> [Answer] { answers[signature] ?? [] }
 
+    /// Everything the user dismissed or allowed since then, by kind of alert.
+    /// Malware and fake apps are left out, and so is what cannot be placed.
+    func answered(since from: Date) -> [(about: ShareAbout, feedback: IncidentFeedback)] {
+        var kinds: [String: String] = [:], never = Set<String>()
+        for e in events.values.joined() {
+            kinds[e.signature] = e.template
+            if e.template == "security.impersonation" || e.template == "security.xprotectDetection" { never.insert(e.signature) }
+        }
+        var out: [(ShareAbout, IncidentFeedback)] = [], done = Set<String>()
+        let normal = answers.filter { $0.key.hasPrefix(LoadDetector.normal("")) }.values.joined().filter { $0.feedback == .mutedForever }.map(\.at)
+        for (key, all) in answers {
+            // An alert with several items is answered once, but stored per item.
+            let signature = key.firstIndex(of: "#").map { String(key[..<$0]) } ?? key
+            guard !never.contains(signature), let about = signature.hasPrefix(LoadDetector.normal("")) ? .overload : kinds[signature].flatMap(ShareAbout.init(template:)) else { continue }
+            for a in all where a.at >= from && (a.feedback == .dismissed || a.feedback == .mutedForever) {
+                // "This is normal for Docker" also puts the open alert away. That is one answer.
+                if signature == LoadDetector.signature, a.feedback == .dismissed, normal.contains(where: { abs($0.timeIntervalSince(a.at)) <= 2 }) { continue }
+                if done.insert("\(signature)|\(a.feedback.rawValue)|\(Int(a.at.timeIntervalSince1970))").inserted { out.append((about, a.feedback)) }
+            }
+        }
+        return out
+    }
+
     func dismissed(_ signature: String, within seconds: TimeInterval, of now: Date) -> Bool {
         answers(signature).contains { $0.feedback == .dismissed && $0.at <= now && now.timeIntervalSince($0.at) < seconds }
     }
@@ -284,11 +313,18 @@ final class AlertMemory: ObservableObject {
     /// Everything kept quiet in the last seven days, most frequent first.
     func kept(now: Date) -> [Kept] {
         let from = now.addingTimeInterval(-7 * 24 * 3600)
-        return events.compactMap { key, all in
-            let mine = all.filter { $0.quiet != nil && $0.start >= from && ($0.quiet != .short || $0.end != nil) }
-            return mine.isEmpty ? nil : Kept(key: key, events: mine.sorted { $0.start < $1.start })
+        return events.flatMap { key, all in
+            // A Mac kept busy by something other Macs know is listed by what it was.
+            Dictionary(grouping: all.filter { $0.quiet != nil && $0.start >= from && ($0.quiet != .short || $0.end != nil) }) { e in
+                key == "load" && e.quiet == .others ? AlertSubject.others(e.context["topCPU"] ?? "") : key
+            }
+            .map { Kept(key: $0, events: $1.sorted { $0.start < $1.start }) }
         }
-        .sorted { ($0.events.count, $0.last.start, $0.key) > ($1.events.count, $1.last.start, $1.key) }
+        // First what is quiet only because other Macs know it: that is new here.
+        .sorted { a, b in
+            func rank(_ k: Kept) -> Int { k.last.quiet == .others ? 1 : 0 }
+            return (rank(a), a.events.count, a.last.start, a.key) > (rank(b), b.events.count, b.last.start, b.key)
+        }
     }
 
     #if DEBUG

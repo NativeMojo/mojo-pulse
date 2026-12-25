@@ -21,6 +21,13 @@ final class AlertJudge {
     static let busyApp: TimeInterval = 10 * 60
     static let load: TimeInterval = 5 * 60
     static let internet: TimeInterval = 2 * 60
+    /// A busy processor that is new here but common elsewhere. Longer than this,
+    /// and the user hears about it anyway.
+    static let busyElsewhere: TimeInterval = 30 * 60
+
+    /// How many other Macs see this too, when many do. Asked only about a busy
+    /// processor, and only ever to wait longer. Nothing here decides about security.
+    var others: (Incident) -> Int? = { _ in nil }
 
     /// The time an open alert really went on: a server that stops and starts, or a
     /// Mac that sleeps, does not add up.
@@ -46,13 +53,19 @@ final class AlertJudge {
 
         switch i.detectorID {
         case "cpu.runaway":
-            guard let u = memory.usual(key, besides: i.id) else { return busy >= Self.busyApp ? .tell([:]) : .quiet(.short, [:]) }
+            guard let u = memory.usual(key, besides: i.id) else {
+                if busy < Self.busyApp { return .quiet(.short, [:]) }
+                return elsewhere(i, busy) ?? .tell([:])
+            }
             let notes = ["usual": String(Int(u.length)), "times": String(u.times)]
             return busy >= max(Self.busyApp, 3 * u.length) ? .tell(notes) : .quiet(.usual, notes)
 
         case "load":
             if !i.isLoud, memory.dismissed(i.signature, within: dismissRenagInterval, of: now) { return .quiet(.dismissed, [:]) }
-            return busy >= Self.load ? .tell([:]) : .quiet(.short, [:])
+            if busy < Self.load { return .quiet(.short, [:]) }
+            // Only a busy processor: a full memory or a hot Mac needs the user, however common.
+            if !i.isLoud, i.context["parts"] == "cpu", let app = i.context["topCPU"], !memory.alwaysTell.contains(AlertSubject.others(app)), let v = elsewhere(i, busy) { return v }
+            return .tell([:])
 
         case "internet":
             if !i.isLoud, memory.dismissed(i.signature, within: dismissRenagInterval, of: now) { return .quiet(.dismissed, [:]) }
@@ -89,6 +102,11 @@ final class AlertJudge {
         default:
             return i.templateKey == "network.guestsApart" ? .quiet(.checked, [:]) : .tell([:])
         }
+    }
+
+    private func elsewhere(_ i: Incident, _ busy: TimeInterval) -> AlertVerdict? {
+        guard busy < Self.busyElsewhere, let n = others(i) else { return nil }
+        return .quiet(.others, ["others": String(n)])
     }
 
     /// Never kept quiet, whatever happened before.

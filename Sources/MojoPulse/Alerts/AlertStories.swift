@@ -38,14 +38,15 @@ final class LoadDetector: Detector {
         var context = lead.context
         for p in found {
             switch p.category {
-            case .memory: context["topMemory"] = p.context["topProcess"].map(AlertWords.appName)
+            case .memory: context["topMemory"] = p.context["topProcess"].map(AlertWords.appName); context["topMemoryPath"] = p.context["appPath"]
             case .swap: context["swap"] = p.context["used"]
-            case .cpu: context["pct"] = p.context["pct"]; context["topCPU"] = p.context["topProcess"].map(AlertWords.appName)
+            case .cpu: context["pct"] = p.context["pct"]; context["topCPU"] = p.context["topProcess"].map(AlertWords.appName); context["topCPUPath"] = p.context["appPath"]
             case .thermal: context["heat"] = p.severity == .issue ? "critical" : "serious"; context["engine"] = p.context["engine"]
             default: break
             }
         }
         if let app = context["topMemory"] ?? context["topCPU"], isIgnored(Self.normal(app), now) { return nil }
+        context["appPath"] = nil
         context["parts"] = found.map(\.category.rawValue).joined(separator: ",")
         context["evidence_ts"] = story.evidence
         context[Incident.ContextKey.loud] = loud ? "1" : nil

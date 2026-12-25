@@ -15,9 +15,11 @@ import Testing
     private(set) var engine: DetectorEngine!
     private(set) var told: [Incident] = [], red: [Incident] = []
 
-    init(_ past: [IncidentRecord] = [], defaults: UserDefaults? = nil) {
+    init(_ past: [IncidentRecord] = [], defaults: UserDefaults? = nil, others: Set<String> = []) {
         memory = AlertMemory(load: { (past.reversed(), [:]) }, defaults: defaults)
-        engine = DetectorEngine(detectors: [], multiDetectors: [stub], feedback: feedback, persistence: log, judge: AlertJudge(memory: memory))
+        let judge = AlertJudge(memory: memory)
+        judge.others = { i in (i.context["name"] ?? i.context["topCPU"]).flatMap { others.contains($0) ? 20 : nil } }
+        engine = DetectorEngine(detectors: [], multiDetectors: [stub], feedback: feedback, persistence: log, judge: judge)
         engine.onIncidentOpened = { [weak self] in self?.told.append($0) }
         engine.onIncidentEscalated = { [weak self] in self?.red.append($0) }
     }
@@ -63,6 +65,40 @@ private func before(_ i: Incident, days: Double, minutes: Double, _ extra: [Stri
         #expect(c.told.map { $0.context["name"] } == ["Stuck"])   // new to this Mac: 10 minutes is enough
         c.hold([busy("Xcode"), busy("Stuck")], from: 12 * 60 + 5, for: 4 * 60)
         #expect(c.told.count == 2 && c.told.last?.context["usual"] == "300" && c.told.last?.context["times"] == "6")   // three times its usual
+    }
+
+    // MARK: What other Macs see
+
+    @Test func aNewAppThatIsBusyEverywhereWaitsHalfAnHour() {
+        let c = Court(others: ["Google Chrome"])
+        c.hold([busy("Google Chrome"), busy("Stuck")], for: 12 * 60)
+        #expect(c.told.map { $0.context["name"] } == ["Stuck"])
+        c.hold([busy("Google Chrome")], from: 12 * 60 + 5, for: 17 * 60)
+        #expect(c.told.count == 1)
+        c.hold([busy("Google Chrome")], from: 29 * 60 + 10, for: 2 * 60)
+        #expect(c.told.count == 2)   // much longer than that is worth a look, however common
+    }
+
+    @Test func thisMacsOwnHabitComesBeforeOtherMacs() {
+        let c = Court((1...6).map { before(busy("Xcode"), days: Double($0), minutes: 5) }, others: ["Xcode"])
+        c.hold([busy("Xcode")], for: 16 * 60)
+        #expect(c.told.count == 1)
+    }
+
+    @Test func aBusyMacWaitsOnlyWhenNothingElseIsWrong() {
+        func load(_ parts: String, _ severity: IncidentSeverity = .watch) -> Incident { found("cpu.sustained.watch", "load", ["parts": parts, "topCPU": "mediaanalysisd"], "load", .cpu, severity) }
+        let quiet = Court(others: ["mediaanalysisd"]); quiet.hold([load("cpu")], for: 20 * 60)
+        #expect(quiet.told.isEmpty && quiet.memory.kept(now: t0.addingTimeInterval(20 * 60)).map(\.key) == ["others|mediaanalysisd"])
+        quiet.hold([load("cpu")], from: 20 * 60 + 5, for: 12 * 60); #expect(quiet.told.count == 1)
+        let hot = Court(others: ["mediaanalysisd"]); hot.hold([load("cpu,heat")], for: 7 * 60); #expect(hot.told.count == 1)
+        let bad = Court(others: ["mediaanalysisd"]); bad.hold([load("cpu", .issue)], for: 7 * 60); #expect(!bad.told.isEmpty)
+        let asked = Court(others: ["mediaanalysisd"]); asked.memory.tell("others|mediaanalysisd", true); asked.hold([load("cpu")], for: 7 * 60); #expect(asked.told.count == 1)
+    }
+
+    @Test func otherMacsNeverQuietSecurity() {
+        let c = Court(others: ["Docker"])
+        c.hold([found("security.impersonation", "security.impersonation", ["name": "Docker"], nil, .security, .issue)], for: 60)
+        #expect(c.told.count == 1)
     }
 
     @Test func aSleepingMacIsNotABusyOne() {

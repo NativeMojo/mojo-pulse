@@ -62,6 +62,8 @@ struct PKIcon: View {
                 PulseLine().stroke(style: StrokeStyle(lineWidth: max(1.2, size / 11), lineCap: .round, lineJoin: .round)).frame(width: size * 0.75, height: size * 0.5)
             } else if name == "flow" {
                 FlowMark().stroke(style: StrokeStyle(lineWidth: max(1.2, size / 11), lineCap: .round, lineJoin: .round)).frame(width: size * 1.15, height: size)
+            } else if name == "macs" {
+                MacsMark().stroke(style: StrokeStyle(lineWidth: max(1.2, size / 11), lineCap: .round, lineJoin: .round)).frame(width: size * 1.19, height: size)
             } else {
                 Image(systemName: name).font(.system(size: size, weight: .regular))
             }
@@ -98,6 +100,21 @@ struct PulseLogo: View {
             PulseLine().stroke(style: StrokeStyle(lineWidth: size / 12, lineCap: .round, lineJoin: .round)).frame(width: size * 0.6, height: size * 0.4)
         }
         .foregroundStyle(halo).frame(width: size, height: size).accessibilityHidden(true)
+    }
+}
+
+/// Two Macs, for what this one learns from others.
+private struct MacsMark: Shape {
+    func path(in r: CGRect) -> Path {
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + (x - 2.5) / 19 * r.width, y: r.minY + (y - 4) / 16 * r.height) }
+        let u = r.width / 19
+        var p = Path()
+        p.move(to: at(16, 8)); p.addArc(tangent1End: at(16, 4), tangent2End: at(10, 4), radius: 1.5 * u); p.addArc(tangent1End: at(2.5, 4), tangent2End: at(2.5, 9), radius: 1.5 * u)
+        p.addArc(tangent1End: at(2.5, 14), tangent2End: at(8, 14), radius: 1.5 * u); p.addLine(to: at(9.8, 14))
+        p.move(to: at(8, 14)); p.addLine(to: at(8, 17.6)); p.move(to: at(5.6, 17.6)); p.addLine(to: at(9.8, 17.6))
+        p.addRoundedRect(in: CGRect(origin: at(12.6, 10.6), size: CGSize(width: 8.9 * u, height: 6.6 * r.height / 16)), cornerSize: CGSize(width: 1.3 * u, height: 1.3 * u))
+        p.move(to: at(17, 17.2)); p.addLine(to: at(17, 20)); p.move(to: at(14.8, 20)); p.addLine(to: at(19.2, 20))
+        return p
     }
 }
 

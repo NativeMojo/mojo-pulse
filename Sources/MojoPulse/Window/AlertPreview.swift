@@ -15,7 +15,15 @@ import Foundation
     /// Names for the website's pictures: tools anyone might have.
     static let server = Film.on ? "media-server" : "livekit-server", crashed = Film.on ? "ffmpeg" : "eza"
     static let startups = ["com.docker.helper": "/Applications/Docker.app/Contents/MacOS/com.docker.helper", "sh.brew.redis": "/opt/homebrew/opt/redis/bin/redis-server", "com.example.sync.agent": "/usr/local/bin/sync"]
+    static func record(_ key: String, _ c: [String: String], days: Int, minutes: Double, _ sig: String) -> IncidentRecord {
+        let i = make(key, .cpu, .watch, c, at(days, 9, 30), sig)
+        return IncidentRecord(id: i.id, signature: i.signature, category: i.category, severity: i.severity, detectorID: i.detectorID, templateKey: i.templateKey, startedAt: i.startedAt, endedAt: i.startedAt.addingTimeInterval(minutes * 60), context: i.context)
+    }
+
     static func alerts(_ state: String, _ router: PulseRouter, _ s: PulseServices) {
+        // `quiet.others` and `memory.others`: the same, with sharing on.
+        let others = state.hasSuffix(".others"), state = state.replacingOccurrences(of: ".others", with: "")
+        s.sharing.preview(others ? SharePreviews.on() : OtherMacs.Saved(asked: state != "quiet"), ids: SharePreviews.ids)
         s.engine.activeIncidents.forEach { s.engine.recordFeedback(.dismissed, for: $0) }
         let server = make("security.unexpectedListener", .security, .watch, ["process": server, "port": Film.on ? "8096" : "52685, 52688, 52754", "path": home + "/Library/Caches/\(server)", "pid": "1"], at(7, 21, 10))
         let startup = (Film.on ? startups : ["sh.brew.redis": "/opt/homebrew/opt/redis/bin/redis-server", "sh.brew.postgresql@17": "/opt/homebrew/opt/postgresql@17/bin/postgres", "com.nativemojo.maestro-job-observer.501": "/usr/bin/python3", "com.nativemojo.maestro-host-care.501": "/usr/bin/nice", "com.mojomaestro.api.nightly-extended": home + "/Projects/api/bin/nightly", "com.docker.helper": "/Applications/Docker.app/Contents/MacOS/com.docker.helper", "com.example.sync.agent": home + "/bin/sync"])
@@ -31,7 +39,7 @@ import Foundation
         s.engine.memory.preview([])
         switch state {
         case "", "restart", "small", "memory", "port", "quiet", "serious", "nohistory", "empty":
-            let now = past(s, state)
+            let now = past(s, state, others)
             s.engine.resume(state == "empty" ? [] : state == "nohistory" ? [now.memory] : state == "serious" ? [fake, now.port] : [now.restart, now.memory, now.port])
             router.alert = switch state { case "memory": now.memory.signature; case "port": now.port.signature; case "quiet": AlertsPage.quiet; default: nil }
         case "wait": break
@@ -64,7 +72,7 @@ import Foundation
     }
 
     /// Seven made-up months, with the alerts of the drawings at their end.
-    private static func past(_ s: PulseServices, _ state: String) -> (restart: Incident, memory: Incident, port: Incident) {
+    private static func past(_ s: PulseServices, _ state: String, _ others: Bool) -> (restart: Incident, memory: Incident, port: Incident) {
         func log(_ i: Incident, _ minutes: Double?, _ more: [String: String] = [:]) -> IncidentRecord {
             IncidentRecord(id: i.id, signature: i.signature, category: i.category, severity: i.severity, detectorID: i.detectorID, templateKey: i.templateKey, startedAt: i.startedAt,
                            endedAt: minutes.map { i.startedAt.addingTimeInterval($0 * 60) }, context: i.context.merging(more) { $1 })
@@ -79,13 +87,14 @@ import Foundation
         let last = restart(1, 15, 12, up: 3.4, ["times": "3", "days": "10"]), memory = full(Date().addingTimeInterval(-14 * 60)), site = port("my-site", at(0, 0, 40))
         var rows = [log(restart(212, 9, 30, up: 4), 0), log(restart(10, 11, 5, up: 6.2), 0), log(restart(5, 16, 40, up: 1.4), 0), log(last, nil), log(memory, nil), log(site, nil)]
         for (days, minutes) in [(25, 5.2), (19, 7), (13, 9), (7, 11)] { rows.append(log(full(at(days, 14, 20)), minutes, days == 7 ? ["did": "quit Docker", "did_at": "\(Int(at(7, 14, 20).timeIntervalSince1970) + 9 * 60)"] : [:])) }
-        let others = ["shop", "blog", "notes", "api"].enumerated().map { port($1, at(40 + $0 * 9, 10, 0)) }; rows += others.map { log($0, 60) }
+        let old = ["shop", "blog", "notes", "api"].enumerated().map { port($1, at(40 + $0 * 9, 10, 0)) }; rows += old.map { log($0, 60) }
+        if others { rows += SharePreviews.photosQuiet }
         for d in 1...25 { rows.append(log(make("cpu.runaway", .cpu, .watch, ["name": "Xcode"], at(d, 10, 12), "cpu:runaway:Xcode"), 3.5, d <= 6 ? ["quiet": "usual"] : [:])) }
         for d in 1...4 { rows.append(log(make("network.offline", .network, .watch, [:], at(d, 9, 3), "internet"), 0.7, ["quiet": "short"])) }
         rows.append(log(make("network.guestsApart", .network, .watch, ["ssid": "Hotel Wi-Fi"], at(3, 20, 15), "network:apart:hotel"), 60, ["quiet": "checked"]))
         for d in 2...3 { rows.append(log(make("event.crash", .app, .watch, ["app": "Notely Helper"], at(d, 17, 45), "event:crash:notely"), 0, ["quiet": "helper"])) }
         let docker = make("security.persistenceNew", .security, .watch, ["name": "com.docker.helper"], at(4, 8, 30), "security:persistence:docker"); rows.append(log(docker, 1, ["quiet": "seen"]))
-        var answers = Dictionary(uniqueKeysWithValues: others.map { ($0.signature, [AlertMemory.Answer(feedback: .mutedForever, at: $0.startedAt)]) })
+        var answers = Dictionary(uniqueKeysWithValues: old.map { ($0.signature, [AlertMemory.Answer(feedback: .mutedForever, at: $0.startedAt)]) })
         answers[docker.signature] = [.init(feedback: .mutedForever, at: at(15, 12, 0))]
         AlertLook.preview[site.signature] = AlertLive(pid: 1, running: true, openedAt: at(0, 0, 40), signer: .nobody, startedBy: "Terminal")
         s.engine.memory.preview(rows, answers: answers, failed: state == "nohistory")

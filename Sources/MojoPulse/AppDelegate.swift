@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var speedTestEngine: SpeedTestEngine?
     private var detectorEngine: DetectorEngine?
     private var alertMemory: AlertMemory?
+    private var otherMacs: OtherMacs?
     private var signalAggregator: SignalAggregator?
     private var aiMonitor: AIMonitor?, netMonitor: NetMonitor?
     private var networkInfo: NetworkInfo?
@@ -242,12 +243,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // log and the history UI shows an empty state.
         let memory = AlertMemory(database: db)
         self.alertMemory = memory
+        // Off until the user turns it on. Then other Macs may keep a busy processor
+        // quiet a little longer, and nothing else.
+        let sharing = OtherMacs(memory: memory, database: db), judge = AlertJudge(memory: memory)
+        judge.others = { [weak sharing] in sharing?.quiets($0) }
+        self.otherMacs = sharing
+        sharing.start()
         let engine = DetectorEngine(
             detectors: detectors,
             multiDetectors: multiDetectors,
             feedback: feedback,
             persistence: db,
-            judge: AlertJudge(memory: memory)
+            judge: judge
         )
         // Resume still-open incidents from the prior session before the first
         // tick, so ongoing conditions continue as the same incident.
@@ -362,7 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             networkSafety: networkSafety,
             networkTrust: networkTrust,
             notifications: notifications,
-            ai: ai, net: net
+            ai: ai, net: net, sharing: sharing
         )
 
         // Single composite reachability handler. ReachabilityMonitor has

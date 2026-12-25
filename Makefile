@@ -74,6 +74,7 @@ app: build
 	@cp Resources/PulseMark.png $(APP_BUNDLE)/Contents/Resources/
 	@cp Resources/WorldOutline.json $(APP_BUNDLE)/Contents/Resources/
 	@cp Resources/oui.csv $(APP_BUNDLE)/Contents/Resources/
+	@cp Resources/AlertApps.json $(APP_BUNDLE)/Contents/Resources/
 	@cp Resources/HaloRingDark.webp Resources/HaloRingLight.webp Resources/MyMaestro.webp $(APP_BUNDLE)/Contents/Resources/
 	@cp -R Resources/Art $(APP_BUNDLE)/Contents/Resources/
 	@# Auto-increment the build counter (gitignored file) and stamp the bundle's

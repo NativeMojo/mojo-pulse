@@ -41,9 +41,9 @@ struct AlertsPage: View {
                         if waiting {
                             AlertCenter("clock", .neutral, "Checking this Mac", "Pulse is comparing what it sees with this Mac\u{2019}s history. This takes a few seconds.") {}
                         } else if selected == Self.quiet, count > 0 {
-                            AlertQuietView(s: s, memory: memory, kept: kept, count: count)
+                            AlertQuietView(s: s, memory: memory, sharing: s.sharing, kept: kept, count: count)
                         } else if let open = groups.first(where: { $0.id == selected }) ?? groups.first {
-                            AlertDetail(s: s, group: open, memory: memory).id(open.id)
+                            AlertDetail(s: s, group: open, memory: memory, sharing: s.sharing).id(open.id)
                         } else { empty(count) }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -134,6 +134,7 @@ struct AlertsPage: View {
 private struct AlertDetail: View {
     let s: PulseServices, group: AlertGroup
     @ObservedObject var memory: AlertMemory
+    @ObservedObject var sharing: OtherMacs
     @EnvironmentObject var router: PulseRouter
     @State private var live: AlertLive?
     @State private var scene = AlertScene()
@@ -149,6 +150,8 @@ private struct AlertDetail: View {
     private var path: String? { context["path"].flatMap { $0.hasPrefix("/") && !$0.contains("*") ? $0 : nil } }
     private var report: String? { context["report"].flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil } }
     private var name: String { context["project"] ?? context["name"] ?? context["process"] ?? AlertText.make(group).row }
+    /// The app this is about, in the words of the rest of the alert.
+    private var appName: String { let n = ShareCount.app(template: group.key, context: context)?.name ?? name; return MacPart.named(n)?.name ?? n }
     private var subject: String { AlertSubject.key(template: group.key, signature: group.lead.signature, context: context) }
 
     var body: some View {
@@ -169,6 +172,7 @@ private struct AlertDetail: View {
                         }
                     }
                 } else if proof.isEmpty, let past = AlertPast.make(group, memory, scene: scene, now: now) { AlertPastCard(past: past, tone: group.tone) }
+                if let (kind, id, macs) = sharing.known(group.lead) { ShareCard(kind: kind, app: appName, isPart: id.hasPrefix("apple:"), seen: macs, macs: sharing.saved.news?.macs) }
                 // The proofs already say what a fake app does.
                 if proof.isEmpty, group.key != "event.panic" { block("What is happening", text.what) }
                 if let matters = text.matters { block("Does it matter?", matters) }
@@ -476,7 +480,7 @@ private struct AlertSteps: View {
 }
 
 /// The middle of the page when there is nothing to list.
-private struct AlertCenter<Actions: View>: View {
+struct AlertCenter<Actions: View>: View {
     let icon: String, tone: PKTone, title: String, text: String
     @ViewBuilder var actions: Actions
     init(_ icon: String, _ tone: PKTone, _ title: String, _ text: String, @ViewBuilder actions: () -> Actions) { self.icon = icon; self.tone = tone; self.title = title; self.text = text; self.actions = actions() }
@@ -500,6 +504,7 @@ private struct AlertCenter<Actions: View>: View {
 private struct AlertQuietView: View {
     let s: PulseServices
     @ObservedObject var memory: AlertMemory
+    @ObservedObject var sharing: OtherMacs
     let kept: [AlertMemory.Kept], count: Int
     @EnvironmentObject var router: PulseRouter
     @State private var showAll = false
@@ -511,6 +516,7 @@ private struct AlertQuietView: View {
                 PKCard {
                     ForEach(rows) { r in
                         PKRow(r.title, sub: r.text, last: r.id == rows.last?.id && rows.count == kept.count) { PKTile(r.icon) } trail: {
+                            if r.others { ShareTag() }
                             Button(r.asked ? "Will alert you" : "Alert me") { memory.tell(r.id, !r.asked) }.buttonStyle(.pk)
                                 .help(r.asked ? "Click to keep it quiet again" : "Tell me about this from now on").accessibilityLabel("\(r.asked ? "Will alert you" : "Alert me") about: \(r.title)")
                         }
@@ -521,8 +527,16 @@ private struct AlertQuietView: View {
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text("How Pulse decides").font(.system(size: 13, weight: .semibold)).foregroundStyle(PK.ink).accessibilityAddTraits(.isHeader)
-                    Text("It compares each event with what this Mac did before, and with what you allowed. It never keeps quiet about malware, a fake app, or a protection that turns itself off.")
+                    Text(ShareText.decides(sharing.isOn))
                         .font(.system(size: 13)).foregroundStyle(PK.ink2).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 600, alignment: .leading)
+                }
+                if sharing.canOffer {
+                    PKCard {
+                        PKRow("Pulse can also learn from other Macs", sub: "Nothing is shared unless you turn it on.", last: true) { ShareTile() } trail: {
+                            Button("See how it works") { router.question = .start }.buttonStyle(.pkMain)
+                            Button("No thanks") { sharing.declined() }.buttonStyle(.pk)
+                        }
+                    }
                 }
                 Button("See all in History") { router.open(.history) }.buttonStyle(.pk)
             }

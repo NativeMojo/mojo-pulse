@@ -57,15 +57,26 @@
   <table class="answers"><tbody>
     <tr><td>Looking up addresses</td><td>Sends the public addresses your Mac talks to, to MojoVerify, to find out where they are and who runs them. Never the app’s name, never addresses inside your home. Off until you turn it on.</td></tr>
     <tr><td>Watching where apps connect</td><td>The same, all the time, to warn you about servers known to be harmful. Off until you turn it on.</td></tr>
+    <tr><td>Learning from other Macs</td><td>Once a week, a few rounded counts go to MojoVerify: how often parts of macOS and well‑known apps caused alerts, and which kinds of alert you dismissed or allowed. The week goes with them, and your macOS version, which is checked but not kept. Never a file, a project, a name, an address, or an app that isn’t on the public list. Pulse shows you the exact lines. Off until you turn it on.</td></tr>
     <tr><td>Lookup</td><td>The website or address you type goes to MojoVerify.</td></tr>
     <tr><td>Network test</td><td>Test files from Apple, or from Cloudflare when Apple can’t be reached. Up to 1 GB for a full test.</td></tr>
   </tbody></table>
 </section>
 <section class="part">
+  <h2>If you let Pulse learn from other Macs</h2>
+  <table class="answers"><tbody>
+    <tr><td>No account</td><td>Your Mac gets a random key. It needs that to report once a week, and to delete what it sent.</td></tr>
+    <tr><td>What others see</td><td>Only what at least 20 Macs report the same way, as a rounded number.</td></tr>
+    <tr><td>What we could see</td><td>The servers log your internet address and the time, like any website, but not what was sent. For up to a day, staff who run the database could see which counts came from the same Mac. Backups can keep that longer. While few Macs take part, someone with that access might also guess which counts belong together.</td></tr>
+    <tr><td>How long</td><td>A count your Mac no longer reports is deleted after 8 weeks. Turn it off, and everything your Mac sent is deleted, with its key. The shared numbers can include it for up to an hour more, and backups may keep a copy for longer.</td></tr>
+  </tbody></table>
+</section>
+
+<section class="part">
   <h2>What never leaves your Mac</h2>
   <table class="answers"><tbody>
     <tr><td>Your AI</td><td>Chats, prompts, commands, file names and sign‑ins. Pulse doesn’t keep your conversations at all.</td></tr>
-    <tr><td>Your apps</td><td>Which ones you use, what they do and who they talk to, except for the bare addresses if you turned that on.</td></tr>
+    <tr><td>Your apps</td><td>Which ones you use, what they do and who they talk to, except for the bare addresses or the weekly counts, if you turned those on.</td></tr>
     <tr><td>Your network</td><td>Its name, its devices and its history.</td></tr>
     <tr><td>Your files</td><td>App Check and Disk read them on your Mac only.</td></tr>
   </tbody></table>
@@ -83,7 +94,7 @@
 <section class="part">
   <div class="intro">
     <h2>Getting rid of it.</h2>
-    <div><p>Drag Pulse to the Trash. It leaves no helper behind. Its data is in <code>~/Library/Application Support/MojoPulse</code>, its settings in <code>~/Library/Preferences/com.mojo.pulse.plist</code>. Delete those too and nothing it knew is left.</p><p>All of this can be checked: the source is on <a href="https://github.com/NativeMojo/mojo-pulse" rel="noopener">GitHub</a>. If you find something that isn’t as described here, <a href="https://github.com/NativeMojo/mojo-pulse/issues" rel="noopener">tell us</a>.</p><p>This website counts page views, without cookies: which page, and which website sent you. Downloads come from GitHub.</p><p>Last updated December 24, 2026.</p></div>
+    <div><p>If Pulse learns from other Macs, turn that off first: that deletes what your Mac sent, and its key. Then drag Pulse to the Trash. It leaves no helper behind. Its data is in <code>~/Library/Application Support/MojoPulse</code>, its settings in <code>~/Library/Preferences/com.mojo.pulse.plist</code>. Delete those too and nothing it knew is left.</p><p>All of this can be checked: the source is on <a href="https://github.com/NativeMojo/mojo-pulse" rel="noopener">GitHub</a>. If you find something that isn’t as described here, <a href="https://github.com/NativeMojo/mojo-pulse/issues" rel="noopener">tell us</a>.</p><p>This website counts page views, without cookies: which page, and which website sent you. Downloads come from GitHub.</p><p>Last updated December 24, 2026.</p></div>
   </div>
 </section>
 

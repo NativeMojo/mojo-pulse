@@ -103,7 +103,7 @@ final class MenuBarController: NSObject {
 
     /// Network Sentinel — feeds the Network tile's quality dot + RTT.
     private let sentinel: NetworkSentinel
-    private let ai: AIMonitor, net: NetMonitor
+    private let ai: AIMonitor, net: NetMonitor, sharing: OtherMacs
 
     /// Whether we've registered the popover as a fast-tick consumer. We
     /// add on show, remove on close, and use this flag as the source of
@@ -144,9 +144,9 @@ final class MenuBarController: NSObject {
         networkSafety: NetworkSafetyModel,
         networkTrust: NetworkTrustStore,
         notifications: NotificationManager,
-        ai: AIMonitor, net: NetMonitor
+        ai: AIMonitor, net: NetMonitor, sharing: OtherMacs
     ) {
-        self.ai = ai; self.net = net
+        self.ai = ai; self.net = net; self.sharing = sharing
         self.engine = engine
         self.networkInfo = networkInfo
         self.history = history
@@ -663,7 +663,7 @@ final class MenuBarController: NSObject {
         let s = PulseServices(engine: engine, networkInfo: networkInfo, history: history, metricHistory: metricHistory, loginItem: loginItem,
                               wifi: wifi, system: system, security: security, processes: processes, arp: arp, settings: settings, updater: updater,
                               database: database, notifications: notifications, networkTrust: networkTrust, networkSafety: networkSafety, location: locationAuth,
-                              peripherals: peripherals, speedTest: speedTest, sentinel: sentinel, bluetooth: bluetoothScanner, disk: diskModel, ai: ai, net: net)
+                              peripherals: peripherals, speedTest: speedTest, sentinel: sentinel, bluetooth: bluetoothScanner, disk: diskModel, ai: ai, net: net, sharing: sharing)
         s.openTopProcesses = { [weak self] in self?.showProcessesWindow() }
         s.openAbout = { [weak self] in self?.showAboutWindow() }
         s.openIgnoredItems = { [weak self] in self?.showMutedItemsWindow() }

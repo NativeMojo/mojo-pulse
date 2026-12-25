@@ -76,7 +76,7 @@ Pulse needs macOS 15 or later and runs on Apple silicon and Intel.
 
 ## Privacy
 
-What Pulse sees stays on your Mac. It checks for updates, measures your connection with a few small pings and asks our lookup service for your public address. Looking up other addresses is off until you turn it on. [Everything it sends, and to whom](https://mojopulse.io/privacy/).
+What Pulse sees stays on your Mac. It checks for updates, measures your connection with a few small pings and asks our lookup service for your public address. Looking up other addresses and sharing alert counts are off until you turn them on. [Everything it sends, and to whom](https://mojopulse.io/privacy/).
 
 macOS asks before Pulse may read the name of your Wi‑Fi (Location), your AirPods battery (Bluetooth) or the names of devices around you (Local Network). Say no and everything else still works.
 
