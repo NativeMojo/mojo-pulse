@@ -23,7 +23,7 @@ site/
 
 Change `version` at the top of `pulse.js`. It sets the download link on every page. Change the number
 after `pulse.js?v=` in every page too: browsers keep the script for 7 days, and a new number makes them fetch it. Check the download size in the
-end section too ("About 20 MB").
+end section too ("About 20 MB"). If `pulse.css` changed, do the same with the number after `pulse.css?v=`.
 
 ## Changing a page
 
