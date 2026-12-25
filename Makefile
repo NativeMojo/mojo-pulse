@@ -13,7 +13,7 @@ DIST_DIR         := dist
 # per release. CFBundleVersion is the auto-incrementing build counter below —
 # that's what Sparkle compares to decide "is there a newer build?", so the
 # display version can stay fixed across builds without breaking auto-update.
-MARKETING_VERSION := 2.2.0
+MARKETING_VERSION := 2.3.0
 BUILD_NUMBER_FILE := .build-number
 # Code-signing identity. The Developer ID Application cert for Native Mojo LLC
 # (Team 8P27W6M6U9), the same account My Maestro ships from, is the default so
