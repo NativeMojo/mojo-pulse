@@ -11,7 +11,7 @@
 ![License](https://img.shields.io/github/license/NativeMojo/mojo-pulse?color=555)
 
 <p align="center">
-  <img src="site/assets/m/menu-aiodd.webp" alt="The Mojo Pulse menu with one thing to review: Claude is sending a lot of data to a new address" width="360" />
+  <img src="site/assets/m/menu-aiodd.webp" alt="The Mojo Pulse menu with one thing to do: Claude is sending a lot of data to a new address" width="360" />
 </p>
 
 Pulse is one quiet dot in your menu bar. It checks your Mac, your network and your AI tools all day, and only speaks up when something needs you.

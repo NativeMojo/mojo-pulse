@@ -20,7 +20,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="/pulse.css">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Mojo Pulse", "operatingSystem": "macOS 15.0 or later", "applicationCategory": "UtilitiesApplication", "url": "https://mojopulse.io", "downloadUrl": "https://github.com/NativeMojo/mojo-pulse/releases/latest", "image": "https://mojopulse.io/assets/share.jpg", "description": "A free Mac monitor you don’t have to watch. One quiet dot in the menu bar that speaks up when your Mac, your network or your AI tools need you.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "publisher": {"@type": "Organization", "name": "NativeMojo LLC", "url": "https://mojopulse.io"}}</script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How is this different from iStat Menus or Activity Monitor?", "acceptedAnswer": {"@type": "Answer", "text": "Those show you numbers and leave it to you to notice. Pulse notices for you. It tells you what is wrong, whether it matters and what to do, and keeps the numbers one click away. It also watches things they don’t, such as your AI tools, the safety of your Wi‑Fi and apps that pretend to be others."}}, {"@type": "Question", "name": "Will it nag me?", "acceptedAnswer": {"@type": "Answer", "text": "No. You only hear from it when there is an alert, and you choose in Settings which ones send a notification. If something is normal for you, allow it and it won’t come back."}}, {"@type": "Question", "name": "What about my chats with AI?", "acceptedAnswer": {"@type": "Answer", "text": "Pulse looks at the programs AI tools start and the servers they reach. If you turn it on, it also counts commands and lists files from the record Claude and Codex keep on your Mac. It doesn’t keep your conversations, and nothing is sent anywhere."}}, {"@type": "Question", "name": "Will it slow my Mac down?", "acceptedAnswer": {"@type": "Answer", "text": "It is a native Mac app and does very little until you open it. When a page is open it updates more often, and calms down again when you close it."}}, {"@type": "Question", "name": "What does it ask permission for?", "acceptedAnswer": {"@type": "Answer", "text": "Only to send you notifications. Later, macOS asks when a feature needs more: Location to read the name of your Wi‑Fi, Bluetooth for your AirPods battery, Local Network to name devices. Say no and everything else still works."}}, {"@type": "Question", "name": "How do I update it?", "acceptedAnswer": {"@type": "Answer", "text": "Pulse tells you when there is a new version and installs it when you say so. With Homebrew, brew upgrade --cask mojo-pulse works too."}}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How is this different from iStat Menus or Activity Monitor?", "acceptedAnswer": {"@type": "Answer", "text": "Those show you numbers and leave it to you to notice. Pulse notices for you. It tells you what is wrong, whether it matters and what to do, and keeps the numbers one click away. It also watches things they don’t, such as your AI tools, the safety of your Wi‑Fi and apps that pretend to be others."}}, {"@type": "Question", "name": "Will it nag me?", "acceptedAnswer": {"@type": "Answer", "text": "No. Pulse learns what is normal for your Mac and stays quiet about it. You choose in Settings which alerts send a notification. If something else is fine with you, allow it once and it won’t come back."}}, {"@type": "Question", "name": "What about my chats with AI?", "acceptedAnswer": {"@type": "Answer", "text": "Pulse looks at the programs AI tools start and the servers they reach. If you turn it on, it also counts commands and lists files from the record Claude and Codex keep on your Mac. It doesn’t keep your conversations, and nothing is sent anywhere."}}, {"@type": "Question", "name": "Will it slow my Mac down?", "acceptedAnswer": {"@type": "Answer", "text": "It is a native Mac app and does very little until you open it. When a page is open it updates more often, and calms down again when you close it."}}, {"@type": "Question", "name": "What does it ask permission for?", "acceptedAnswer": {"@type": "Answer", "text": "Only to send you notifications. Later, macOS asks when a feature needs more: Location to read the name of your Wi‑Fi, Bluetooth for your AirPods battery, Local Network to name devices. Say no and everything else still works."}}, {"@type": "Question", "name": "How do I update it?", "acceptedAnswer": {"@type": "Answer", "text": "Pulse tells you when there is a new version and installs it when you say so. With Homebrew, brew upgrade --cask mojo-pulse works too."}}]}</script>
 </head>
 <body>
 <div class="site" id="top">
@@ -64,15 +64,15 @@
   <div class="menus">
     <figure>
       <figcaption><h3><i class="dot"></i>White</h3><p>Nothing needs you. This is most days. With your VPN on it is green.</p></figcaption>
-      <div class="menu"><img src="/assets/m/menu-clear.webp" width="720" height="1140" alt="The Pulse menu. Your Mac is fine, nothing to review."></div>
+      <div class="menu"><img src="/assets/m/menu-clear.webp" width="720" height="1168" alt="The Mojo Pulse menu. Your Mac is fine, nothing needs you."></div>
     </figure>
     <figure>
       <figcaption><h3><i class="dot amber"></i>Yellow</h3><p>Something is worth a look when you have a minute.</p></figcaption>
-      <div class="menu"><img src="/assets/m/menu-aiodd.webp" width="720" height="1592" alt="The Pulse menu. One thing to review: Claude is sending a lot of data, over 240 MB to a new address in 10 minutes."></div>
+      <div class="menu"><img src="/assets/m/menu-aiodd.webp" width="720" height="1762" alt="The Mojo Pulse menu. One thing to do: Claude is sending a lot of data, over 240 MB to a new address in 10 minutes."></div>
     </figure>
     <figure>
       <figcaption><h3><i class="dot red"></i>Red</h3><p>Look now. Pulse tells you what is wrong and what to do.</p></figcaption>
-      <div class="menu"><img src="/assets/m/menu-serious.webp" width="720" height="1876" alt="The Pulse menu. A fake app may be running: an app called Google Chrome is running from Downloads, but Google did not sign it."></div>
+      <div class="menu"><img src="/assets/m/menu-serious.webp" width="720" height="1612" alt="The Mojo Pulse menu. A fake app is running: an app called Google Chrome is running from Downloads, but Google did not sign it."></div>
     </figure>
   </div>
 </section>
@@ -168,11 +168,11 @@
   <div class="intro">
     <h2>What makes the dot change.</h2>
     <div>
-      <p>Every alert says what is happening, whether it matters and what to do. If something is normal for you, allow it once and Pulse won’t bring it up again.</p>
+      <p>Every alert starts with what to do first, then shows why. Pulse learns what is normal for your Mac and stays quiet about it. You can always see what it kept quiet.</p>
     </div>
   </div>
   <div class="watch">
-    <div class="frame free"><picture><source media="(max-width: 820px)" srcset="/assets/m/alert-fake-phone.webp" width="900" height="735"><img src="/assets/m/alert-fake.webp" width="1600" height="1242" loading="lazy" alt="An alert: This is not the real Google Chrome. It has no signature and runs from Downloads. Buttons: Quit it now, Show in Finder, See connections, I trust this app."></picture></div>
+    <div class="frame free"><picture><source media="(max-width: 820px)" srcset="/assets/m/alert-fake-phone.webp" width="900" height="838"><img src="/assets/m/alert-fake.webp" width="1600" height="1242" loading="lazy" alt="An alert: A fake app is running. Do this now: quit it, then move it to the Trash. Why Pulse is sure: Google did not sign it, it runs from Downloads, and this Mac has never run it before today."></picture></div>
     <dl>
       <div><dt>AI</dt><dd>An AI sends a lot to a new address</dd><dd>An AI gets a new tool, or control of your screen</dd></div>
       <div><dt>Security</dt><dd>An app pretends to be another app</dd><dd>macOS finds malware</dd><dd>Something new starts when you log in</dd><dd>An app opens your Mac to the network</dd><dd>Disk encryption, firewall or another protection is off</dd></div>
@@ -192,7 +192,7 @@
     <figure><a href="/tools/disk-usage/"><picture><source media="(max-width: 820px)" srcset="/assets/m/disk-phone.webp" width="900" height="930"><img src="/assets/m/disk.webp" width="1680" height="1170" loading="lazy" alt="Disk page"></picture><figcaption><h3>Disk</h3><p>What takes up the space. Click into a folder and find it.</p></figcaption></a></figure>
     <figure><a href="/tools/thermal/"><picture><source media="(max-width: 820px)" srcset="/assets/m/thermal-phone.webp" width="900" height="930"><img src="/assets/m/thermal.webp" width="1680" height="1170" loading="lazy" alt="Thermal page"></picture><figcaption><h3>Thermal</h3><p>Real temperatures, fan speeds and where the heat comes from.</p></figcaption></a></figure>
     <figure><a href="/tools/app-check/"><picture><source media="(max-width: 820px)" srcset="/assets/m/app-check-phone.webp" width="900" height="930"><img src="/assets/m/app-check.webp" width="1680" height="1170" loading="lazy" alt="App Check page"></picture><figcaption><h3>App Check</h3><p>Drop in an app before you open it. See who made it and what it can ask for.</p></figcaption></a></figure>
-    <figure><a href="/tools/security/"><picture><source media="(max-width: 820px)" srcset="/assets/m/security-phone.webp" width="900" height="930"><img src="/assets/m/security.webp" width="1680" height="1170" loading="lazy" alt="Security page"></picture><figcaption><h3>Security</h3><p>Eight protections, checked again and again.</p></figcaption></a></figure>
+    <figure><a href="/tools/security/"><picture><source media="(max-width: 820px)" srcset="/assets/m/security-phone.webp" width="900" height="816"><img src="/assets/m/security.webp" width="1680" height="1170" loading="lazy" alt="Security page: well protected, with one gap. The firewall is off."></picture><figcaption><h3>Security</h3><p>Is this Mac safe? Thirteen protections in four layers, and any gap in plain sight.</p></figcaption></a></figure>
   </div>
   <ul class="tools">
     <li><a href="/tools/processes/">Processes</a><span>Who made each one, and who started it</span></li>
@@ -219,7 +219,7 @@
   <h2>Questions</h2>
   <div class="faq">
     <details open><summary>How is this different from iStat Menus or Activity Monitor?</summary><p>Those show you numbers and leave it to you to notice. Pulse notices for you. It tells you what is wrong, whether it matters and what to do, and keeps the numbers one click away. It also watches things they don’t, such as your AI tools, the safety of your Wi‑Fi and apps that pretend to be others.</p></details>
-    <details><summary>Will it nag me?</summary><p>No. You only hear from it when there is an alert, and you choose in Settings which ones send a notification. If something is normal for you, allow it and it won’t come back.</p></details>
+    <details><summary>Will it nag me?</summary><p>No. Pulse learns what is normal for your Mac and stays quiet about it. You choose in Settings which alerts send a notification. If something else is fine with you, allow it once and it won’t come back.</p></details>
     <details><summary>What about my chats with AI?</summary><p>Pulse looks at the programs AI tools start and the servers they reach. If you turn it on, it also counts commands and lists files from the record Claude and Codex keep on your Mac. It doesn’t keep your conversations, and nothing is sent anywhere.</p></details>
     <details><summary>Will it slow my Mac down?</summary><p>It is a native Mac app and does very little until you open it. When a page is open it updates more often, and calms down again when you close it.</p></details>
     <details><summary>What does it ask permission for?</summary><p>Only to send you notifications. Later, macOS asks when a feature needs more: Location to read the name of your Wi‑Fi, Bluetooth for your AirPods battery, Local Network to name devices. Say no and everything else still works.</p></details>
@@ -244,6 +244,6 @@
   <p>© 2026 NativeMojo LLC</p>
 </footer>
 </div>
-<script src="/pulse.js" defer></script>
+<script src="/pulse.js?v=2.0.0" defer></script>
 </body>
 </html>
