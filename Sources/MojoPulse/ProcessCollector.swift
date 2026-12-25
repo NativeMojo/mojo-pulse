@@ -179,6 +179,10 @@ final class ProcessCollector: ObservableObject {
             let snap = ProcessSampler.sample(top: top)
             await MainActor.run { [weak self] in
                 guard let self else { return }
+                #if DEBUG
+                // A reading that was under way must not replace an example.
+                if self.faked { self.sampling = false; return }
+                #endif
                 // A failed read says nothing about the processes: keep the last
                 // one rather than reporting that nothing is running.
                 if let snap { self.current = snap; self.onSample?(snap) }

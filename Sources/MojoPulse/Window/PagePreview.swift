@@ -116,8 +116,8 @@ import SwiftUI
         case (.processes, "loading"): router.top.tab = .all; PreviewFakes.processRead = .never
         case (.processes, "failed"): router.top.tab = .all; PreviewFakes.processRead = .fails
         case (.processes, "sample"): router.top.tab = .all; PreviewFakes.processRead = .sample
-        case (.processes, "sample.nodeveloper"): PreviewFakes.processRead = .sample; router.processTab = .unverified
-        case (.processes, "none"): router.processFilter = "zzzz"
+        case (.processes, "sample.nodeveloper"): router.top.tab = .all; PreviewFakes.processRead = .sample; router.processTab = .unverified
+        case (.processes, "none"): router.top.tab = .all; router.processFilter = "zzzz"
         case (.processes, "background"): router.processTab = .background
         case (.processes, "system"): router.processTab = .system
         case (.processes, "nodeveloper"): router.processTab = .unverified

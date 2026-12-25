@@ -1,6 +1,6 @@
 (() => {
   // The version on offer. Change this one line when a release is out.
-  const version = '2.1.0';
+  const version = '2.3.0';
   const $ = (s, r = document) => [...r.querySelectorAll(s)], still = matchMedia('(prefers-reduced-motion: reduce)');
   const site = $('.site')[0], hero = $('.hero')[0], phoneLike = /iPhone|iPad|Android/.test(navigator.userAgent);
 

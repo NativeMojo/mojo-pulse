@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Every process on your Mac, and who made it · Mojo Pulse</title>
-<meta name="description" content="See everything running on your Mac, grouped by app, with the company behind it, its CPU and memory, and what it is connected to. Free and open source.">
+<title>See what is using your Mac, now and earlier · Mojo Pulse</title>
+<meta name="description" content="See which apps use your Mac’s CPU and memory, now or at any hour of the past week, and who made them. Pin it to your screen. Free and open source.">
 <link rel="canonical" href="https://mojopulse.io/tools/processes/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/icon-512.png">
@@ -12,13 +12,13 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Mojo Pulse">
 <meta property="og:url" content="https://mojopulse.io/tools/processes/">
-<meta property="og:title" content="Every process on your Mac, and who made it · Mojo Pulse">
-<meta property="og:description" content="See everything running on your Mac, grouped by app, with the company behind it, its CPU and memory, and what it is connected to. Free and open source.">
+<meta property="og:title" content="See what is using your Mac, now and earlier · Mojo Pulse">
+<meta property="og:description" content="See which apps use your Mac’s CPU and memory, now or at any hour of the past week, and who made them. Pin it to your screen. Free and open source.">
 <meta property="og:image" content="https://mojopulse.io/assets/share.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="/pulse.css?v=2.1.0">
+<link rel="stylesheet" href="/pulse.css?v=2.3.0">
 </head>
 <body>
 <div class="site stuck" id="top">
@@ -39,18 +39,55 @@
 
 <main>
 <section class="toolhead">
-  <h1>What is that, and who made it?</h1>
-  <p class="lead">Pulse lists everything running on your Mac, grouped by app, with the company that signed it.</p>
+  <h1>What is using your Mac?</h1>
+  <p class="lead">Pulse shows which apps use the most right now, which ones were busy earlier, and who made each of them.</p>
 </section>
 
 <section class="part">
-  <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/processes-phone.webp" width="900" height="1111"><img src="/assets/m/processes.webp" width="1680" height="1170" alt="The Processes page: twelve apps with their CPU, memory and maker. PDF Tools has no known developer."></picture></div>
+  <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/top-now-phone.webp" width="900" height="608"><img src="/assets/m/top-now.webp" width="1680" height="1170" alt="The Processes page, Top now: Zoom uses the most, 1.4 of 18 cores. One ring shows the processor, one the memory, with the busiest apps between them."></picture></div>
   <p class="under">This is the real app. The data is made up.</p>
 </section>
 
 <section class="part">
-  <h2>Click any of them</h2>
+  <h2>Three ways to look</h2>
   <ol class="steps">
+    <li><h3>Top now</h3><p>Your processor and memory side by side, with the busiest apps between them. If one looks stuck, you can quit it there.</p></li>
+    <li><h3>All apps</h3><p>Everything that is running, grouped by app, with the company that signed it. What macOS runs is listed too.</p></li>
+    <li><h3>Earlier</h3><p>Hour by hour: today, yesterday or the past 7 days. It stays on your Mac, and Pulse deletes it after a week.</p></li>
+  </ol>
+</section>
+
+<section class="part">
+  <div class="intro">
+    <h2>Slow an hour ago?</h2>
+    <div><p>By the time you look, the culprit is often gone. Pulse remembers. Click an hour to see which apps kept your Mac busy, and for how long.</p></div>
+  </div>
+  <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/top-earlier-phone.webp" width="900" height="420"><img src="/assets/m/top-earlier.webp" width="1680" height="1170" loading="lazy" alt="The Earlier tab: cores in use, hour by hour. From 2 to 3 PM it was mostly Xcode, which kept 6 of 18 cores busy for 48 minutes."></picture></div>
+</section>
+
+<section class="part" id="pin">
+  <div class="watch pinned">
+    <div class="frame tall"><video class="film" src="/assets/m/pin.mp4" poster="/assets/m/pin.webp" muted loop playsinline preload="none" aria-label="Two small widgets on a Mac’s screen: Top processes and Top network. Top network becomes a thin strip. Then Top processes turns yellow: Photo Helper seems stuck."></video></div>
+    <div>
+      <h2>Pin it to your screen.</h2>
+      <dl>
+        <div><dt>Top processes</dt><dd>How busy your Mac is, and the five busiest apps</dd></div>
+        <div><dt>Top network</dt><dd>How much goes in and out, and the five apps behind it</dd></div>
+        <div><dt>A card or a thin strip</dt><dd>Drag it anywhere. It remembers its place, and it can go see‑through when you are not using it.</dd></div>
+        <div><dt>Always in front</dt><dd>It stays on top of your other windows, also over full‑screen apps. You can turn that off.</dd></div>
+        <div><dt>Yellow when something is wrong</dt><dd>An app looks stuck, sends a lot to an unknown new place, or the internet is gone.</dd></div>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section class="part">
+  <div class="intro">
+    <h2>What is that, and who made it?</h2>
+    <div><p>All apps shows the company that signed each program, if there is one. Click a program to find out more.</p></div>
+  </div>
+  <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/processes-phone.webp" width="900" height="1007"><img src="/assets/m/processes.webp" width="1680" height="1170" loading="lazy" alt="All apps: twelve apps with their CPU, memory and maker. PDF Tools has no known developer."></picture></div>
+  <ol class="steps after">
     <li><h3>What it is</h3><p>Where it lives, who made it, and whether the program on disk still matches its signature.</p></li>
     <li><h3>Who started it</h3><p>Another app, the system, or you. The tools it started are listed too.</p></li>
     <li><h3>What it is doing</h3><p>Its CPU, memory and network over the last minutes, the files it has open and the servers it talks to.</p></li>
@@ -64,7 +101,7 @@
   </div>
   <div class="pair wideright">
     <figure>
-      <picture><source media="(max-width: 820px)" srcset="/assets/m/no-developer-phone.webp" width="900" height="533"><img src="/assets/m/no-developer.webp" width="1680" height="1170" loading="lazy" alt="The No developer tab, with python3 and PDF Tools."></picture>
+      <picture><source media="(max-width: 820px)" srcset="/assets/m/no-developer-phone.webp" width="900" height="517"><img src="/assets/m/no-developer.webp" width="1680" height="1170" loading="lazy" alt="The No developer tab, with python3 and PDF Tools."></picture>
       <figcaption><h3>No developer</h3><p>Only what nobody put a name on.</p></figcaption>
     </figure>
     <figure>
@@ -80,7 +117,7 @@
     <a class="button dl" href="https://github.com/NativeMojo/mojo-pulse/releases/latest" rel="noopener" data-phone="Send it to your Mac">Download for Mac</a>
   </p>
   <p class="brew"><code>brew install --cask nativemojo/tap/mojo-pulse</code><button type="button" id="copy">Copy</button></p>
-  <p class="fine">About 20 MB. macOS 15 or later, Apple silicon and Intel.</p>
+  <p class="fine">About 23 MB. macOS 15 or later, Apple silicon and Intel.</p>
 </section>
 </main>
 
@@ -91,6 +128,6 @@
   <p>© 2026 NativeMojo LLC</p>
 </footer>
 </div>
-<script src="/pulse.js?v=2.1.0" defer></script>
+<script src="/pulse.js?v=2.3.0" defer></script>
 </body>
 </html>

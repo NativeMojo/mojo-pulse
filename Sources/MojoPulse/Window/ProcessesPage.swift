@@ -145,8 +145,16 @@ struct ProcessList: View {
 private struct ProcessStats: View {
     @ObservedObject var system: SystemCollector
     var body: some View {
+        #if DEBUG
+        // Totals that go with the example apps.
+        if PreviewFakes.processRead == .sample { PKStats([PKStat("9", "%", "CPU, all 18 cores"), PKStat("32.0", "of 64 GB", "Memory used"), PKStat("None", "", "Memory pressure")]) } else { live }
+        #else
+        live
+        #endif
+    }
+    private var live: some View {
         let c = system.current
-        PKStats([
+        return PKStats([
             system.hasRates ? PKStat("\(Int(c.cpuPercent.rounded()))", "%", "CPU, all \(ProcessInfo.processInfo.activeProcessorCount) cores") : PKStat("Reading", "", "CPU"),
             c.memoryTotalBytes > 0 ? PKStat(PerformanceText.memory(c.memoryUsedBytes).replacingOccurrences(of: " GB", with: ""), "of \(PerformanceText.memory(c.memoryTotalBytes))", "Memory used") : PKStat("Unknown", "", "Memory used"),
             c.memoryTotalBytes > 0 ? PKStat(ProcessText.pressure(c.memoryPressure), "", "Memory pressure") : PKStat("Unknown", "", "Memory pressure"),

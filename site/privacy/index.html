@@ -18,7 +18,7 @@
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="/pulse.css?v=2.1.0">
+<link rel="stylesheet" href="/pulse.css?v=2.3.0">
 </head>
 <body>
 <div class="site stuck" id="top">
@@ -45,7 +45,7 @@
 <section class="part">
   <h2>By itself</h2>
   <table class="answers"><tbody>
-    <tr><td>GitHub</td><td>To see if there is a new version. Nothing is installed until you say so.</td></tr>
+    <tr><td>GitHub</td><td>To see if there is a new version. Nothing is installed until you say so: each time, or once with the switch “Let Pulse update itself”.</td></tr>
     <tr><td>Cloudflare, Google and Quad9</td><td>Tiny checks of whether the internet answers and how fast, about 2 MB a day. Your router and your provider get them too. The regular speed checks can be turned off.</td></tr>
     <tr><td>MojoVerify</td><td>This is our own lookup service. It tells Pulse your public address and which provider or VPN it belongs to, so Pulse can show if your VPN works. It learns your address, as every website you visit does.</td></tr>
     <tr><td>Your AI tools</td><td>If one of them has a plan, Pulse asks the tool on your Mac how much is left when you open the menu. The tool then asks its maker, with its own sign‑in. Pulse never sees that sign‑in.</td></tr>
@@ -76,7 +76,7 @@
   <h2>What never leaves your Mac</h2>
   <table class="answers"><tbody>
     <tr><td>Your AI</td><td>Chats, prompts, commands, file names and sign‑ins. Pulse doesn’t keep your conversations at all.</td></tr>
-    <tr><td>Your apps</td><td>Which ones you use, what they do and who they talk to, except for the bare addresses or the weekly counts, if you turned those on.</td></tr>
+    <tr><td>Your apps</td><td>Which ones you use, what they do and who they talk to, except for the bare addresses or the weekly counts, if you turned those on. How much processor and memory each app used is kept on your Mac for 7 days, then deleted.</td></tr>
     <tr><td>Your network</td><td>Its name, its devices and its history.</td></tr>
     <tr><td>Your files</td><td>App Check and Disk read them on your Mac only.</td></tr>
   </tbody></table>
@@ -94,7 +94,7 @@
 <section class="part">
   <div class="intro">
     <h2>Getting rid of it.</h2>
-    <div><p>If Pulse learns from other Macs, turn that off first: that deletes what your Mac sent, and its key. Then drag Pulse to the Trash. It leaves no helper behind. Its data is in <code>~/Library/Application Support/MojoPulse</code>, its settings in <code>~/Library/Preferences/com.mojo.pulse.plist</code>. Delete those too and nothing it knew is left.</p><p>All of this can be checked: the source is on <a href="https://github.com/NativeMojo/mojo-pulse" rel="noopener">GitHub</a>. If you find something that isn’t as described here, <a href="https://github.com/NativeMojo/mojo-pulse/issues" rel="noopener">tell us</a>.</p><p>This website counts page views, without cookies: which page, and which website sent you. Downloads come from GitHub.</p><p>Last updated December 24, 2026.</p></div>
+    <div><p>If Pulse learns from other Macs, turn that off first: that deletes what your Mac sent, and its key. Then drag Pulse to the Trash. It leaves no helper behind. Its data is in <code>~/Library/Application Support/MojoPulse</code>, its settings in <code>~/Library/Preferences/com.mojo.pulse.plist</code>. Delete those too and nothing it knew is left.</p><p>All of this can be checked: the source is on <a href="https://github.com/NativeMojo/mojo-pulse" rel="noopener">GitHub</a>. If you find something that isn’t as described here, <a href="https://github.com/NativeMojo/mojo-pulse/issues" rel="noopener">tell us</a>.</p><p>This website counts page views, without cookies: which page, and which website sent you. Downloads come from GitHub.</p><p>Last updated December 25, 2026.</p></div>
   </div>
 </section>
 
@@ -104,7 +104,7 @@
     <a class="button dl" href="https://github.com/NativeMojo/mojo-pulse/releases/latest" rel="noopener" data-phone="Send it to your Mac">Download for Mac</a>
   </p>
   <p class="brew"><code>brew install --cask nativemojo/tap/mojo-pulse</code><button type="button" id="copy">Copy</button></p>
-  <p class="fine">About 20 MB. macOS 15 or later, Apple silicon and Intel.</p>
+  <p class="fine">About 23 MB. macOS 15 or later, Apple silicon and Intel.</p>
 </section>
 </main>
 
@@ -114,6 +114,6 @@
   <p>© 2026 NativeMojo LLC</p>
 </footer>
 </div>
-<script src="/pulse.js?v=2.1.0" defer></script>
+<script src="/pulse.js?v=2.3.0" defer></script>
 </body>
 </html>

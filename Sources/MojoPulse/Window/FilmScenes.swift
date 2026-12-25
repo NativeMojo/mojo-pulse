@@ -4,10 +4,11 @@ import SwiftUI
 
 @MainActor enum FilmScenes {
     static let window = CGSize(width: 1120, height: 780)
-    static let names = ["ai", "live", "map", "test", "day", "dayphone", "aiphone", "livephone", "mapphone", "testphone"]
+    static let names = ["ai", "live", "map", "test", "day", "dayphone", "aiphone", "livephone", "mapphone", "testphone", "pin"]
 
     static func play(_ name: String, _ folder: String, _ s: PulseServices) async {
         if name.hasPrefix("day") { await day(s, folder, phone: name == "dayphone"); return }
+        if name == "pin" { await pin(s, folder); return }
         if name.hasPrefix("menu=") { await menu(String(name.dropFirst(5)), folder, s); return }
         let router = PulseRouter(), tall = name.hasSuffix("phone"), set = FilmSet(PulseWindowView(services: s, router: router, engine: s.engine), size: window, width: tall ? 800 : 1920, shape: tall ? 0.8 : nil)
         await set.wait(0.5)
@@ -41,6 +42,19 @@ import SwiftUI
         try? await Task.sleep(for: .seconds(1)); w.setContentSize(host.fittingSize); try? await Task.sleep(for: .milliseconds(400)); host.layoutSubtreeIfNeeded(); host.display()
         if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) { host.cacheDisplay(in: host.bounds, to: rep); try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(folder)/menu-\(state).png")); print("menu", state, rep.pixelsWide, rep.pixelsHigh) }
         w.close(); HomeSamples.reading = nil
+    }
+    /// The two widgets, close up. The end runs into the start.
+    private static func pin(_ s: PulseServices, _ folder: String) async {
+        let m = FilmPins(), day = FilmDay(), router = PulseRouter(), size = CGSize(width: 512, height: 640); day.hour = 10.5; m.read(s, router)
+        let f = FilmSet(FilmPinView(m: m, day: day, top: s.top, net: s.pins.network, size: size), size: size, width: 1024, bare: true); await f.wait(1.5)
+        let numbers = Task { @MainActor in while !Task.isCancelled { m.read(s, router); try? await Task.sleep(for: .seconds(1.5)) } }
+        f.roll(folder + "/pin.mov"); await f.wait(2.6)
+        let y = FilmPinView.low + 22, x = size.width - 24 - 282 + 12 + 26 + 6 + 13
+        await f.point(x + 70, y + 60, 0.8); m.network.over = true; await f.point(x, y, 0.7); await f.wait(0.45); await f.click(); await f.wait(1.1)
+        await f.point(x - 60, y + 130, 0.7); m.network.over = false; f.hide(); await f.wait(2.4)
+        day.label = "CPU"; withAnimation(.easeOut(duration: 0.3)) { m.stuck = true; day.alert = true; m.read(s, router) }; day.ring += 1; await f.wait(3.6)
+        withAnimation(.easeInOut(duration: 0.35)) { m.stuck = false; day.alert = false; m.network.strip = false; m.read(s, router) }; await f.wait(1)
+        await f.cut(); numbers.cancel(); f.window.close()
     }
     /// A made-up working day for the Today and Access tabs.
     static func aiDay(_ tab: String, _ router: PulseRouter, _ ai: AIMonitor) {
@@ -147,11 +161,44 @@ import SwiftUI
     }
 }
 
+/// Both widgets on a wallpaper: their numbers move, one becomes a strip, and
+/// the other warns about an app that is stuck.
+@MainActor final class FilmPins: ObservableObject {
+    @Published var stuck = false
+    let processes = PinLook(), network = PinLook()
+    private var step = 0
+    /// New numbers, as after every reading.
+    func read(_ s: PulseServices, _ router: PulseRouter) {
+        step += 1; let t = Double(step); func w(_ k: Double, _ by: Double) -> Double { 1 + by * (sin(t * k) + 0.5 * sin(t * k * 2.3 + 1)) }
+        if stuck { TopSamples.apply("stuck", router, s) } else {
+            TopSamples.apply("now", router, s)
+            s.processes.preview(TopSamples.snapshot(TopSamples.apps.enumerated().map { i, a in var a = a; a.cpu = (a.cpu * w(0.9 + Double(i) * 0.37, 0.09)).rounded(); return a }))
+        }
+        let rows = PinPreview.rows.enumerated().map { i, r in var r = r; r.down = UInt64(Double(r.down) * w(0.8 + Double(i) * 0.41, 0.16)); r.up = UInt64(Double(r.up) * w(1.1 + Double(i) * 0.29, 0.12)); return r }
+        let now = Date(), past = (0...40).map { i in let x = Double(i) * 1.5 + t * 1.5; return NetPinModel.Moment(at: now.addingTimeInterval(Double(i - 40) * 1.5), down: 1_500_000 + 420_000 * sin(x / 7) + 260_000 * sin(x / 2.9), up: 380_000 + 70_000 * sin(x / 4.1 + 1)) }
+        s.pins.network.preview(NetPinFacts(rows: rows, down: rows.reduce(0) { $0 + $1.down }, up: rows.reduce(0) { $0 + $1.up }), past: past, failed: false)
+    }
+}
+struct FilmPinView: View {
+    @ObservedObject var m: FilmPins
+    let day: FilmDay, top: TopModel, net: NetPinModel, size: CGSize
+    static let low = 348.0
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            FilmDayView(m: day, menu: AnyView(EmptyView()), size: size)
+            card(PinView(kind: .processes, look: m.processes, top: top, network: net, acts: PinActs())).padding(.top, 48)
+            card(PinView(kind: .network, look: m.network, top: top, network: net, acts: PinActs(turn: { m.network.strip.toggle() }))).padding(.top, Self.low)
+        }.frame(width: size.width, height: size.height, alignment: .topTrailing).environment(\.colorScheme, .dark)
+    }
+    private func card(_ v: PinView) -> some View { v.fixedSize().compositingGroup().shadow(color: .black.opacity(0.42), radius: 17, y: 11).padding(.trailing, 24) }
+}
+
 @MainActor final class FilmDay: ObservableObject {
     @Published var hour = 9.0
     @Published var alert = false
     @Published var open = false
     @Published var ring = 0
+    var label = "Sec"
     var dot = CGPoint(x: 962, y: 15)
     /// Where the middle of the menu hangs.
     var at: CGFloat { max(HomeMenu.width / 2 + 14, min(dot.x, far)) }
@@ -193,7 +240,7 @@ struct FilmDayView: View {
                 HStack(spacing: 4) {
                     Circle().fill(m.alert ? Color(red: 0.95, green: 0.65, blue: 0.10) : .white).frame(width: m.alert ? 9 : 8, height: m.alert ? 9 : 8)
                         .background { FilmRing(count: m.ring) }
-                    if m.alert { Text("Sec").font(.system(size: 11, weight: .medium)) }
+                    if m.alert { Text(m.label).font(.system(size: 11, weight: .medium)) }
                 }.padding(.horizontal, 7).frame(height: 24).background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(m.open ? 0.22 : 0)))
             }.buttonStyle(.plain).background { GeometryReader { g in Color.clear.onChange(of: g.frame(in: .global), initial: true) { _, r in m.dot = CGPoint(x: r.midX, y: r.midY) } } }
             Image(systemName: "battery.75percent").font(.system(size: 15)); Image(systemName: "wifi").font(.system(size: 13, weight: .semibold)); Image(systemName: "magnifyingglass").font(.system(size: 13, weight: .semibold)); Image(systemName: "switch.2").font(.system(size: 13, weight: .medium))
