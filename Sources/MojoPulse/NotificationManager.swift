@@ -105,15 +105,21 @@ final class NotificationManager: NSObject {
 
     func removeUpdate() { center?.removeDeliveredNotifications(withIdentifiers: [Self.update]) }
 
-    /// Ask once at launch. If the user declines, posts simply no-op; the
-    /// in-app menu-bar surface still works.
-    func requestAuthorization() {
+    /// Has macOS ask, unless it did before. If the user declines, posts simply
+    /// no-op; the in-app menu-bar surface still works.
+    func requestAuthorization() { Task { await ask() } }
+
+    /// Returns once the user has answered macOS.
+    func ask() async {
         guard let center else { return }
-        center.requestAuthorization(options: [.alert, .sound]) { granted, error in
-            if let error {
-                NSLog("MojoPulse: notification authorization error: \(error.localizedDescription)")
-            } else if !granted {
-                NSLog("MojoPulse: notifications not authorized")
+        await withCheckedContinuation { cont in
+            center.requestAuthorization(options: [.alert, .sound]) { granted, error in
+                if let error {
+                    NSLog("MojoPulse: notification authorization error: \(error.localizedDescription)")
+                } else if !granted {
+                    NSLog("MojoPulse: notifications not authorized")
+                }
+                cont.resume()
             }
         }
     }

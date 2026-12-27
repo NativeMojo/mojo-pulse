@@ -392,6 +392,23 @@ final class Database: @unchecked Sendable {
         return Date(timeIntervalSince1970: TimeInterval(sqlite3_column_int64(stmt, 0)))
     }
 
+    /// Everybody seen behind the router of this network, under whatever name the
+    /// network had then, each with the first time. A cable or a new Wi-Fi name must
+    /// not make old devices look new.
+    func lanFamily(ssid: String) throws -> [String: Date] {
+        let sql = """
+        SELECT mac, MIN(first_seen) FROM lan_devices WHERE ssid = ?1 OR ssid IN
+          (SELECT ssid FROM lan_devices WHERE is_gateway = 1 AND mac IN (SELECT mac FROM lan_devices WHERE ssid = ?1 AND is_gateway = 1)) GROUP BY mac;
+        """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw DBError.prepareFailed }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt, 1, ssid, -1, Database.SQLITE_TRANSIENT)
+        var out: [String: Date] = [:]
+        while sqlite3_step(stmt) == SQLITE_ROW { if let c = sqlite3_column_text(stmt, 0) { out[String(cString: c)] = Date(timeIntervalSince1970: TimeInterval(sqlite3_column_int64(stmt, 1))) } }
+        return out
+    }
+
     /// Delete devices not seen since `cutoff`. Bounds on-disk growth across every
     /// network the Mac ever joins (mirrors pruneMetricRollups).
     func pruneLANDevices(before cutoff: Date) throws {
@@ -400,6 +417,15 @@ final class Database: @unchecked Sendable {
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw DBError.prepareFailed }
         defer { sqlite3_finalize(stmt) }
         sqlite3_bind_int64(stmt, 1, Int64(cutoff.timeIntervalSince1970))
+        guard sqlite3_step(stmt) == SQLITE_DONE else { throw DBError.execFailed }
+    }
+
+    /// Forgets every device on one network.
+    func lanForget(ssid: String) throws {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "DELETE FROM lan_devices WHERE ssid = ?;", -1, &stmt, nil) == SQLITE_OK else { throw DBError.prepareFailed }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt, 1, ssid, -1, Database.SQLITE_TRANSIENT)
         guard sqlite3_step(stmt) == SQLITE_DONE else { throw DBError.execFailed }
     }
 

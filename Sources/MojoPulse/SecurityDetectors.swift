@@ -147,9 +147,10 @@ final class PersistenceChangeDetector: MultiDetector {
 
 /// Fires when a remote-access service (SSH, Screen Sharing, File Sharing, …)
 /// is listening on a non-loopback interface. Severity escalates to red when
-/// you're simultaneously on an insecure/open Wi-Fi network with no VPN —
-/// reusing the same risk signal as InsecureNetworkDetector — because "SSH is
-/// open on this coffee-shop network" is the genuinely dangerous case.
+/// you're simultaneously on an insecure/open Wi-Fi network, because "SSH is
+/// open on this coffee-shop network" is the genuinely dangerous case. A VPN
+/// changes nothing here: it carries what this Mac sends, and does not keep
+/// others on the same Wi-Fi from connecting to it.
 ///
 /// One incident per service (keyed on the port, stable across network moves)
 /// so muting "Screen Sharing exposed" doesn't also mute "SSH exposed", and so
@@ -166,7 +167,6 @@ final class ExposedServiceDetector: MultiDetector {
 
         let onRiskyNetwork = signals.wifi.hasWiFiLink
             && signals.wifi.security.isInsecure
-            && !signals.wifi.vpnActive
 
         return services.map { svc in
             Incident(
@@ -174,7 +174,7 @@ final class ExposedServiceDetector: MultiDetector {
                 severity: onRiskyNetwork ? .issue : .watch,
                 detectorID: id,
                 templateKey: onRiskyNetwork ? "security.exposedServiceRisky" : "security.exposedService",
-                context: ["services": svc.name],
+                context: ["services": svc.name].merging(onRiskyNetwork && signals.wifi.vpnProtects ? ["vpn": VPNUse.web.rawValue] : [:]) { $1 },
                 signature: "security:exposed:\(svc.port)",
                 startedAt: signals.timestamp
             )
@@ -379,11 +379,10 @@ final class UnexpectedListenerDetector: MultiDetector {
         guard signals.security.scanned else { return [] }
 
         // Same escalation condition as ExposedServiceDetector: any listener is
-        // a much bigger deal on insecure Wi-Fi with no VPN, where anyone
-        // nearby can reach it.
+        // a much bigger deal on insecure Wi-Fi, where anyone nearby can reach
+        // it, with a VPN or without.
         let onRiskyNetwork = signals.wifi.hasWiFiLink
             && signals.wifi.security.isInsecure
-            && !signals.wifi.vpnActive
 
         // Ignores saved before grouping name one process and port; they keep
         // covering exactly that.
@@ -407,7 +406,7 @@ final class UnexpectedListenerDetector: MultiDetector {
             }
             // On Wi-Fi anyone can join it is a different question, with its own
             // answer: allowing it at home does not allow it here.
-            if onRiskyNetwork { context["away"] = signals.wifi.ssid ?? "1" }
+            if onRiskyNetwork { context["away"] = signals.wifi.ssid ?? "1"; if signals.wifi.vpnProtects { context["vpn"] = VPNUse.web.rawValue } }
             context["iface"] = members.contains(where: \.bindsAllInterfaces) ? "all interfaces" : "a LAN address"
             // The concrete fix, when the command visibly carries the 0.0.0.0.
             if members.contains(where: { $0.command?.contains("0.0.0.0") == true }) { context["fix"] = "1" }

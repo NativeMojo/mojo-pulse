@@ -10,6 +10,7 @@ struct PerformancePage: View {
     @State private var saved: [String: [MetricRollupRow]] = [:]
     @State private var savedRange: HistoryRange?
     @State private var failed = false
+    @State private var pointed: ChartMoment?
 
     init(s: PulseServices) {
         self.s = s; _history = ObservedObject(wrappedValue: s.metricHistory); _system = ObservedObject(wrappedValue: s.system)
@@ -25,15 +26,23 @@ struct PerformancePage: View {
             PKPage("Performance", "Everything on one timeline") {
                 PKSegmented([(.live, "5 min"), (.minute, "2 hours"), (.hour, "7 days")], selection: $range)
             } content: {
-                chart(.cpu, "CPU", Key.cpu, now: system.hasRates ? system.current.cpuPercent : nil, color: PK.down)
-                chart(.gpu, "GPU", Key.gpu, now: system.current.engines.gpuUtilPercent, color: PK.teal)
-                memory
-                network
+                let now = Date(), end = range.isLive ? nil : now
+                VStack(spacing: 10) {
+                    share(.cpu, "CPU", "cpu", Key.cpu, now: system.hasRates ? system.current.cpuPercent : nil, PK.down, end)
+                    share(.gpu, "GPU", "gpu", Key.gpu, now: system.current.engines.gpuUtilPercent, PK.teal, end)
+                    memory(end)
+                    network(end)
+                    ChartAxis(marks: ChartMark.past(range.window, now: now), pointed: pointed.map { (1 - $0.end.timeIntervalSince($0.at) / range.window, ChartWords.moment($0.at, span: range.window, now: now)) }, inset: 8).padding(.leading, Self.words).padding(.top, 2)
+                }
             }
             .onAppear { jump(scroll) }
             .onChange(of: router.metric) { jump(scroll) }
         }
         .task(id: range) { await readSaved() }
+        .onChange(of: range) { pointed = nil }
+        #if DEBUG
+        .task { try? await Task.sleep(for: .seconds(0.7)); pointed = PreviewFakes.moment(range.window, end: Date()) ?? pointed }
+        #endif
     }
 
     private func jump(_ scroll: ScrollViewProxy) {
@@ -54,72 +63,128 @@ struct PerformancePage: View {
         }
     }
 
-    // MARK: Sections
+    // MARK: Rows
 
-    private func chart(_ kind: MetricKind, _ title: String, _ key: String, now: Double?, color: Color) -> some View {
-        section(kind, title, now.map { v in PerformanceText.bold("\(Int(v.rounded()))%", " now, \(Int(max(v, peak(key)).rounded()))% peak") }) {
-            if kind == .gpu, now == nil, history.gpu.samples.isEmpty { note("This Mac does not report how busy its GPU is.") } else {
-                line([.init(values(key, now: now), color)], top: 100, label: "100%")
+    /// How wide the words left of each chart are.
+    private static let words: CGFloat = 206
+
+    /// Processor or graphics, from 0 to 100%.
+    private func share(_ kind: MetricKind, _ title: String, _ icon: String, _ key: String, now: Double?, _ color: Color, _ end: Date?) -> some View {
+        let line = line(key, now: now, color, end), high = line.highest(since: start(end)), v = value(line, now)
+        let none = kind == .gpu && now == nil && history.gpu.samples.isEmpty
+        return row(kind, title, icon, spec([line], top: 100, [(1, "100%"), (0.5, "50%")], end), none: none ? ("No GPU reading", "This Mac does not report how busy its GPU is.") : nil) {
+            big(v.map { ("\(Int($0.rounded()))", "%") }, none: none)
+            note(when ?? high.map { "Highest \(Int(max($0, now ?? 0).rounded()))%" } ?? "")
+        }
+    }
+
+    private func memory(_ end: Date?) -> some View {
+        let c = system.current, total = Double(c.memoryTotalBytes), line = line(Key.mem, now: total > 0 ? Double(c.memoryUsedBytes) : nil, PK.up, end)
+        let v = value(line, total > 0 ? Double(c.memoryUsedBytes) : nil)
+        return row(.memory, "Memory", "memorychip", spec([line], top: max(total, 1), total > 0 ? [(1, PerformanceText.memory(c.memoryTotalBytes)), (0.5, PerformanceText.memory(c.memoryTotalBytes / 2))] : [(1, "")], end)) {
+            big(v.map { PerformanceText.split(PerformanceText.memory(UInt64(max(0, $0)))) })
+            note(when ?? (total > 0 ? "of \(PerformanceText.memory(c.memoryTotalBytes)), \(PerformanceText.swap(c.swapUsedBytes))" : ""))
+        }
+    }
+
+    /// Down above the line, up below it, on one scale.
+    private func network(_ end: Date?) -> some View {
+        let c = system.current, d = system.hasRates ? Double(c.netBytesInPerSec) : nil, u = system.hasRates ? Double(c.netBytesOutPerSec) : nil
+        var down = line(Key.netIn, now: d, PK.down, end), up = line(Key.netOut, now: u, PK.up, end); up.below = true; down.below = false
+        let from = start(end), top = PerformanceText.niceRate(max(down.highest(since: from) ?? 0, (up.highest(since: from) ?? 0) * ChartSpec.mirror))
+        return row(.net, "Network", "globe", spec([down, up], top: top, [(1, PerformanceText.rate(top))], end)) {
+            HStack(spacing: 6) { arrow("arrow.down", 14, PK.down); big(value(down, d).map { PerformanceText.split(PerformanceText.rate($0)) }) }
+            HStack(spacing: 7) { arrow("arrow.up", 10.5, PK.up); Text(value(up, u).map { PerformanceText.rate($0) } ?? "–").monospacedDigit() }.font(.system(size: 13)).foregroundStyle(PK.ink2).frame(height: 18).padding(.leading, 1)
+        }
+    }
+
+    private func row(_ kind: MetricKind, _ title: String, _ icon: String, _ spec: ChartSpec, none: (String, String)? = nil, @ViewBuilder words: () -> some View) -> some View {
+        let empty = none ?? nothing(spec)
+        return PKCard {
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 7) { PKIcon(icon, size: 12.5).foregroundStyle(PK.blue).frame(width: 15); Text(title).font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader) }.frame(height: 17).padding(.bottom, 5)
+                    words()
+                }
+                .lineLimit(1).padding(.leading, 16).padding(.top, 20).frame(width: Self.words, alignment: .leading).frame(maxHeight: .infinity, alignment: .top)
+                if let empty {
+                    ChartWait(title: empty.0, text: empty.1, waits: none == nil && range.isLive)
+                } else {
+                    SmoothChart(spec, pointed: $pointed).animation(.smooth(duration: 0.6), value: spec.top)
+                }
             }
+            .frame(height: 146)
         }
+        .accessibilityElement(children: .combine).id(kind)
     }
 
-    private var memory: some View {
-        let c = system.current, total = Double(c.memoryTotalBytes)
-        return section(.memory, "Memory", total > 0 ? PerformanceText.bold(PerformanceText.memory(c.memoryUsedBytes), " now, \(PerformanceText.swap(c.swapUsedBytes))") : nil) {
-            line([.init(values(Key.mem, now: total > 0 ? Double(c.memoryUsedBytes) : nil), PK.up)], top: max(total, 1), label: total > 0 ? PerformanceText.memory(c.memoryTotalBytes) : "")
+    /// What to say while there is no line to draw. nil when there is one, or
+    /// when saved readings are on their way.
+    private func nothing(_ spec: ChartSpec) -> (String, String)? {
+        if spec.lines.contains(where: \.isDrawable) || (!range.isLive && savedRange != range && !failed) { return nil }
+        if range.isLive { return ("Collecting the first readings", "The line grows from the right, a few seconds from now.") }
+        return failed ? ("Pulse could not read its saved history", "The live view still works.") : ("Nothing saved for this range yet", "Pulse saves a reading every minute while it runs.")
+    }
+
+    private func big(_ v: (String, String)?, none: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            if let v {
+                Text(v.0).font(.system(size: 26, weight: .semibold)).tracking(-0.7).monospacedDigit()
+                Text(v.1).font(.system(size: 13, weight: .semibold)).foregroundStyle(PK.ink2)
+            } else { Text(none || pointed != nil ? "–" : "Reading").font(.system(size: 17, weight: .semibold)).foregroundStyle(PK.ink2) }
         }
+        .fixedSize().frame(height: 31)
     }
-
-    private var network: some View {
-        let c = system.current, down = Double(c.netBytesInPerSec), up = Double(c.netBytesOutPerSec)
-        let d = values(Key.netIn, now: system.hasRates ? down : nil), u = values(Key.netOut, now: system.hasRates ? up : nil)
-        let top = PerformanceText.niceRate((d + u).compactMap { $0 }.max() ?? 0)
-        return section(.net, "Network", system.hasRates ? PerformanceText.bold(PerformanceText.rate(down), " down, ") + PerformanceText.bold(PerformanceText.rate(up), " up") : nil) {
-            line([.init(d, PK.down, fill: false), .init(u, PK.up, fill: false, flip: true)], top: top, label: "\(PerformanceText.rate(top)) down, above the line", zero: 0.5)
-        }
-    }
-
-    private func section(_ kind: MetricKind, _ title: String, _ now: Text?, @ViewBuilder content: () -> some View) -> some View {
-        PKSection(title) { content() }
-            .overlay(alignment: .topTrailing) { (now ?? Text("Reading")).font(.system(size: 12)).monospacedDigit().foregroundStyle(PK.ink2).padding(.horizontal, 2).padding(.top, 1) }
-            .id(kind)
-    }
-
-    @ViewBuilder private func line(_ series: [PKChart.Series], top: Double, label: String, zero: CGFloat = 0) -> some View {
-        if series.contains(where: { ChartSlots.drawable($0.values) }) || (!range.isLive && savedRange != range && !failed) {
-            PKChart(series: series, top: top, topLabel: label, ticks: PerformanceText.ticks(range), height: 62, zero: zero)
-        } else {
-            note(failed && !range.isLive ? "Pulse could not read its saved history." : range.isLive ? "Collecting the first readings." : "Nothing saved for this range yet. Pulse saves a reading every minute while it runs.")
-        }
-    }
-
-    private func note(_ text: String) -> some View {
-        PKCard { Text(text).font(.system(size: 12.5)).foregroundStyle(PK.ink2).padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 60, alignment: .leading) }
-    }
+    private func note(_ t: String) -> some View { Text(t).font(.system(size: 12.5)).monospacedDigit().foregroundStyle(PK.ink2).minimumScaleFactor(0.85).frame(height: 17).padding(.top, 1) }
+    private func arrow(_ name: String, _ size: CGFloat, _ color: Color) -> some View { Image(systemName: name).font(.system(size: size, weight: .bold)).foregroundStyle(color).accessibilityLabel(name == "arrow.down" ? "Down" : "Up") }
 
     // MARK: Data
 
-    private func values(_ key: String, now current: Double?) -> [Double?] {
-        let now = Date(), plan = PerformanceText.steps(range)
-        var points: [ChartSlots.Point]
-        if range.isLive { points = history.liveSamples(key).map { .init($0.timestamp, $0.value) } } else {
-            guard savedRange == range else { return [] }
-            points = (saved[key] ?? []).map { .init($0.ts, $0.avg) }
-        }
-        if let current { points.append(.init(now, current)) }
-        return ChartSlots.values(points, from: now.addingTimeInterval(-range.window), to: now, count: plan.count, bridge: plan.bridge)
+    private func spec(_ lines: [ChartLine], top: Double, _ scale: [(at: Double, text: String)], _ end: Date?) -> ChartSpec {
+        ChartSpec(lines: lines, span: range.window, end: end, lag: PerformanceText.live.lag, top: top, scale: scale, inset: 8, fades: true)
+    }
+    private func start(_ end: Date?) -> Date { (end ?? Date().addingTimeInterval(-PerformanceText.live.lag)).addingTimeInterval(-range.window) }
+
+    private func line(_ key: String, now current: Double?, _ color: Color, _ end: Date?) -> ChartLine {
+        guard let end else { return ChartLine(live: history.liveSamples(key), color, step: PerformanceText.live.step, join: PerformanceText.live.join) }
+        let plan = PerformanceText.steps(range), from = end.addingTimeInterval(-range.window)
+        let points = savedRange == range ? (saved[key] ?? []).map { ChartSlots.Point($0.ts, $0.avg) } : []
+        let steps = if let current, !points.isEmpty { ChartSlots.values(points, now: .init(end, current), span: range.window, count: plan.count, bridge: plan.bridge) } else { ChartSlots.values(points, from: from, to: end, count: plan.count, bridge: plan.bridge) }
+        return ChartLine(steps, color, from: from, to: end)
     }
 
-    private func peak(_ key: String) -> Double {
-        if range.isLive { let from = Date().addingTimeInterval(-range.window); return history.liveSamples(key).filter { $0.timestamp >= from }.map(\.value).max() ?? 0 }
-        return savedRange == range ? (saved[key] ?? []).map(\.max).max() ?? 0 : 0
+    /// The pointed moment's value, or the one of right now.
+    private func value(_ line: ChartLine, _ now: Double?) -> Double? { pointed.map { line.value(at: $0.at) } ?? now }
+    private var when: String? { pointed.map { ChartWords.at($0.at, span: range.window) } }
+}
+
+/// In place of a chart: what is missing, and a quiet line while Pulse waits.
+private struct ChartWait: View {
+    let title: String, text: String, waits: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var dim = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.system(size: 13, weight: .semibold)); Text(text).font(.system(size: 12.5)).foregroundStyle(PK.ink2)
+        }
+        .fixedSize(horizontal: false, vertical: true).padding(.leading, 8).padding(.trailing, 16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .overlay(alignment: .bottom) {
+            if waits {
+                LinearGradient(colors: [.clear, PK.ink3.opacity(0.45)], startPoint: .leading, endPoint: .trailing).frame(height: 2).padding(.bottom, 20).opacity(dim ? 0.35 : 1)
+                    .onAppear { if !still, !PageDrawing.on { withAnimation(.easeInOut(duration: 1.1).repeatForever()) { dim = true } } }
+            }
+        }
     }
 }
 
 /// Words and scales for the Performance page.
 enum PerformanceText {
-    static func bold(_ strong: String, _ rest: String) -> Text { Text(strong).fontWeight(.semibold) + Text(rest) }
+    /// "46.5 GB" as a number and its unit.
+    static func split(_ t: String) -> (String, String) { let p = t.split(separator: " ", maxSplits: 1).map(String.init); return p.count == 2 ? (p[0], p[1]) : (t, "") }
+
+    /// Live readings come every 2 to 5 seconds: how long one step of the line
+    /// is, how far behind the clock it runs, and the longest silence it joins.
+    static let live = (step: 4.0, lag: 10.0, join: 20.0)
 
     /// Memory in the units Activity Monitor uses: "46.5 GB", "64 GB", "412 MB".
     static func memory(_ bytes: UInt64) -> String {
@@ -145,12 +210,7 @@ enum PerformanceText {
         return ([1, 1.5, 2, 3, 4, 5, 6, 8, 10].first { $0 * power >= v } ?? 10) * power * unit
     }
 
-    static func ticks(_ r: HistoryRange) -> [String] {
-        switch r { case .live: ["5 min ago", "now"]; case .minute: ["2 hours ago", "now"]; case .hour, .day: ["7 days ago", "now"] }
-    }
-
-    /// How finely each range is drawn. Live readings come every 2 to 5 seconds,
-    /// saved ones every minute.
+    /// How finely each saved range is drawn. There is a reading for every minute.
     static func steps(_ r: HistoryRange) -> (count: Int, bridge: Int) {
         switch r { case .live: (60, 2); case .minute: (120, 2); case .hour, .day: (168, 1) }
     }

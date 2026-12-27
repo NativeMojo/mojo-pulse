@@ -4,6 +4,13 @@ import Foundation
 enum ShareText {
     static let name = "Learn from other Macs", sub = "Shares a few counts with MojoVerify once a week."
 
+    // The question before anything is shared.
+    static let question = "Let Pulse learn from other Macs?", stopping = "You can stop at any time, which deletes what this Mac sent."
+    static let about = "Pulse already learns what is normal on this Mac. It can also learn from others that take part, so a new app causes fewer false alarms. In return, this Mac shares a few counts. There is no account."
+    static let know = ["MojoVerify\u{2019}s servers log your internet address and the time, like any website. They do not log what was sent.",
+                       "For up to a day, staff who run the database could see which counts came from the same Mac. Backups can keep that longer.",
+                       "While few Macs take part, someone with that access might also guess which counts belong together."]
+
     /// The second line in Settings, and whether it has a "Try now".
     static func row(_ s: OtherMacs.State, now: Date = Date()) -> (text: String, retry: Bool) {
         switch s {

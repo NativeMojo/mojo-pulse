@@ -201,27 +201,6 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var generalSection: some View {
-        group("Menu bar icon") {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Icon style").font(.callout)
-                    Text("How Pulse appears in the menu bar. Color always shows status.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 8)
-                Picker("", selection: $settings.menuBarIconStyle) {
-                    ForEach(MenuBarIconStyle.allCases) { style in
-                        Text(style.displayName).tag(style)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .fixedSize()
-            }
-        }
-
         group("Startup") {
             toggleRow("Launch at login",
                       "Start Pulse automatically when you log in.",

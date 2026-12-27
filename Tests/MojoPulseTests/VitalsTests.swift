@@ -73,9 +73,19 @@ import Testing
 
     @Test func aPeggedMacIsNotQuiet() {
         #expect(CPURowAnswer.text(cpuPercent: 100, gpuPercent: 0, processes: .empty) == "working hard")
-        #expect(CPURowAnswer.text(cpuPercent: 10, gpuPercent: 0, processes: .empty) == "both quiet")
+        #expect(CPURowAnswer.text(cpuPercent: 10, gpuPercent: 0, processes: .empty) == "quiet")
         #expect(CPURowAnswer.text(cpuPercent: 10, gpuPercent: nil, processes: .empty) == "quiet")
         #expect(CPURowAnswer.text(cpuPercent: 10, gpuPercent: 80, processes: .empty) == "GPU busy")
+    }
+
+    @Test("Nearly half the Mac in use is not quiet")
+    func theMiddle() {
+        #expect(CPURowAnswer.text(cpuPercent: 47, gpuPercent: 10, processes: .empty) == "fairly busy")
+        #expect(CPURowAnswer.text(cpuPercent: 47, gpuPercent: 10, processes: processes(top: 500, total: 800)) == "mostly Builder")
+        #expect(CPURowAnswer.text(cpuPercent: 25, gpuPercent: 0, processes: processes(top: 100, total: 800)) == "fairly busy")
+        #expect(CPURowAnswer.text(cpuPercent: 24, gpuPercent: 0, processes: processes(top: 500, total: 800)) == "quiet")
+        #expect(CPURowAnswer.text(cpuPercent: 30, gpuPercent: 80, processes: .empty) == "GPU busy")
+        #expect(CPURowAnswer.text(cpuPercent: 60, gpuPercent: 80, processes: .empty) == "working hard")
     }
 
     @Test("One process is named only when it's really most of the load")

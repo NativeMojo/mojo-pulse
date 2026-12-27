@@ -33,11 +33,21 @@ import Testing
         #expect(NetMonitor.state(.rateLimited, lastWorked: nil, now: now) == .failed(.rateLimited))
         #expect(NetMonitor.state(.notAuthorized, lastWorked: now - 60, now: now) == .failed(.notAuthorized))
     }
-    @Test("The menu bar icon is the dot until someone picks another one")
-    func dotByDefault() throws {
+    @Test("The calm dot is green until someone picks the system color")
+    func greenByDefault() throws {
         let name = "pulse.tests.icon.\(UUID().uuidString)", store = try #require(UserDefaults(suiteName: name)); defer { store.removePersistentDomain(forName: name) }
-        #expect(Settings(defaults: store).menuBarIconStyle == .dot)
-        store.set("heartbeat", forKey: "ui.menuBarIconStyle"); #expect(Settings(defaults: store).menuBarIconStyle == .heartbeat)
+        store.set("heartbeat", forKey: "ui.menuBarIconStyle")   // a choice that is gone
+        let s = Settings(defaults: store); #expect(s.calmDot == .green)
+        s.calmDot = .system; #expect(Settings(defaults: store).calmDot == .system)
+    }
+
+    @Test("The theme follows the Mac until someone picks another, and is remembered")
+    func themeFollowsTheMac() throws {
+        let name = "pulse.tests.theme.\(UUID().uuidString)", store = try #require(UserDefaults(suiteName: name)); defer { store.removePersistentDomain(forName: name) }
+        #expect(Settings(defaults: store).theme == .system); #expect(PulseTheme.system.appearance == nil)
+        for t in PulseTheme.allCases { Settings(defaults: store).theme = t; #expect(Settings(defaults: store).theme == t) }
+        #expect(PulseTheme.light.appearance?.name == .aqua); #expect(PulseTheme.dark.appearance?.name == .darkAqua)
+        store.set("sepia", forKey: "ui.theme"); #expect(Settings(defaults: store).theme == .system)
     }
 
     @Test func everyByteIsSomewhereInLive() {

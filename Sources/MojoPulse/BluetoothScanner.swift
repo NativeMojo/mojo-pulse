@@ -2,9 +2,9 @@ import Foundation
 import CoreBluetooth
 
 // Nearby Bluetooth: a live BLE sweep of everything advertising around the Mac.
-// On-demand only — the CBCentralManager (and therefore the system Bluetooth
-// permission prompt) is created the first time the user presses Scan, and the
-// radio stops the moment the window closes. Honest physics: RSSI gives range
+// The CBCentralManager (and therefore the system Bluetooth permission prompt) is
+// created the first time the user presses Start watching. From then on Pulse
+// listens for ten seconds every few minutes, and longer while the page is open. Honest physics: RSSI gives range
 // BANDS (arm's reach / same room / nearby / faint), never precise meters, and
 // Bluetooth cannot sense direction at all.
 
@@ -107,6 +107,7 @@ struct NearbyBluetoothDevice: Identifiable, Equatable {
     var lastSeen = Date()
     var advertCount = 0
     var serviceUUIDs: [String] = []
+    var serviceData: [String: Data] = [:]
     var manufacturerData: Data?
     var appleFrameType: UInt8?
 
@@ -114,7 +115,7 @@ struct NearbyBluetoothDevice: Identifiable, Equatable {
 
     /// A separated, findable Find My device (AirTag-class) — the concerning
     /// one. Distinct from a mesh relay (a passing phone), which is benign.
-    var isTracker: Bool { findMyRole == .separatedTracker }
+    var isTracker: Bool { AirRules.isLostTracker(maker: manufacturerData, services: serviceData) }
     var isFindMy: Bool { findMyRole != .none }
 
     var displayName: String {
@@ -130,6 +131,8 @@ struct NearbyBluetoothDevice: Identifiable, Equatable {
     }
 
     var companyName: String? { companyID.map { BluetoothCompanies.name($0) } }
+    /// The same in plain words: nil for a company Pulse has no name for.
+    var maker: String? { companyID.flatMap { BluetoothCompanies.known($0) ?? AirRules.glasses[$0] } }
 
     /// Rough distance from the path-loss model when the device advertises its
     /// calibrated 1 m power. Explicitly approximate — indoor walls and bodies
@@ -174,6 +177,7 @@ enum BluetoothCompanies {
         0x038F: "Xiaomi",
     ]
 
+    static func known(_ id: UInt16) -> String? { names[id] }
     static func name(_ id: UInt16) -> String {
         names[id] ?? String(format: "Company 0x%04X", id)
     }
@@ -198,22 +202,15 @@ enum BluetoothServices {
 
 // MARK: - GATT probe result
 
-/// What a voluntary connect-and-read of the public Device Information +
-/// Battery services returned. All fields optional — devices expose what they
-/// expose, and many refuse connections entirely.
+/// What a scan the user asked for returned: the maker, the model and the version,
+/// and nothing else. Many devices refuse the connection.
 struct BluetoothProbeResult: Equatable {
     var manufacturer: String?
     var model: String?
-    var serial: String?
     var firmware: String?
-    var hardware: String?
-    var batteryPercent: Int?
     var failed = false
 
-    var isEmpty: Bool {
-        manufacturer == nil && model == nil && serial == nil
-            && firmware == nil && hardware == nil && batteryPercent == nil
-    }
+    var isEmpty: Bool { manufacturer == nil && model == nil && firmware == nil }
 }
 
 // MARK: - Scan manager
@@ -240,6 +237,7 @@ final class BluetoothScanManager: NSObject, ObservableObject {
     private var probeTimeout: Task<Void, Never>?
     private var autoStopTask: Task<Void, Never>?
     private var probeReadsPending = 0
+    private var holding = false
 
     /// Sorted for the list: separated trackers first, then by signal strength.
     var sorted: [NearbyBluetoothDevice] {
@@ -254,9 +252,36 @@ final class BluetoothScanManager: NSObject, ObservableObject {
 
     // MARK: Scan lifecycle
 
+    /// A short listen: starts, and stops by itself. `done` gets everything heard in
+    /// it. Does nothing to a scan that somebody else is running.
+    func listen(for seconds: Double, done: @escaping @MainActor ([NearbyBluetoothDevice]) -> Void) {
+        let from = Date(), mine = !scanning
+        if mine { startScan() }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard let self else { return }
+            if mine, !self.holding { self.stop(auto: true) }
+            done(self.devices.values.filter { $0.lastSeen >= from })
+        }
+    }
+
+    /// Listens without a break while the user looks for something.
+    func hold(_ on: Bool) {
+        if on { holding = true; if !scanning { startScan() } } else if holding { holding = false; stop(auto: true) }
+    }
+
+    /// Forgets what has been gone for a while, so a Mac that listens all day stays small.
+    func forget(before: Date) {
+        for (id, d) in devices where d.lastSeen < before && probing != id { devices[id] = nil; peripherals[id] = nil; probeResults[id] = nil }
+    }
+
+    #if DEBUG
+    func preview(_ all: [NearbyBluetoothDevice], scanning on: Bool = true) { devices = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) }); scanning = on }
+    #endif
+
     /// First call creates the CBCentralManager, which triggers the system
-    /// Bluetooth permission prompt — so this only ever runs from the user
-    /// pressing Scan (their consent moment).
+    /// Bluetooth permission prompt — so this only ever runs after the user
+    /// pressed Start watching (their consent moment).
     func startScan() {
         wantScan = true
         denied = false
@@ -306,22 +331,19 @@ final class BluetoothScanManager: NSObject, ObservableObject {
         autoStopTask?.cancel()
         autoStopTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: Self.autoStopSeconds * 1_000_000_000)
-            guard !Task.isCancelled else { return }
-            self?.stop(auto: true)
+            guard !Task.isCancelled, let self else { return }
+            if self.holding { self.beginScanIfReady() } else { self.stop(auto: true) }
         }
     }
 
     // MARK: Probe (voluntary connect + public reads)
 
     private static let deviceInfoService = CBUUID(string: "180A")
-    private static let batteryService = CBUUID(string: "180F")
-    private static let probeCharacteristics: [CBUUID] = [
-        CBUUID(string: "2A29"), CBUUID(string: "2A24"), CBUUID(string: "2A25"),
-        CBUUID(string: "2A26"), CBUUID(string: "2A27"), CBUUID(string: "2A19"),
-    ]
+    private static let probeCharacteristics: [CBUUID] = [CBUUID(string: "2A29"), CBUUID(string: "2A24"), CBUUID(string: "2A26")]
+    static let probeSeconds = 8.0
 
     func probe(_ id: UUID) {
-        guard probing == nil, let central, let peripheral = peripherals[id] else { return }
+        guard probing == nil, let central, central.state == .poweredOn, let peripheral = peripherals[id] else { probeResults[id] = BluetoothProbeResult(failed: true); return }
         probing = id
         probeResults[id] = BluetoothProbeResult()
         probeReadsPending = 0
@@ -329,11 +351,14 @@ final class BluetoothScanManager: NSObject, ObservableObject {
         central.connect(peripheral)
         probeTimeout?.cancel()
         probeTimeout = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            try? await Task.sleep(for: .seconds(Self.probeSeconds))
             guard !Task.isCancelled else { return }
             self?.finishProbe(id, failedIfEmpty: true)
         }
     }
+
+    /// The user stopped it.
+    func cancelProbe() { if let id = probing { probeResults[id] = nil; finishProbe(id, failedIfEmpty: false) } }
 
     private func finishProbe(_ id: UUID, failedIfEmpty: Bool) {
         guard probing == id else { return }
@@ -374,6 +399,7 @@ final class BluetoothScanManager: NSObject, ObservableObject {
                 d.serviceUUIDs.append(s)
             }
         }
+        if let all = advertisementData[CBAdvertisementDataServiceDataKey] as? [CBUUID: Data] { for (k, v) in all { d.serviceData[k.uuidString.uppercased()] = v } }
         if let mfr = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data, mfr.count >= 2 {
             d.manufacturerData = mfr
             d.companyID = UInt16(mfr[0]) | (UInt16(mfr[1]) << 8)
@@ -451,7 +477,7 @@ extension BluetoothScanManager: @preconcurrency CBCentralManagerDelegate {
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         guard probing == peripheral.identifier else { return }
-        peripheral.discoverServices([Self.deviceInfoService, Self.batteryService])
+        peripheral.discoverServices([Self.deviceInfoService])
     }
 
     func centralManager(_ central: CBCentralManager,
@@ -459,6 +485,12 @@ extension BluetoothScanManager: @preconcurrency CBCentralManagerDelegate {
         guard probing == peripheral.identifier else { return }
         probeResults[peripheral.identifier]?.failed = true
         finishProbe(peripheral.identifier, failedIfEmpty: false)
+    }
+
+    /// It hung up before it said everything.
+    func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        guard probing == peripheral.identifier else { return }
+        finishProbe(peripheral.identifier, failedIfEmpty: true)
     }
 }
 
@@ -498,10 +530,7 @@ extension BluetoothScanManager: @preconcurrency CBPeripheralDelegate {
             switch characteristic.uuid.uuidString.uppercased() {
             case "2A29": probeResults[id]?.manufacturer = text
             case "2A24": probeResults[id]?.model = text
-            case "2A25": probeResults[id]?.serial = text
             case "2A26": probeResults[id]?.firmware = text
-            case "2A27": probeResults[id]?.hardware = text
-            case "2A19": if let b = value.first { probeResults[id]?.batteryPercent = Int(b) }
             default: break
             }
         }

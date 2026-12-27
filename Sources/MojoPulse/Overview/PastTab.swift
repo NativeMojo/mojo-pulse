@@ -7,7 +7,7 @@ enum PastSpan: String, CaseIterable { case day = "24 hours", week = "7 days", mo
     /// Five even marks under the chart.
     func ticks(_ now: Date) -> [String] {
         (0..<5).map { i in
-            if i == 4 { return "Now" }; let t = now.addingTimeInterval(-seconds * Double(4 - i) / 4)
+            if i == 4 { return "now" }; let t = now.addingTimeInterval(-seconds * Double(4 - i) / 4)
             guard self == .day else { return NetText.date(t, now: now) }
             let h = t.formatted(.dateTime.hour()); return i == 0 ? "Yesterday, \(h)" : h
         }
@@ -69,19 +69,15 @@ struct PastTab: View {
 
     @ViewBuilder private func full(_ p: PastReading) -> some View {
         let plot = p.plots[metric] ?? NetPlot(), usual = metric == .response ? p.usual : nil
-        PKSection(metric.title, note: usual.map { "Dashed line is your usual, \(NetText.ms($0)) ms" } ?? "") {
+        let span = plot.to.timeIntervalSince(plot.from), at = { (share: Double) in plot.from.addingTimeInterval(share * span) }
+        PKSection(metric.title, note: metric.note(usual: usual), beside: true) {
             PKSegmented(NetMetric.allCases.map { ($0, $0.rawValue) }, selection: $metric, bright: true).padding(.bottom, 1)
-            PKChart(series: metric == .response ? [.init(plot.first, PK.down, fill: false), .init(plot.second, PK.teal, fill: false)] : metric == .traffic ? [.init(plot.first, PK.down, fill: false), .init(plot.second, PK.up, fill: false)] : [.init(plot.first, PK.down, fill: false)],
-                    top: plot.top, topLabel: plot.topLabel, ticks: span.ticks(Date()), height: 170, dashed: plot.isEmpty ? nil : usual)
-                .overlay(alignment: .bottom) {
-                    GeometryReader { g in ForEach(p.bands.indices, id: \.self) { i in let b = p.bands[i]; RoundedRectangle(cornerRadius: 3).fill((b.out ? PK.red : PK.amber).opacity(0.17)).frame(width: max(3, g.size.width * (b.to - b.from))).offset(x: g.size.width * b.from) } }
-                        .frame(height: 170).padding(.horizontal, 14).padding(.bottom, 29).allowsHitTesting(false).accessibilityHidden(true)
-                }
-                .overlay { if plot.isEmpty { Text("No checks in this time.").font(.system(size: 12.5)).foregroundStyle(PK.ink2) } }
-            PKLegend((metric == .response ? [(PK.down, "Internet"), (PK.teal, "Router")] : metric == .traffic ? [(PK.down, "Down"), (PK.up, "Up")] : [(PK.down, metric == .dns ? "Name server" : "Internet")]) + [(PK.red, "No internet"), (PK.amber, "Slow")]).padding(.top, 1)
+            ChartCard(spec: plot.spec(metric, usual: usual, bands: p.bands.map { .init(from: at($0.from), to: at($0.to), color: $0.out ? PK.red : PK.amber, name: $0.out ? "No internet" : "Slow") }), name: metric.title, height: 172,
+                      marks: ChartMark.even(self.span.ticks(plot.to)), empty: plot.isEmpty ? "No checks in this time." : "", say: metric.say)
+            PKLegend(metric.legend + [(PK.red, "No internet"), (PK.amber, "Slow")]).padding(.top, 1)
         }
         let events = all ? p.events : Array(p.events.prefix(6)), now = Date()
-        PKSection("What happened", note: "Past \(span.rawValue)") {
+        PKSection("What happened", note: "Past \(self.span.rawValue)") {
             PKCard {
                 if events.isEmpty { PKRow("No drops and no slow times", last: true) { PKDot(PK.green) } trail: { EmptyView() } }
                 ForEach(events) { e in PKRow(e.title(now: now), Calendar.current.isDateInToday(e.start) ? NetText.clock(e.start) : NetText.when(e.start, now: now, alwaysTime: true), sub: e.text, last: e == events.last && p.events.count == events.count) { PKDot(e.isOutage ? PK.red : PK.amber) } }

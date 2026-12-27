@@ -90,7 +90,7 @@ private func record(_ i: Incident, _ minutes: Double?, _ more: [String: String] 
 
     /// Whatever the kind and the reason, the row is a full sentence.
     @Test func everyQuietRowHasWords() {
-        for key in ["cpu.runaway", "cpu.sustained.watch", "memory.warn", "swap.heavy", "thermal.serious", "network.offline", "network.degraded", "network.degrade.latency", "network.guestsApart", "network.connNewCountry", "network.lan.newDevice", "network.lan.gatewayMAC", "event.crash", "event.panic",
+        for key in ["around.stranger", "around.copy", "around.camera", "around.tracker", "around.input", "around.popups", "cpu.runaway", "cpu.sustained.watch", "memory.warn", "swap.heavy", "thermal.serious", "network.offline", "network.degraded", "network.degrade.latency", "network.guestsApart", "network.connNewCountry", "network.lan.newDevice", "network.lan.gatewayMAC", "event.crash", "event.panic",
                     "security.suspectProcess", "security.unsignedApp", "security.unexpectedListener", "security.persistenceNew", "security.connFlagged", "system.updatesPending", "battery.low", "disk.low", "ai.newPlace"] {
             for why in ["usual", "short", "checked", "helper", "tool", "seen", "dismissed", "noted"] {
                 let m = memory([record(incident(key, .system, [:], ago(1), "s"), 2, ["quiet": why])])

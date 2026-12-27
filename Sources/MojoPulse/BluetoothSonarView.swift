@@ -628,10 +628,7 @@ struct BluetoothDeviceDetail: View {
                 } else {
                     if let v = r.manufacturer { row("Manufacturer", v) }
                     if let v = r.model { row("Model", v) }
-                    if let v = r.serial { row("Serial", v) }
                     if let v = r.firmware { row("Firmware", v) }
-                    if let v = r.hardware { row("Hardware rev.", v) }
-                    if let b = r.batteryPercent { row("Battery", "\(b)%") }
                 }
             } else if manager.probing == id {
                 HStack(spacing: 8) {

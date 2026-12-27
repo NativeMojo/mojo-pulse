@@ -97,9 +97,19 @@ struct SettingsPage: View {
                     Button("Open Login Items") { if let url = IncidentTemplates.loginItemsURL { NSWorkspace.shared.open(url) } }.buttonStyle(.pk)
                 }
             }
-            row("pulse", "Menu bar icon") { PKSegmented(MenuBarIconStyle.allCases.map { ($0, $0.displayName) }, selection: $settings.menuBarIconStyle) }
+            themes
+            row("circle.fill", "Dot when all is well", "System is white or black.") { PKSegmented(CalmDot.allCases.map { ($0, $0.name) }, selection: $settings.calmDot) }
             link("questionmark.circle", "About Mojo Pulse", last: true) { s.openAbout() }
         }
+    }
+
+    /// One row, with the pictures under its words.
+    private var themes: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            row("circle.righthalf.filled", "Theme", "System follows your Mac.", last: true) { EmptyView() }
+            ThemePicker(theme: $settings.theme).padding(.leading, 52).padding(.trailing, 14).padding(.top, 5).padding(.bottom, 13)
+        }
+        .overlay(alignment: .bottom) { Rectangle().fill(PK.line).frame(height: 1) }
     }
 
     private var alerts: some View {
@@ -144,7 +154,7 @@ struct SettingsPage: View {
 
     private var network: some View {
         let slow = settings.sentinelEnabled, lan = settings.lanWatchEnabled
-        return HueSection("Network", .ice, on: [settings.geoLookupEnabled, settings.connectionAlertsEnabled, slow, slow && settings.sentinelPauseOnBattery, lan, lan && settings.lanNewDeviceAlertsEnabled, lan && settings.lanIdentifyEnabled, lan && settings.lanActiveProbeEnabled, settings.bluetoothInventoryEnabled]) {
+        return HueSection("Network", .ice, on: [settings.geoLookupEnabled, settings.connectionAlertsEnabled, slow, slow && settings.sentinelPauseOnBattery, lan, lan && settings.lanNewDeviceAlertsEnabled, lan && settings.lanIdentifyEnabled, lan && settings.lanActiveProbeEnabled, settings.bluetoothWatchEnabled]) {
             toggle("globe", "Look up addresses", "Sends public addresses to MojoVerify for place and reputation.", $settings.geoLookupEnabled)
             toggle("map", "Watch where apps connect", "Warns about flagged servers and new countries. Sends public addresses to MojoVerify.", $settings.connectionAlertsEnabled)
             toggle("gauge.with.needle", "Watch for a slow network", "About 2 MB a day.", $settings.sentinelEnabled)
@@ -155,7 +165,7 @@ struct SettingsPage: View {
                 toggle("tag", "Name devices", "Uses Bonjour to find names.", $settings.lanIdentifyEnabled)
                 toggle("magnifyingglass", "Allow device scans", "Only one at a time, when you ask.", $settings.lanActiveProbeEnabled)
             }
-            toggle("bluetooth", "Show paired Bluetooth devices", "Asks once for Bluetooth access.", $settings.bluetoothInventoryEnabled, last: true)
+            toggle("bluetooth", "Watch for trackers and new keyboards", "Listens for 10 seconds every few minutes.", $settings.bluetoothWatchEnabled, last: true)
         }
     }
 
@@ -221,7 +231,7 @@ private struct HueSection<Content: View>: View {
                 if !on.isEmpty { Text("\(on.filter { $0 }.count) on").font(.system(size: 12)).monospacedDigit().foregroundStyle(PK.ink2) }
             }
             .padding(.horizontal, 7)
-            VStack(alignment: .leading, spacing: 0) { content }.frame(maxWidth: .infinity, alignment: .leading).haloSurface(hue: hue.color)
+            VStack(alignment: .leading, spacing: 0) { content }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).haloSurface(hue: hue.color)
         }
         .environment(\.hue, hue).frame(maxWidth: .infinity, alignment: .leading)
     }

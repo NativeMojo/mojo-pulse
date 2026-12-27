@@ -44,7 +44,7 @@ extension NetSamples {
         return f
     }
     static func test(_ f: TestFacts, _ at: Date, ssid: String? = "Home Wi-Fi") -> SpeedTestResult {
-        SpeedTestEngine.result(f, TestStory(f), at: at, wifi: WiFiSnapshot(interfaceName: "en0", ssid: ssid, security: .wpa3, rssi: f.link.rssi, vpnActive: f.vpn, vpnInterface: nil), gateway: ("192.168.1.1", "en0"), hop: nil, isp: "Example Fiber", server: nil)
+        SpeedTestEngine.result(f, TestStory(f), at: at, wifi: WiFiSnapshot(interfaceName: "en0", ssid: ssid, security: .wpa3, rssi: f.link.rssi, vpn: f.vpn ? .web : .none, vpnInterface: nil), gateway: ("192.168.1.1", "en0"), hop: nil, isp: "Example Fiber", server: nil)
     }
     private static var before: [SpeedTestResult] {
         var a = facts(""), b = facts(""), c = facts("line"); a.down.internet = 41; b.downMbps = 655; b.down.internet = 39; c.usualDown = 640
@@ -55,7 +55,7 @@ extension NetSamples {
 
     static func setOverview(_ state: String, _ router: PulseRouter) {
         guard !state.isEmpty else { return }
-        setNetwork(["fine": "", "slow": "normal", "out": "offline", "outrouter": "offlinerouter", "learn": "learning", "cable": "wired"][state] ?? (networkState(state) ? state : "normal"))
+        setNetwork(["fine": "", "slow": "normal", "out": "offline", "outrouter": "offlinerouter", "learn": "learning", "cable": "wired", "vpnsome": "vpnsome"][state] ?? (networkState(state) ? state : "normal"))
         if network == nil, networkTab == nil { setNetwork("normal") }
         names = PathNames(mac: "MacBook Pro", network: network?.name ?? "Home Wi-Fi", wifi: network?.onWiFi ?? true, linkSub: "5 GHz, channel 36", router: "192.168.1.1", provider: "Example Fiber")
         hints = NetHints(sender: "iCloud Drive", sent: 1_100_000_000, wasStrong: "this morning", tested: true)
@@ -89,7 +89,7 @@ extension NetSamples {
             w.walk = [-81, -80, -79, -79, -76, -73, -71, -72, -71, -71, -65, -58, -52, -49, -50, -49, -49, -50, -53, -55, -57, -56, -55, -56].enumerated().map { (n.addingTimeInterval(Double($0.offset - 23) * 10), $0.element) }; spots = w
         case "past":
             router.overview.tab = .history; var p = PastReading(downtime: 1740, tests: [test(facts("good"), today(15, 20)), test(facts("wifi"), today(14, 58))] + before, usual: 21); let n = Date(), a = today(10, 50), b = today(9, 12), c = today(22, 15, daysAgo: 1)
-            p.plots[.response] = NetPlot(first: wave(145, 19, 4, bumps: [(43, 40), (75, 18)]).enumerated().map { i, v in i > 108 && i < 112 ? nil : v! + (i > 116 && i < 126 ? 68 : 0) }, second: wave(145, 6, 2, bumps: [(43, 28)]), top: 120, topLabel: "120 ms")
+            p.plots[.response] = NetPlot(first: wave(145, 19, 4, bumps: [(43, 40), (75, 18)]).enumerated().map { i, v in i > 108 && i < 112 ? nil : v! + (i > 116 && i < 126 ? 68 : 0) }, second: wave(145, 6, 2, bumps: [(43, 28)]), top: 120, topLabel: "120 ms", from: n.addingTimeInterval(-86_400), to: n)
             p.events = [NetTrouble(start: a, end: a.addingTimeInterval(4800), kind: .line(up: true), from: 18, to: 90, app: "iCloud Drive", bytes: 1_100_000_000), NetTrouble(start: b, end: b.addingTimeInterval(1680), kind: .outage(router: true)), NetTrouble(start: c, end: c.addingTimeInterval(540), kind: .wifi(weak: true), from: 18, to: 60)]
             p.bands = [(0.752, 0.772, true), (0.80, 0.86, false)]; _ = n; past = p
         case "pastnew": router.overview.tab = .history; past = PastReading(started: today(14, 10))

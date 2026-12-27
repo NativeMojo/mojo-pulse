@@ -20,7 +20,7 @@ struct NetworkReading {
     var internetMs: Double?, routerMs: Double?, usualMs: Double?, lossPct: Double?
     var down = 0.0, up = 0.0
     var router = Router.unknown
-    var verdict: SafetyVerdict?, vpn = false, vpnPlace: String?
+    var verdict: SafetyVerdict?, vpn = VPNUse.none, vpnPlace: String?
     var security = "", signal: Int?
     var localAddress: String?, publicAddress: String?, checkingPublic = false, hostName: String?
 
@@ -28,7 +28,7 @@ struct NetworkReading {
         if !hasLink { return "Not connected" }
         if offline { return "Connected, no internet" }
         let safety = switch verdict { case .safe: "Safe"; case .caution: "Use caution"; case .risky: "At risk"; case nil: "Safety not checked yet" }
-        return "\(safety), VPN \(vpn ? "on" : "off")"
+        return "\(safety), \(vpn.words)"
     }
 
     /// What the network looks like now. The page and the menu both start here.
@@ -42,7 +42,7 @@ struct NetworkReading {
         r.offline = q.state == .offline
         r.internetMs = q.rttMs; r.routerMs = q.gwMs; r.usualMs = q.baselineMs; r.lossPct = q.lossPct
         r.down = Double(system.current.netBytesInPerSec); r.up = Double(system.current.netBytesOutPerSec)
-        r.verdict = safety.report?.verdict; r.vpn = w.vpnActive
+        r.verdict = safety.report?.verdict; r.vpn = w.vpn
         if let g = info.egress, g.looksLikeVPNExit { r.vpnPlace = g.city ?? g.countryName }
         r.security = securityWord(w.security); r.signal = w.rssi
         r.localAddress = info.localIP; r.publicAddress = info.publicIP; r.checkingPublic = info.isRefreshingPublic
@@ -118,9 +118,17 @@ struct NetworkReading {
 
     static func signalWord(_ rssi: Int) -> String { Signal.word(rssi) }
 
+    private var vpnLine: String {
+        switch vpn {
+        case .none: "Off"
+        case .some: "On, for some traffic. Web pages go straight out"
+        case .web: vpnPlace.map { "On, web pages come out in \($0)" } ?? "On, for web pages too"
+        }
+    }
+
     /// Security first; it is the row that opens Network Safety.
     var details: [(String, String)] {
-        var rows = [("Security", onWiFi ? security : "Wired"), ("VPN", vpn ? vpnPlace.map { "On, exits in \($0)" } ?? "On" : "Off")]
+        var rows = [("Security", onWiFi ? security : "Wired"), ("VPN", vpnLine)]
         if onWiFi { rows.append(("Signal", signal.map(Self.signalWord) ?? "Unknown")) }
         rows.append(("Local address", localAddress ?? "Unknown"))
         rows.append(("Public address", publicAddress ?? (checkingPublic ? "Checking" : "Unknown")))
@@ -167,17 +175,22 @@ enum NetRange: String, CaseIterable { case live = "5 min", hours = "2 hours", da
 
 struct NetPlot: Equatable {
     var first: [Double?] = [], second: [Double?] = [], top = 80.0, topLabel = "", start = "5 min ago"
+    var from = Date().addingTimeInterval(-300), to = Date()
+    /// The readings themselves while the chart is live, so that it can glide.
+    var live: [[MetricSample]]?
     /// Where the outage begins, as a share of the width.
     var bandFrom: Double?
     var isEmpty: Bool { (first + second).compactMap { $0 }.count < 2 }
 
     static func make(_ metric: NetMetric, _ a: [MetricSample], _ b: [MetricSample], from: Date, to: Date, points: Int, join: TimeInterval, start: String, usual: Double?, outage: Date? = nil) -> NetPlot {
-        var p = NetPlot(first: NetSlots.make(a, from: from, to: to, count: points, join: join), second: NetSlots.make(b, from: from, to: to, count: points, join: join), start: start)
-        let high = max((p.first + p.second).compactMap { $0 }.max() ?? 0, metric == .response ? usual ?? 0 : 0)
+        var p = NetPlot(first: NetSlots.make(a, from: from, to: to, count: points, join: join), second: NetSlots.make(b, from: from, to: to, count: points, join: join), start: start, from: from, to: to)
+        // Upload is drawn below the line, on the same scale.
+        let second = (p.second.compactMap { $0 }.max() ?? 0) * (metric == .traffic ? ChartSpec.mirror : 1)
+        let high = max(p.first.compactMap { $0 }.max() ?? 0, second, metric == .response ? usual ?? 0 : 0)
         switch metric {
         case .response: p.top = NetSlots.top(high, atLeast: 80); p.topLabel = "\(NetText.ms(p.top)) ms"
         case .dns: p.top = NetSlots.top(high, atLeast: 80); p.topLabel = "\(NetText.ms(p.top)) ms"
-        case .loss: p.top = min(100, NetSlots.top(high, atLeast: 10)); p.topLabel = "\(NetText.percent(p.top)) %"
+        case .loss: p.top = min(100, NetSlots.top(high, atLeast: 10)); p.topLabel = "\(NetText.percent(p.top))%"
         case .traffic: p.top = NetSlots.top(high / 1024, atLeast: 100) * 1024; p.topLabel = NetText.rateText(p.top)
         }
         if let outage { p.bandFrom = min(1, max(0, outage.timeIntervalSince(from) / to.timeIntervalSince(from))) }
@@ -195,36 +208,42 @@ struct NetDrops {
 
 // MARK: - Chart
 
-/// The chart with its legend. An outage is a tinted band from its start to now.
-struct NetPlotView: View {
-    let plot: NetPlot, metric: NetMetric, usual: Double?
-    /// Checks are paused or off, so waiting will not fill the chart.
-    var stopped = false
-    private let height: CGFloat = 130
-    var body: some View {
-        PKChart(series: series, top: plot.top, topLabel: plot.topLabel, ticks: [plot.start, "now"], height: height, dashed: plot.isEmpty ? nil : usual)
-            .overlay(alignment: .bottom) {
-                if let from = plot.bandFrom {
-                    GeometryReader { g in Rectangle().fill(PK.redBg).frame(width: g.size.width * (1 - from)).offset(x: g.size.width * from) }
-                        .frame(height: height).padding(.horizontal, 14).padding(.bottom, 29).accessibilityHidden(true)
-                }
-            }
-            .overlay { if plot.isEmpty { Text(stopped && metric != .traffic ? "No checks in this time." : "Not enough checks yet. This fills in within a few minutes.").font(.system(size: 12.5)).foregroundStyle(PK.ink2) } }
-        PKLegend(legend).padding(.top, 1)
-    }
-    private var series: [PKChart.Series] {
-        switch metric {
-        case .response: [.init(plot.first, PK.down, fill: false), .init(plot.second, PK.teal, fill: false)]
-        case .loss, .dns: [.init(plot.first, PK.down, fill: false)]
-        case .traffic: [.init(plot.first, PK.down, fill: false), .init(plot.second, PK.up, fill: false)]
-        }
-    }
-    private var legend: [(Color, String)] {
-        switch metric {
+extension NetMetric {
+    /// Beside the title, so the chart needs no explaining.
+    func note(usual: Double?) -> String { switch self { case .response: usual.map { "Usually \(NetText.ms($0)) ms" } ?? ""; case .traffic: "Down above the line, up below"; case .loss, .dns: "" } }
+    func say(_ v: Double) -> String { switch self { case .response, .dns: "\(NetText.ms(v)) ms"; case .loss: "\(NetText.percent(v))%"; case .traffic: NetText.rateText(v) } }
+    var legend: [(Color, String)] {
+        switch self {
         case .response: [(PK.down, "Internet"), (PK.teal, "Router")]
         case .loss: [(PK.down, "Internet")]
         case .dns: [(PK.down, "Name server")]
         case .traffic: [(PK.down, "Down"), (PK.up, "Up")]
         }
+    }
+}
+
+extension NetPlot {
+    /// The lines of any network page, drawn the same way everywhere.
+    func spec(_ metric: NetMetric, usual: Double?, bands: [ChartSpec.Band] = []) -> ChartSpec {
+        func line(_ i: Int) -> ChartLine {
+            let color = metric.legend[i].0, fill = i == 0 || metric == .traffic, below = i == 1 && metric == .traffic
+            if let live, i < live.count { return ChartLine(live: live[i], color, step: 4, join: metric == .traffic ? 20 : 95, fill: fill, below: below) }
+            return ChartLine(i == 0 ? first : second, color, from: from, to: to, fill: fill, below: below)
+        }
+        return ChartSpec(lines: metric.legend.indices.map(line), span: to.timeIntervalSince(from), end: live == nil ? to : nil, lag: 12, top: top, scale: [(1, topLabel)],
+                         fades: live != nil, shade: metric == .traffic ? 0.34 : 0.22, guide: isEmpty ? nil : usual.map { .init(value: $0, text: "Your usual") }, bands: bands)
+    }
+}
+
+/// The chart with its legend. An outage is a tinted band from its start to now.
+struct NetPlotView: View {
+    let plot: NetPlot, metric: NetMetric, usual: Double?
+    /// Checks are paused or off, so waiting will not fill the chart.
+    var stopped = false
+    var body: some View {
+        let span = plot.to.timeIntervalSince(plot.from), bands = plot.bandFrom.map { [ChartSpec.Band(from: plot.from.addingTimeInterval($0 * span), to: plot.to, color: PK.red, name: "No internet")] } ?? []
+        ChartCard(spec: plot.spec(metric, usual: usual, bands: bands), name: metric.title, marks: plot.bandFrom == nil ? ChartMark.past(span, now: plot.to) : ChartMark.even([plot.start, "now"]),
+                  empty: plot.isEmpty ? stopped && metric != .traffic ? "No checks in this time." : "Not enough checks yet. This fills in within a few minutes." : "", say: metric.say)
+        PKLegend(metric.legend).padding(.top, 1)
     }
 }

@@ -58,8 +58,11 @@ struct TestTab: View {
                 let up = r.stage == .upload, top = NetSlots.top(r.line.compactMap { $0 }.max() ?? 0, atLeast: up ? 20 : max(100, r.usualDown ?? 0))
                 if r.quick { steps(r) } else {
                     PKColumns {
-                        PKSection(up ? "Upload speed" : "Download speed", note: up ? "" : r.usualDown.map { "Your usual is \(PathText.speed($0))" } ?? "") {
-                            PKChart(series: [.init(r.line, up ? PK.up : PK.down, fill: false)], top: top, topLabel: PathText.speed(top), ticks: ["Start", "10 sec"], height: 188)
+                        PKSection(up ? "Upload speed, testing now" : "Download speed, testing now", note: (up ? r.up : r.down).map { PathText.speed($0) } ?? "", beside: true) {
+                            let from = Date(timeIntervalSinceReferenceDate: 0), to = Date(timeIntervalSinceReferenceDate: 10)
+                            ChartCard(spec: ChartSpec(lines: [ChartLine(r.line, up ? PK.up : PK.down, from: from, to: to)], span: 10, end: to, top: top, scale: [(1, PathText.speed(top))],
+                                                      guide: up ? nil : r.usualDown.map { .init(value: $0, text: "Your usual, \(PathText.speed($0))", under: true) }, tip: true),
+                                      name: up ? "Upload speed so far" : "Download speed so far", marks: ChartMark.even(["Start", "10 sec"]), when: { "after \(Int($0.timeIntervalSince(from).rounded())) sec" }, say: { PathText.speed($0) })
                         }
                         steps(r)
                     }

@@ -147,6 +147,15 @@ enum SecurityRead: String, Sendable, CaseIterable {
     case fileVault, sip, gatekeeper, firewall, autoLogin, guestAccount, listeners, apps, startup
 }
 
+/// The switches in System Settings, read in a blink. A whole scan takes seconds,
+/// and someone who has just turned the firewall on is looking at the warning.
+struct SwitchRead: Sendable {
+    var fileVault: PostureState, sip: PostureState, gatekeeper: PostureState, firewall: PostureState, autoLogin: PostureState, guestAccount: PostureState
+    var listeners: (exposed: [ExposedService], unexpected: [ListenerItem])?
+    /// When the reading began: a scan that began earlier knows less.
+    var at: Date
+}
+
 /// What the process sweep found.
 struct TrustScanResult: Sendable {
     var suspect: [TrustFinding] = []
@@ -190,6 +199,16 @@ struct RawSecurityScan: Sendable {
         if trust == nil { u.insert(.apps) }
         if !readAllPersistence { u.insert(.startup) }
         return u
+    }
+
+    /// This scan, with a newer look at the switches in place of its own.
+    func with(_ s: SwitchRead) -> RawSecurityScan {
+        func newer(_ new: PostureState, _ old: PostureState) -> PostureState { new == .unknown ? old : new }
+        var r = self
+        r.fileVault = newer(s.fileVault, fileVault); r.sip = newer(s.sip, sip); r.gatekeeper = newer(s.gatekeeper, gatekeeper)
+        r.firewall = newer(s.firewall, firewall); r.autoLogin = newer(s.autoLogin, autoLogin); r.guestAccount = newer(s.guestAccount, guestAccount)
+        r.listeners = s.listeners ?? listeners
+        return r
     }
 
     /// This scan, with whatever it couldn't read carried over from the one
@@ -270,6 +289,11 @@ final class SecurityCollector: ObservableObject {
     /// The last scan, gaps filled, for the next one to fall back on.
     private var lastRead: RawSecurityScan?
     private let xprotectInterval: TimeInterval = 6 * 3600  // 6 hours
+    /// The latest quick look, for a scan that began before it.
+    private var lastSwitches: SwitchRead?
+    private var isRechecking = false, recheckAgain = false
+    /// Runs while System Settings is in front.
+    private var watching: Task<Void, Never>?
 
     init(
         settings: Settings,
@@ -298,6 +322,18 @@ final class SecurityCollector: ObservableObject {
             .sink { [weak self] _ in self?.rescan() }
             .store(in: &cancellables)
 
+        // The user is changing something, or is back to see what it did.
+        NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in self?.recheck() }
+            .store(in: &cancellables)
+        let apps = NSWorkspace.shared.notificationCenter
+        for (name, isFront) in [(NSWorkspace.didActivateApplicationNotification, true), (NSWorkspace.didDeactivateApplicationNotification, false)] {
+            apps.publisher(for: name)
+                .filter { ($0.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == "com.apple.systempreferences" }
+                .sink { [weak self] _ in self?.systemSettings(isFront: isFront) }
+                .store(in: &cancellables)
+        }
+
         rescan()
         scheduleLoop()
     }
@@ -305,6 +341,8 @@ final class SecurityCollector: ObservableObject {
     func stop() {
         task?.cancel()
         task = nil
+        watching?.cancel()
+        watching = nil
         cancellables.removeAll()
     }
 
@@ -313,6 +351,52 @@ final class SecurityCollector: ObservableObject {
     func forceRescan() {
         lastXProtectAt = nil
         rescan()
+    }
+
+    private func systemSettings(isFront: Bool) {
+        watching?.cancel(); watching = nil
+        guard isFront else { return recheck() }
+        watching = Task { @MainActor [weak self] in
+            // Left open for an hour, the minute scan is enough again.
+            for _ in 0..<200 {
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled else { return }
+                self?.recheck()
+            }
+        }
+    }
+
+    /// Looks at the switches of System Settings again, and at nothing else.
+    func recheck() {
+        guard settings.securityMonitoringEnabled, lastRead != nil else { return }
+        guard !isRechecking else { recheckAgain = true; return }
+        isRechecking = true
+        Task.detached(priority: .userInitiated) {
+            let read = SecurityScanner.switches()
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.isRechecking = false
+                self.apply(read)
+                if self.recheckAgain { self.recheckAgain = false; self.recheck() }
+            }
+        }
+    }
+
+    func apply(_ read: SwitchRead) {
+        guard settings.securityMonitoringEnabled, let last = lastRead else { return }
+        lastSwitches = read
+        let raw = last.with(read); lastRead = raw
+        var s = current
+        s.fileVault = raw.fileVault; s.sip = raw.sip; s.gatekeeper = raw.gatekeeper; s.firewall = raw.firewall; s.autoLogin = raw.autoLogin; s.guestAccount = raw.guestAccount
+        for (kind, state) in [(SecurityRead.fileVault, read.fileVault), (.sip, read.sip), (.gatekeeper, read.gatekeeper), (.firewall, read.firewall), (.autoLogin, read.autoLogin), (.guestAccount, read.guestAccount)] where state != .unknown { s.unread.remove(kind) }
+        if let l = read.listeners {
+            s.exposedServices = l.exposed.sorted { $0.port < $1.port }; s.unexpectedListeners = l.unexpected.sorted { $0.port < $1.port }
+            s.unread.remove(.listeners)
+        }
+        if s != current {
+            current = s
+            onChange?()
+        }
     }
 
     private func scheduleLoop() {
@@ -370,7 +454,7 @@ final class SecurityCollector: ObservableObject {
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.isScanning = false
-                self.apply(raw, baselineKeys: known, baselineSeeded: seeded)
+                self.apply(raw, baselineKeys: known, baselineSeeded: seeded, began: now)
             }
         }
     }
@@ -386,9 +470,11 @@ final class SecurityCollector: ObservableObject {
         }
     }
 
-    func apply(_ scan: RawSecurityScan, baselineKeys: Set<String>, baselineSeeded: Bool) {
+    func apply(_ scan: RawSecurityScan, baselineKeys: Set<String>, baselineSeeded: Bool, began: Date = Date()) {
         // Switched off while the scan was running.
         guard settings.securityMonitoringEnabled else { return }
+        // Something was switched since this scan began: what it saw then is over.
+        let scan = lastSwitches.map { $0.at > began ? scan.with($0) : scan } ?? scan
         if scan.isComplete { lastScanAt = Date() }
 
         // Fold in a fresh XProtect result if this scan ran the query and could
@@ -493,6 +579,11 @@ enum SecurityScanner {
             persistence: persistenceItems(),
             xprotect: includeXProtect ? xprotectStatus() : nil
         )
+    }
+
+    static func switches() -> SwitchRead {
+        let at = Date()
+        return SwitchRead(fileVault: fileVaultState(), sip: sipState(), gatekeeper: gatekeeperState(), firewall: firewallState(), autoLogin: autoLoginState(), guestAccount: guestAccountState(), listeners: listeners(), at: at)
     }
 
     // MARK: Posture

@@ -337,7 +337,7 @@ private func fake(_ path: String = "/tmp/Google Chrome.app/Contents/MacOS/Google
     @Test("Plain words everywhere")
     func plain() {
         var s = good(); s.firewall = .problem; s.sip = .problem; s.gatekeeper = .problem; s.fileVault = .problem; s.autoLogin = .problem; s.guestAccount = .problem; s.xprotect.automaticScans = false
-        let all = ["security.riskyNetwork.arp", "security.insecureWifi", "security.suspectProcess", "security.unsignedApp", "security.connFlagged", "security.xprotectDetection", "network.lan.gatewayMAC", "ai.newPlace", "ai.newTool", "security.persistenceNew", "security.devServerExposed"]
+        let all = ["around.stranger", "around.copy", "around.camera", "around.tracker", "around.input", "around.popups", "security.riskyNetwork.arp", "security.insecureWifi", "security.suspectProcess", "security.unsignedApp", "security.connFlagged", "security.xprotectDetection", "network.lan.gatewayMAC", "ai.newPlace", "ai.newTool", "security.persistenceNew", "security.devServerExposed"]
         for level in [IncidentSeverity.watch, .issue] {
             let p = picture(s, sharing: SharingState(on: ["Screen sharing": [5900]]), all.map { alert($0, $0, ["ssid": "Cafe", "name": "thing", "tool": "x"], level) } + [fake()], wifi: .open(name: nil, how: "Open", signature: "w"), updates: .waiting(1))
             let words = p.fixes.flatMap { [$0.title, $0.card.todo, $0.card.why, $0.card.label, $0.card.headline, $0.card.lead] } + SecurityLayer.allCases.flatMap { l in [p.summary(l), p.status(l)] + p.rows(l).flatMap { [$0.title, $0.text] } } + [p.answer.title, p.answer.text]
@@ -358,8 +358,8 @@ private func fake(_ path: String = "/tmp/Google Chrome.app/Contents/MacOS/Google
     private func report(_ ssid: String?, onWiFi: Bool = true, _ checks: [(SafetyCheck.Kind, SafetyStatus)] = [(.arp, .pass)]) -> NetworkSafetyReport {
         NetworkSafetyReport(ssid: ssid, onWiFi: onWiFi, verdict: .safe, headline: "", checks: checks.map { SafetyCheck(kind: $0.0, title: "", detail: "", status: $0.1) })
     }
-    private func wifi(_ ssid: String?, _ security: WiFiSecurity = .wpa3, vpn: Bool = false, link: Bool = true) -> WiFiSnapshot {
-        WiFiSnapshot(interfaceName: "en0", ssid: ssid, security: security, rssi: link ? -50 : nil, vpnActive: vpn, vpnInterface: nil)
+    private func wifi(_ ssid: String?, _ security: WiFiSecurity = .wpa3, vpn: VPNUse = .none, link: Bool = true) -> WiFiSnapshot {
+        WiFiSnapshot(interfaceName: "en0", ssid: ssid, security: security, rssi: link ? -50 : nil, vpn: vpn, vpnInterface: nil)
     }
 
     @Test("Private, and why")
@@ -367,7 +367,7 @@ private func fake(_ path: String = "/tmp/Google Chrome.app/Contents/MacOS/Google
         #expect(SecurityWiFi.make(report("Home"), now: wifi("Home"), trusted: false) == .fine(name: "Home", how: "WPA3", router: true))
         // The router could not be seen: not private until it is, unless a VPN hides everything anyway.
         guard case .unread = SecurityWiFi.make(report("Home", [(.arp, .info)]), now: wifi("Home"), trusted: false) else { Issue.record("should be unread"); return }
-        #expect(SecurityWiFi.make(report("Home", [(.arp, .info)]), now: wifi("Home", vpn: true), trusted: false) == .fine(name: "Home", how: "WPA3", router: false))
+        #expect(SecurityWiFi.make(report("Home", [(.arp, .info)]), now: wifi("Home", vpn: .web), trusted: false) == .fine(name: "Home", how: "WPA3", router: false))
     }
 
     @Test("A report on another network, or none yet, says nothing")
@@ -380,7 +380,7 @@ private func fake(_ path: String = "/tmp/Google Chrome.app/Contents/MacOS/Google
     @Test("Open Wi-Fi, a VPN over it, an attack, and no Wi-Fi")
     func others() {
         #expect(SecurityWiFi.make(report("Cafe"), now: wifi("Cafe", .none), trusted: false) == .open(name: "Cafe", how: WiFiSecurity.none.label, signature: "security:insecureWifi:Cafe:\(WiFiSecurity.none.rawValue)"))
-        #expect(SecurityWiFi.make(report("Cafe"), now: wifi("Cafe", .none, vpn: true), trusted: false) == .vpn(name: "Cafe"))
+        #expect(SecurityWiFi.make(report("Cafe"), now: wifi("Cafe", .none, vpn: .web), trusted: false) == .vpn(name: "Cafe"))
         #expect(SecurityWiFi.make(report("Cafe", [(.arp, .fail)]), now: wifi("Cafe"), trusted: true) == .risky(name: "Cafe", .arp, trusted: true))
         #expect(SecurityWiFi.make(report(nil, onWiFi: false), now: wifi(nil, link: false), trusted: false) == .none)
     }

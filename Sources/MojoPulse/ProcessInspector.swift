@@ -667,8 +667,9 @@ final class ProcessInspectorModel: ObservableObject {
     @Published private(set) var memTarget = MetricSeries(capacity: 90)
     @Published private(set) var netIn = MetricSeries(capacity: 90)
     @Published private(set) var netOut = MetricSeries(capacity: 90)
-    /// Download plus upload of the target alone.
+    /// Download and upload of the target alone.
     @Published private(set) var netTarget = MetricSeries(capacity: 90)
+    @Published private(set) var netTargetUp = MetricSeries(capacity: 90)
 
     // Network state.
     @Published private(set) var procRates: [Int: (inRate: Double, outRate: Double)] = [:]
@@ -769,6 +770,7 @@ final class ProcessInspectorModel: ObservableObject {
         cpuTarget = MetricSeries(capacity: 90)
         memTarget = MetricSeries(capacity: 90)
         netTarget = MetricSeries(capacity: 90)
+        netTargetUp = MetricSeries(capacity: 90)
         exited = false
         detail = nil
         trust = nil
@@ -794,6 +796,7 @@ final class ProcessInspectorModel: ObservableObject {
         netIn = MetricSeries(capacity: 90)
         netOut = MetricSeries(capacity: 90)
         netTarget = MetricSeries(capacity: 90)
+        netTargetUp = MetricSeries(capacity: 90)
         connectionsRead = false
         tabsFailed = false
         procRates = [:]
@@ -1006,7 +1009,7 @@ final class ProcessInspectorModel: ObservableObject {
         let now = Date()
         netIn.append(MetricSample(timestamp: now, value: totalIn))
         netOut.append(MetricSample(timestamp: now, value: totalOut))
-        if let t = rates[target.pid] { netTarget.append(MetricSample(timestamp: now, value: t.inRate + t.outRate)) }
+        if let t = rates[target.pid] { netTarget.append(MetricSample(timestamp: now, value: t.inRate)); netTargetUp.append(MetricSample(timestamp: now, value: t.outRate)) }
 
         // Per-socket rates for the host list.
         var prevByKey: [String: SocketSample] = [:]

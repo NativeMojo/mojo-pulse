@@ -26,9 +26,9 @@ private func safe(_ change: (inout SecuritySnapshot) -> Void = { _ in }) -> Secu
 private func home(_ incidents: [Incident] = [], _ s: SecuritySnapshot? = safe()) -> HomeReading {
     var r = HomeReading()
     r.groups = AlertGroup.make(incidents); r.securityOn = true; r.checkedAt = now.addingTimeInterval(-70)
-    r.network.name = "Home Wi-Fi"; r.network.state = .normal; r.network.internetMs = 18; r.network.verdict = .safe; r.network.vpn = true
+    r.network.name = "Home Wi-Fi"; r.network.state = .normal; r.network.internetMs = 18; r.network.verdict = .safe; r.network.vpn = .web
     r.security = s.map { .make($0, sharing: SharingState(on: [:]), incidents: incidents, allowed: [], wifi: .fine(name: "Home Wi-Fi", how: "WPA3", router: true), updates: .waiting(0)) }
-    r.apps = 27; r.processes = 1027; r.eventsToday = 4; r.vitals.ready = true
+    r.network.localAddress = "192.168.1.24"; r.network.publicAddress = "203.0.113.42"; r.apps = 27; r.eventsToday = 4; r.vitals.ready = true
     return r
 }
 private extension HomeReading {
@@ -43,7 +43,7 @@ private extension HomeReading {
         #expect(r.state == .clear)
         #expect(r.top == HomeHead(tone: .ok, title: "Your Mac is fine", text: "Nothing needs you. Checked 1 minute ago."))
         #expect(r.lines.rows.isEmpty && r.lines.all == nil)
-        #expect(r.place("Security") == "All 13 checks passing")
+        #expect(r.place("Security") == "All fine")
     }
 
     @Test func severalThingsAreCountedAsGroups() {
@@ -89,7 +89,7 @@ private extension HomeReading {
         // The box is the first alert, so it is not repeated below.
         #expect(r.lines.rows.count == 2 && r.lines.all == 5)
         #expect(!r.lines.rows.contains { $0.group?.key == "security.impersonation" })
-        #expect(r.places[1].tone == .serious)
+        #expect(r.places[0].tone == .serious)
     }
 
     @Test("Something serious is said before a lost connection")
@@ -98,7 +98,7 @@ private extension HomeReading {
     @Test func firstCheck() {
         var r = home([], nil); r.checking = true; r.checkedAt = nil
         #expect(r.top == HomeHead(tone: .neutral, title: "Checking your Mac", text: "The first check is still running"))
-        #expect(r.place("Security") == "Checking protections")
+        #expect(r.place("Security") == "Checking")
     }
 
     @Test("Without the security checks the menu does not say it checked")
@@ -129,8 +129,9 @@ private extension HomeReading {
         #expect(r.top == HomeHead(tone: .watch, title: "No internet", text: "Since 2:14 PM. Pulse is still watching this Mac."))
         #expect(r.lines.rows.first?.title == "The problem is past your router")
         #expect(r.lines.rows.first?.group == nil)
-        #expect(r.place("Network") == "Connected, no internet")
-        #expect(r.networkVital.note == "no internet" && r.networkVital.dot == .serious && r.networkVital.value == [.none])
+        #expect(r.net.text == "Connected, no internet" && r.net.tone == .watch)
+        let t = r.internetTile(now: now, calendar: cal)
+        #expect(t.value == nil && t.word == "No internet" && t.second == "Since 2:14 PM" && t.side.isEmpty)
     }
 
     @Test func blamesOnlyWhatWasAsked() {
@@ -142,7 +143,7 @@ private extension HomeReading {
         let r = offline(link: false)
         #expect(r.top.title == "Not connected")
         #expect(r.lines.rows[0].title == "This Mac is not on a network")
-        #expect(r.place("Network") == "Not connected")
+        #expect(r.net.name == "Not connected" && r.internetTile(now: now, calendar: cal).word == "Not connected")
     }
 }
 
@@ -182,74 +183,162 @@ private extension HomeReading {
 @Suite struct HomePlaceTests {
     @Test func placesReadAsDrawn() {
         let r = home([port] + startup)
-        #expect(r.places.map(\.text) == ["Home Wi-Fi is safe, VPN on", "2 to fix", "27 apps, 1,027 in all", "4 events today"])
-        #expect(r.places.map(\.page) == [.network, .security, .processes, .history])
+        #expect(r.places.map(\.text) == ["2 to fix", "27 apps", "4 today"])
+        #expect(r.places.map(\.page) == [.security, .processes, .history])
     }
 
     @Test func eventsAndUnknowns() {
         var r = home(); r.eventsToday = 0; #expect(r.place("History") == "Nothing yet")
-        r.eventsToday = 1; #expect(r.place("History") == "1 event today")
         r.eventsToday = nil; #expect(r.place("History") == "Not available")
-        r.processes = nil; #expect(r.place("Processes") == "Counting")
-        r.network.verdict = nil; r.checkingNetwork = true; #expect(r.place("Network") == "Checking this network")
-        r.network.verdict = .risky; #expect(r.places[0].tone == .serious)
+        r.apps = 1; #expect(r.place("Processes") == "1 app")
+        r.checking = true; #expect(r.place("Security") == "Checking")
+        r.securityOn = false; #expect(r.place("Security") == "Checks are off")
     }
 
     @Test("A check that could not be read is not counted as passing")
-    func unread() { #expect(home([], safe { $0.firewall = .unknown }).place("Security") == "12 passing, 1 not checked") }
+    func unread() { #expect(home([], safe { $0.firewall = .unknown }).place("Security") == "1 not checked") }
 }
 
-@Suite struct HomeVitalTests {
-    private func speeds(_ down: Double, _ up: Double) -> [HomeVital.Part] { var r = home(); r.vitals.down = down; r.vitals.up = up; return r.networkVital.value }
-
-    @Test func speedsShareTheLargerUnit() {
-        #expect(speeds(28 * 1024, 16 * 1024) == [.down, .big("28"), .up, .big("16"), .unit("KB/s")])
-        #expect(speeds(1.8 * 1_048_576, 150 * 1024) == [.down, .big("1.8"), .up, .big("0.1"), .unit("MB/s")])
-        #expect(speeds(2 * 1024, 40 * 1_048_576) == [.down, .big("0"), .up, .big("40.0"), .unit("MB/s")])
-        #expect(speeds(0, 0) == [.down, .big("0"), .up, .big("0"), .unit("KB/s")])
+@Suite struct HomeNetTests {
+    @Test func bothAddressesCanBeCopied() {
+        let n = home().net
+        #expect(n.name == "Home Wi-Fi" && n.text == "Safe, VPN for web traffic" && n.tone == .ok)
+        #expect(n.inside == HomeAddress(label: "Private IP", value: "192.168.1.24", word: "None right now") && n.outside.value == "203.0.113.42")
     }
 
-    @Test("Before two readings there are no speeds, only a dash")
+    @Test("The public address is called the VPN's only while web pages go through one")
+    func whoseAddress() {
+        var r = home(); #expect(r.net.outside.label == "Public IP, from VPN")
+        r.network.vpn = .some; #expect(r.net.outside.label == "Public IP")
+        r.network.vpn = .web; r.network.publicAddress = nil; #expect(r.net.outside.label == "Public IP" && r.net.outside.word == "Could not check")
+        r.network.checkingPublic = true; #expect(r.net.outside.word == "Looking it up")
+    }
+
+    @Test("An address from before the connection went down is not offered")
+    func offline() {
+        var r = home(); r.network.offline = true
+        #expect(r.net.outside.value == nil && r.net.outside.word == "None right now" && r.net.inside.value == "192.168.1.24")
+        r.network.hasLink = false; #expect(r.net.inside.value == nil && r.net.outside.value == nil && r.net.tone == .neutral)
+    }
+
+    @Test func howSafeItIs() {
+        var r = home(); r.network.vpn = .none
+        r.network.verdict = .caution; #expect(r.net.text == "Take care, VPN off" && r.net.tone == .watch)
+        r.network.security = "Open, no password"; #expect(r.net.text == "Take care, open Wi-Fi, VPN off")
+        r.network.verdict = .risky; #expect(r.net.text == "Not safe, open Wi-Fi, VPN off" && r.net.tone == .serious)
+        r.network.verdict = nil; #expect(r.net.text == "Not checked yet, VPN off" && r.net.tone == .neutral)
+        r.checkingNetwork = true; #expect(r.net.text == "Checking this network")
+        r.checkingNetwork = false; r.network.onWiFi = false; #expect(r.net.name == "Connected by cable" && r.net.text == "VPN off")
+        r.network.onWiFi = true; r.network.name = "Wi-Fi"; #expect(r.net.name == "This Wi-Fi")
+    }
+}
+
+@Suite struct HomeTileTests {
+    private func tile(_ change: (inout HomeReading) -> Void) -> HomeTile { var r = home(); change(&r); return r.internetTile(now: now, calendar: cal) }
+
+    @Test("Each speed has its own unit")
+    func speeds() {
+        let t = tile { $0.vitals.down = 2.4 * 1_048_576; $0.vitals.up = 320 * 1024 }
+        #expect(t.value == "2.4" && t.unit == "MB/s" && t.second == "320 KB/s" && t.side == "18 ms" && t.tone == nil)
+        #expect(tile { _ in }.value == "0")
+    }
+
+    @Test func aSlowNetworkSaysSo() {
+        #expect(tile { $0.network.state = .degraded; $0.network.internetMs = 240 }.side == "slow, 240 ms")
+        #expect(tile { $0.network.state = .rough; $0.network.internetMs = nil }.side == "slow")
+        #expect(tile { $0.network.state = .degraded }.tone == .watch && tile { $0.vitals.alerts[.network] = true }.tone == .serious)
+        #expect(tile { $0.network.state = .paused }.side.isEmpty)
+    }
+
+    @Test("Before two readings there are no numbers")
     func measuring() {
         var r = home(); r.vitals.ready = false
-        for v in [r.networkVital, r.cpuVital, r.memoryVital, r.diskVital, r.thermalVital] { #expect(v.note == "measuring" && v.value == [.none] && v.dot == .waiting) }
+        for t in [r.internetTile(now: now, calendar: cal), r.processorTile] { #expect(t.value == nil && t.word == "Measuring" && t.second.isEmpty) }
+        #expect(r.gauges.map(\.value) == ["–", "–", "–"] && r.gauges.allSatisfy { $0.tone == .neutral && $0.note.isEmpty } && r.extras(now: now).isEmpty)
     }
 
-    @Test func cpuAndGPU() {
+    @Test func processor() {
         var r = home(); r.vitals.cpu = 60.6; r.vitals.gpu = 5; r.vitals.cpuNote = "mostly Xcode"
-        #expect(r.cpuVital.value == [.big("61%"), .split, .second("5%")])
-        #expect(r.cpuVital.spoken == "CPU · GPU, mostly Xcode, 61%, graphics 5%")
-        r.vitals.gpu = nil; #expect(r.cpuVital.name == "CPU")
+        #expect(r.processorTile.value == "61" && r.processorTile.second == "GPU 5%" && r.processorTile.tone == nil)
+        #expect(r.processorTile.spoken == "Processor, 61 %, mostly Xcode, GPU 5%")
+        r.vitals.gpu = nil; r.vitals.alerts[.cpu] = false; #expect(r.processorTile.second.isEmpty && r.processorTile.tone == .watch)
     }
+}
 
-    @Test func memoryDiskAndHeat() {
+@Suite struct HomeGaugeTests {
+    private static func battery(_ percent: Int, charging: Bool) -> BatterySnapshot { BatterySnapshot(percent: percent, isCharging: charging, isPluggedIn: charging, healthLabel: "Good", healthCondition: nil, timeToFullMinutes: 52, timeToEmptyMinutes: nil, healthPercent: 87, cycleCount: 208, designCapacitymAh: nil, fullChargeCapacitymAh: nil, temperatureC: nil, voltageV: nil, adapterWatts: nil, adapterName: nil) }
+    private func mac() -> HomeReading {
         var r = home(); r.vitals.memoryUsed = 46 << 30; r.vitals.memoryTotal = 64 << 30; r.vitals.diskFree = 616_000_000_000; r.vitals.diskTotal = 1_995_000_000_000; r.vitals.celsius = 64; r.vitals.heat = "CPU"
-        #expect(r.memoryVital.value == [.big("46"), .unit("of 64 GB")] && r.memoryVital.note == "no pressure")
-        #expect(r.diskVital.value == [.big("616"), .unit("GB free")] && r.diskVital.note == "of 2 TB")
-        #expect(r.thermalVital.note == "warm, from the CPU" && r.thermalVital.dot == .fine)
-        r.vitals.diskFree = 100_000_000_000; #expect(r.diskVital.dot == .watch)
-        r.vitals.celsius = 97; #expect(r.thermalVital.dot == .serious)
+        r.vitals.battery = Self.battery(79, charging: true)
+        return r
+    }
+    private func gauge(_ k: HomeGauge.Kind, _ change: (inout HomeReading) -> Void = { _ in }) -> HomeGauge { var r = mac(); change(&r); return r.gauges.first { $0.kind == k }! }
+
+    @Test("A calm Mac has no color and no word")
+    func calm() {
+        let g = mac().gauges
+        #expect(g.map(\.value) == ["46 GB", "79%", "616 GB", "64°"] && g.map(\.name) == ["Memory", "Battery", "Disk free", "Thermal"])
+        #expect(g.allSatisfy { $0.tone == nil && $0.note.isEmpty } && g[1].charging)
+        #expect(g.map(\.more) == ["46 of 64 GB used", "charging", "of 2 TB", "warm, from the CPU"])
     }
 
-    @Test("An alert never makes a dot calmer than the reading")
-    func dotsTakeTheWorse() {
-        var r = home(); r.vitals.celsius = 97; r.vitals.alerts[.thermal] = false
-        #expect(r.thermalVital.dot == .serious)
-        r.vitals.celsius = 60; #expect(r.thermalVital.dot == .watch)
-        r.vitals.alerts[.thermal] = true; #expect(r.thermalVital.dot == .serious)
+    @Test("Whatever is wrong says so in a word")
+    func wrong() {
+        #expect(gauge(.memory) { $0.vitals.pressure = .critical }.note == "full")
+        let d = gauge(.disk) { $0.vitals.diskFree = 100_000_000_000 }; #expect(d.tone == .watch && d.note == "nearly full")
+        let t = gauge(.thermal) { $0.vitals.celsius = 97 }; #expect(t.tone == .serious && t.note == "very hot")
+        let b = gauge(.battery) { $0.vitals.battery = Self.battery(12, charging: false) }; #expect(b.tone == .watch && b.note == "low" && !b.charging)
+        // An alert about something the gauge itself does not show.
+        let m = gauge(.memory) { $0.vitals.alerts[.swap] = false }; #expect(m.tone == .watch && m.note == "needs a look")
     }
 
-    @Test func engines() {
-        var r = home(); r.vitals.neural = .init(watts: 2.13, since: now.addingTimeInterval(-250))
-        #expect(r.engineVital(neural: true, now: now).note == "busy 4 min")
-        #expect(r.engineVital(neural: true, now: now).value == [.big("2.1"), .unit("W")])
-        r.vitals.neural = .init(watts: 0, since: nil); #expect(r.engineVital(neural: true, now: now).note == "quiet now")
+    @Test("An alert never makes a gauge calmer than the reading")
+    func theWorseWins() {
+        #expect(gauge(.thermal) { $0.vitals.celsius = 97; $0.vitals.alerts[.thermal] = false }.tone == .serious)
+        #expect(gauge(.thermal) { $0.vitals.alerts[.thermal] = true }.tone == .serious)
     }
 
-    @Test func amountsThisHour() {
-        #expect(HomeReading.moved(1.1 * 1_073_741_824) == "1.1 GB")
-        #expect(HomeReading.moved(268 * 1_048_576) == "268 MB")
-        #expect(HomeReading.moved(512 * 1024) == "512 KB")
+    @Test func whatThisMacDoesNotHave() {
+        var r = mac(); r.vitals.battery = nil; r.vitals.celsius = nil
+        #expect(r.gauges.map(\.kind) == [.memory, .disk, .thermal] && r.gauges[2].value == "Normal" && r.gauges[2].tone == nil)
+        r.vitals.thermalState = .serious; #expect(r.gauges[2].value == "Hot" && r.gauges[2].note == "slowed down")
+    }
+
+    @Test("Extra lines are there only while they matter")
+    func extras() {
+        var r = mac(); #expect(r.extras(now: now).isEmpty)
+        r.vitals.neural = .init(watts: 2.13, since: now.addingTimeInterval(-250))
+        #expect(r.extras(now: now).map(\.name) == ["Neural Engine"] && r.extras(now: now)[0].parts.map(\.text) == ["busy 4 min", "2.1 W"])
+        r.vitals.neural = nil; r.vitals.otherBattery = NeediestBattery(percent: 9, symbol: "", isCharging: false, deviceName: "Magic Mouse")
+        #expect(r.extras(now: now).isEmpty)
+        r.vitals.battery = nil; #expect(r.extras(now: now).map(\.name) == ["Magic Mouse"] && r.extras(now: now)[0].parts[0].tone == .serious)
+        r.vitals.otherBattery = NeediestBattery(percent: 40, symbol: "", isCharging: false, deviceName: "Magic Mouse"); #expect(r.extras(now: now).isEmpty)
+    }
+}
+
+@Suite struct HomePlotTests {
+    private func samples(_ v: [Double]) -> [MetricSample] { v.enumerated().map { MetricSample(timestamp: now.addingTimeInterval(Double($0 * 2)), value: $1) } }
+
+    @Test("The line reaches both edges, also when the next reading is late")
+    func edges() {
+        let s = samples(Array(repeating: 5, count: 40)), p = HomePlot(end: now.addingTimeInterval(81)).points(s, width: 100) { CGFloat($0) }
+        #expect(p.first!.x <= 0 && p.last! == CGPoint(x: 100, y: 5) && zip(p, p.dropFirst()).allSatisfy { $0.x < $1.x })
+        #expect(HomePlot(end: now).points([], width: 100) { CGFloat($0) }.isEmpty)
+    }
+
+    @Test("A peak changes the scale step by step, on its way in and out")
+    func scale() {
+        var v = Array(repeating: 0.0, count: 60); v[40] = 100; let s = samples(v)
+        let tops = stride(from: 74.0, through: 150, by: 0.5).map { HomePlot(end: now.addingTimeInterval($0)).top(s) }
+        #expect(tops.first == 0 && tops.last == 0 && tops.max() == 100 && zip(tops, tops.dropFirst()).allSatisfy { abs($0 - $1) < 13 })
+    }
+
+    @Test("What can be seen does not change when the next reading arrives")
+    func noJumps() {
+        let all = samples([3, 9, 4, 8, 2, 7, 5, 6]), end = now.addingTimeInterval(14 - HomePlot.lag), plot = HomePlot(end: end)
+        func seen(_ s: [MetricSample]) -> [CGPoint] { Array(plot.points(HomePlot.calm(s), width: 100) { CGFloat($0) }.prefix { $0.x <= 100 }) }
+        let before = seen(all.dropLast()), after = seen(all)
+        #expect(before.count > 3 && before == after)
     }
 }
 
@@ -265,8 +354,14 @@ private extension HomeReading {
     @Test func nothingRunningMeansNoStrip() {
         #expect(HomeStrip.make(snap([], running: []), oddities: [], learning: false, blind: false, now: now) == nil)
         #expect(HomeStrip.make(nil, oddities: [], learning: false, blind: false, now: now) == nil)
-        // Unless it was there when the menu opened.
-        #expect(HomeStrip.make(snap([], running: []), oddities: [], learning: false, blind: false, always: true, now: now)?.title == "No AI tools open")
+    }
+
+    @Test func saysWhoWasHereLast() {
+        func seen(_ ai: String, _ at: Date, _ kind: AISeen.Kind = .ai) -> AISeen { AISeen(kind: kind, ai: ai, name: "", detail: "", first: at, last: at, allowed: false) }
+        func strip(_ s: [AISeen]) -> HomeStrip? { .make(snap([], running: []), oddities: [], learning: false, blind: false, seen: s, now: now, calendar: cal) }
+        let s = strip([seen("chatgpt", day(22, 9, 0)), seen("claude", day(23, 11, 20)), seen("gemini", now, .place)])
+        #expect(s?.title == "No AI tools running" && s?.text == "Claude was last here, at 11:20 AM" && s?.rows.isEmpty == true)
+        #expect(strip([seen("chatgpt", day(22, 9, 0))])?.text == "ChatGPT was last here yesterday, 9:00 AM")
     }
 
     @Test func countsTheOnesAtWork() {
@@ -302,9 +397,9 @@ private extension HomeReading {
 @Suite @MainActor struct HomeModelTests {
     /// The menu always opens at the top, with the rows it had when it opened.
     @Test func closingGoesBackToTheTop() {
-        let m = HomeModel(); m.listsAll = true; m.settle(neural: true, media: false, ai: true)
+        let m = HomeModel(); m.listsAll = true; m.settle(neural: true, media: false)
         m.closed()
-        #expect(!m.listsAll && !m.isOpen && m.showsNeural && !m.showsMedia && m.showsAI)
+        #expect(!m.listsAll && !m.isOpen && m.showsNeural && !m.showsMedia)
     }
 }
 
@@ -313,7 +408,7 @@ private extension HomeReading {
     private func limit(_ used: Double, _ resets: Date?, name: String = "week", read: TimeInterval = 60) -> Limit { Limit(name: name, usedPercent: used, resets: resets, asOf: now.addingTimeInterval(-read)) }
     private func make(_ ids: [String], _ a: Access?, asking: Bool = false) -> [HomePlan] { HomePlan.make(ids, a, asking: asking, now: now, calendar: cal) }
     private func plain(_ s: String?) -> String? { s?.replacingOccurrences(of: "\u{202F}", with: " ") }
-    private func vital(_ p: [HomePlan]) -> HomeVital { var r = home(); r.plans = p; return r.plansVital }
+    private func line(_ p: [HomePlan], open: Int = 1) -> HomePlanLine? { var r = home(); r.plans = p; r.ai = HomeStrip(rows: [], open: open, sent: 0); return r.planLine }
 
     @Test("A reset is a time today, a day this week, or a date")
     func resets() {
@@ -351,16 +446,15 @@ private extension HomeReading {
         #expect(make(["claude", "grok"], nil).allSatisfy { $0.text == "checking" && $0.used == nil })
     }
 
-    @Test func theClosedLine() {
+    @Test("One line, for the plan closest to running out")
+    func theOneLine() {
         func p(_ n: String, _ used: Int?, _ until: String? = "Fri") -> HomePlan { HomePlan(id: n, name: n, used: used, text: "", until: until) }
-        let calm = vital([p("Claude", 34), p("ChatGPT", 61)])
-        #expect(calm.note == "ChatGPT is highest" && calm.value == [.big("61"), .unit("%")] && calm.dot == .fine)
-        let near = vital([p("Claude", 92, "5:40 PM"), p("ChatGPT", 61)]); #expect(near.note == "Claude, until 5:40 PM" && near.dot == .watch)
-        #expect(vital([p("Claude", 79)]).dot == .fine && vital([p("Claude", 80)]).dot == .watch && vital([p("Claude", 100)]).dot == .serious)
-        #expect(vital([p("Claude", 100, nil)]).note == "Claude" && vital([p("Claude", 34)]).note == "Claude")
-        #expect(vital([p("Claude", 0), p("Grok", 0)]).note == "none used yet")
-        let none = vital([p("Claude", nil)]); #expect(none.note == "not known" && none.value == [.none] && none.dot == .off)
-        let wait = vital([HomePlan(id: "claude", name: "Claude", text: HomePlan.checking)]); #expect(wait.note == "checking" && wait.dot == .waiting)
+        #expect(line([p("Claude", 34), p("ChatGPT", 61, "4:00\u{202F}PM"), p("Gemini", nil)]) == HomePlanLine(name: "ChatGPT plan", used: 61, text: "61% used, resets 4\u{202F}PM", tone: nil))
+        #expect(line([p("Claude", 92, "5:40 PM"), p("ChatGPT", 61)]) == HomePlanLine(name: "Claude plan", used: 92, text: "92% used, resets 5:40 PM", tone: .watch))
+        #expect(line([p("Claude", 100, nil)]) == HomePlanLine(name: "Claude plan", used: 100, text: "100% used", tone: .serious))
+        #expect(line([p("Claude", 80, "16:00")])?.text == "80% used, resets 16:00")
+        // Nothing is said about a plan that is not known, or while no AI runs.
+        #expect(line([p("Claude", nil)]) == nil && line([]) == nil && line([p("Claude", 34)], open: 0) == nil)
     }
 
     @Test("99.6 percent is not used up")

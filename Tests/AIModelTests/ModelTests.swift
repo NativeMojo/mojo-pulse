@@ -31,9 +31,11 @@ final class OwnershipTests: XCTestCase {
     func testNearestAIWinsAndDetachedProgramsStayOwned() throws {
         // This test itself runs under another AI, so "grok" winning proves nearest wins.
         let (p, d) = try fakeAI("/bin/sleep 3.111 & (nohup /bin/sleep 3.222 >/dev/null 2>&1 &) ; wait"); defer { p.terminate(); try? FileManager.default.removeItem(at: d) }
-        let t = ProcessTable(); var mine = t.families()["grok"] ?? []
+        // Only the two programs started here: a real Grok can be at work on this Mac too.
+        func ours(_ t: ProcessTable) -> [(Proc, Owner)] { (t.families()["grok"] ?? []).filter { $0.1.tie != .itself && ProcessTable.arguments($0.0.pid).contains { $0 == "3.111" || $0 == "3.222" } } }
+        let t = ProcessTable(); var mine = ours(t)
         // A program that was just made can take a moment to start on a busy Mac.
-        for _ in 0..<15 { Thread.sleep(forTimeInterval: 0.2); t.refresh(); mine = (t.families()["grok"] ?? []).filter { $0.1.tie != .itself }; if mine.contains(where: { $0.0.name == "sleep" }) { break } }
+        for _ in 0..<15 { Thread.sleep(forTimeInterval: 0.2); t.refresh(); mine = ours(t); if mine.contains(where: { $0.0.name == "sleep" }) { break } }
         XCTAssertGreaterThanOrEqual(mine.filter { $0.0.name == "sleep" }.count, 1)
         XCTAssertTrue(mine.allSatisfy { $0.1.chain.first == "grok" })
     }

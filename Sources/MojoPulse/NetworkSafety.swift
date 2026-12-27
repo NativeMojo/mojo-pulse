@@ -53,6 +53,7 @@ final class NetworkSafetyModel: ObservableObject {
     private var task: Task<Void, Never>?
     private var autoTask: Task<Void, Never>?
     private var lastSSID: String?
+    private var lastVPN = VPNUse.none
     private var lastRunAt: Date?
 
     init(wifi: WiFiCollector, security: SecurityCollector, networkInfo: NetworkInfo,
@@ -70,7 +71,7 @@ final class NetworkSafetyModel: ObservableObject {
         let exposed = security.current.exposedServices
         let egress = networkInfo.egress
         let changed = routerChanged(), confirmed = report?.verdict == .risky && report?.ssid == snap.ssid
-        lastSSID = snap.ssid
+        lastSSID = snap.ssid; lastVPN = snap.vpn
         task = Task { [weak self] in
             var r = await NetworkSafetyEngine.evaluate(wifi: snap, exposed: exposed, egress: egress, routerChanged: changed)
             // One failed lookup or half-loaded login page is not an attack. Say so
@@ -90,7 +91,7 @@ final class NetworkSafetyModel: ObservableObject {
     /// Re-check on popover open, but skip if we just checked this same network
     /// (the probes hit the network, so we don't want to run them every open).
     func refreshIfStale() {
-        if let at = lastRunAt, lastSSID == wifi.current.ssid, Date().timeIntervalSince(at) < 90 { return }
+        if let at = lastRunAt, lastSSID == wifi.current.ssid, lastVPN == wifi.current.vpn, Date().timeIntervalSince(at) < 90 { return }
         run()
     }
 
@@ -186,11 +187,9 @@ enum NetworkSafetyEngine {
             }
             return "DNS is being redirected to unexpected addresses — treat this network as hostile."
         case .caution:
-            if wifi.security == .none && !wifi.vpnActive {
-                return "Open network with no VPN — turn on your VPN before anything sensitive."
-            }
-            if checks.contains(where: { $0.kind == .vpn && $0.status == .caution }) {
-                return "Your VPN is on, but traffic seems to exit via a regular ISP — check for a split tunnel before anything sensitive."
+            if wifi.security == .none && !wifi.vpnProtects {
+                return wifi.vpnActive ? "Open network, and your VPN does not carry web traffic — use one that does before anything sensitive."
+                    : "Open network with no VPN — turn on your VPN before anything sensitive."
             }
             if checks.contains(where: { $0.kind == .exposure && $0.status != .pass }) {
                 return "You're sharing services on this network — turn off Sharing if that's unexpected."
@@ -236,15 +235,11 @@ enum NetworkSafetyEngine {
         }
     }
 
-    /// Interface presence upgraded to evidence when the egress lookup is in:
-    /// tunnel up + exit that reads as a VPN/hosted network = *verified*; tunnel
-    /// up + exit that reads as a plain ISP line = worth a look. The suspect
-    /// state escalates the verdict only on open/WEP networks — that's where
-    /// the user is actually relying on the VPN; on an encrypted network it's
-    /// informational, because corporate VPNs legitimately exit via plain
-    /// office lines and must not paint the header amber every day.
-    private static func vpnCheck(_ w: WiFiSnapshot, egress: GeoInfo?) -> SafetyCheck {
-        if w.vpnActive {
+    /// The route macOS uses for web addresses decides, not a VPN's mere presence.
+    /// Where the traffic comes out only adds words: a VPN at home or at work
+    /// often ends in a plain ISP line, and protects just as well.
+    static func vpnCheck(_ w: WiFiSnapshot, egress: GeoInfo?) -> SafetyCheck {
+        if w.vpnProtects {
             if let g = egress, g.looksLikeVPNExit {
                 let who = g.carrierName.map { " via \($0)" } ?? ""
                 let place = (g.city ?? g.countryName).map { " in \($0)" } ?? ""
@@ -254,15 +249,14 @@ enum NetworkSafetyEngine {
             }
             if let g = egress, let who = g.carrierName {
                 let place = (g.city ?? g.countryName).map { " near \($0)" } ?? ""
-                let openNetwork = w.security == .none || w.security == .wep
-                return SafetyCheck(
-                    kind: .vpn, title: "VPN",
-                    detail: openNetwork
-                        ? "On, but your traffic exits via \(who)\(place) — a regular ISP line, not a VPN exit. On an open network, check for a split tunnel or leak before anything sensitive."
-                        : "On, but the exit (\(who)\(place)) reads like a plain ISP line. Normal for corporate VPNs; if you expect a full tunnel, check for a split tunnel.",
-                    status: openNetwork ? .caution : .info)
+                return SafetyCheck(kind: .vpn, title: "VPN", detail: "On — your web traffic goes through it and comes out via \(who)\(place).", status: .pass)
             }
             return SafetyCheck(kind: .vpn, title: "VPN", detail: "On — your traffic is tunneled.", status: .pass)
+        }
+        if w.vpnActive {
+            return w.security == .none
+                ? SafetyCheck(kind: .vpn, title: "VPN", detail: "On, but your web traffic goes straight out over this open network.", status: .fail)
+                : SafetyCheck(kind: .vpn, title: "VPN", detail: "On for some traffic only — web traffic goes straight out. Fine on a network you trust.", status: .info)
         }
         if w.security == .none {
             return SafetyCheck(kind: .vpn, title: "VPN", detail: "Off — strongly recommended on an open network.", status: .fail)

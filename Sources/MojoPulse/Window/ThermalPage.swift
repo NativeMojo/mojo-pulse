@@ -22,7 +22,7 @@ struct ThermalPage: View {
                 PKEmpty("thermometer.medium", "No temperature readings", "This Mac does not share its sensors with apps. Pulse can still tell when macOS slows it down to cool off.")
             } else {
                 stats(ThermalText.stats(r))
-                PKSection("CPU temperature") { if let c = r.cpuTempC { chart(c) } else { note("This Mac does not report its CPU temperature.") } }
+                if let c = r.cpuTempC { chart(c) } else { PKSection("CPU temperature") { note("This Mac does not report its CPU temperature.") } }
             }
             heat
             if !r.sensors.isEmpty { sensors(r.sensors) }
@@ -46,14 +46,18 @@ struct ThermalPage: View {
         if width < 700, all.count > 4 { VStack(alignment: .leading, spacing: 14) { PKStats(Array(all.prefix(4))); PKStats(Array(all.dropFirst(4))) } } else { PKStats(all) }
     }
 
-    @ViewBuilder private func chart(_ current: Double) -> some View {
-        let now = Date(), points = (hour ?? []).map { ChartSlots.Point($0.ts, $0.avg) } + [.init(now, current)]
-        let values = ChartSlots.values(points, from: now.addingTimeInterval(-3600), to: now, count: 60, bridge: 2)
-        if ChartSlots.drawable(values) || hour == nil {
-            let top = (values.compactMap { $0 }.max() ?? 0) > 88 ? 110.0 : 90
-            PKChart(series: [.init(values, PK.amber)], top: top, topLabel: "\(Int(top)) °C", ticks: ["1 hour ago", "now"], height: 120)
-        } else {
-            note("Pulse has just started recording this. The line fills in over the next hour.")
+    private func chart(_ current: Double) -> some View {
+        let now = Date(), points = (hour ?? []).map { ChartSlots.Point($0.ts, $0.avg) }
+        let from = now.addingTimeInterval(-3600), line = ChartLine(ChartSlots.values(points, now: .init(now, current), span: 3600, count: 60, bridge: 2), PK.down, from: from, to: now)
+        let high = line.runs.joined().max { $0.y < $1.y }, drawn = line.isDrawable || hour == nil
+        return PKSection("CPU temperature", note: line.isDrawable ? high.map { "Highest \(Int($0.y.rounded())) °C, \(ChartWords.at(Date(timeIntervalSinceReferenceDate: $0.x), span: 3600, now: now))" } ?? "" : "", beside: true) {
+            if drawn {
+                let top = ThermalText.top(high.map { Double($0.y) } ?? 0)
+                ChartCard(spec: ChartSpec(lines: [line], span: 3600, end: now, bottom: 30, top: top, scale: [(1, "\(Int(top)) °C")], guide: .init(value: ThermalText.hot, text: "Hot from \(Int(ThermalText.hot)) °C", leading: true), heat: (ThermalText.hot, ThermalText.veryHot)),
+                          name: "CPU temperature, past hour", height: 168, marks: ChartMark.even(["1 hour ago", "45 min", "30 min", "15 min", "now"])) { "\(Int($0.rounded())) °C" }
+            } else {
+                note("Pulse has just started recording this. The line fills in over the next hour.")
+            }
         }
     }
 
@@ -105,7 +109,9 @@ enum ThermalText {
     }
 
     /// Where "Warm" becomes "Hot", in words and in the artwork.
-    static let hot = 80.0
+    static let hot = 80.0, veryHot = 95.0
+    /// The top of the chart: 105 °C, or higher when the Mac is.
+    static func top(_ highest: Double) -> Double { max(105, (highest / 5).rounded(.up) * 5 + 5) }
 
     /// Apple silicon idles near 40 °C and works normally up to the 90s.
     static func summary(_ celsius: Double?, _ state: ThermalState) -> String {
@@ -115,7 +121,7 @@ enum ThermalText {
         case .critical: "slowed down a lot to cool off"
         }
         guard let celsius else { return speed.prefix(1).uppercased() + speed.dropFirst() }
-        return "\(celsius >= 95 ? "Very hot" : celsius >= hot ? "Hot" : celsius >= 50 ? "Warm" : "Cool"), \(speed)"
+        return "\(celsius >= veryHot ? "Very hot" : celsius >= hot ? "Hot" : celsius >= 50 ? "Warm" : "Cool"), \(speed)"
     }
 
     static func stats(_ r: ThermalReadout) -> [PKStat] {

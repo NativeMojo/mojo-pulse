@@ -32,11 +32,13 @@ struct AirStory: Equatable {
     }
 
     /// "Weakest at 2:20 PM, for 4 minutes."
+    /// A share of full strength in words, for a pointed moment.
+    static func strength(_ share: Double) -> String { "\(Int(share.rounded()))% strong" }
     static func weakest(_ s: [MetricSample]) -> String {
         guard let low = s.min(by: { $0.value < $1.value }), let high = s.map(\.value).max() else { return "" }
-        guard high - low.value >= 8, let i = s.firstIndex(where: { $0.timestamp == low.timestamp }) else { return "Steady the whole time." }
+        guard high - low.value >= 8, let i = s.firstIndex(where: { $0.timestamp == low.timestamp }) else { return "Steady the whole time" }
         var a = i, b = i; while a > 0, s[a - 1].value <= low.value + 5 { a -= 1 }; while b < s.count - 1, s[b + 1].value <= low.value + 5 { b += 1 }
-        return "Weakest at \(NetText.clock(low.timestamp)), for \(NetText.count(b - a + 1, "minute", "minutes"))."
+        return "Weakest at \(NetText.clock(low.timestamp)), for \(NetText.count(b - a + 1, "minute", "minutes"))"
     }
 }
 
@@ -94,11 +96,11 @@ struct WiFiTab: View {
             if !story.tries.isEmpty { TryList(story.tries) { k.act($0) } }
             PKColumns {
                 PKSection("Your Wi-Fi") { PKCard { ForEach(rows.indices, id: \.self) { i in PKRow(rows[i].0, rows[i].1, last: i == rows.count - 1) } } }
-                PKSection("Signal, past hour") {
-                    let h = hour, now = h.last.map { max($0.timestamp, Date().addingTimeInterval(-180)) } ?? Date(), v = NetSlots.make(h.map { MetricSample(timestamp: $0.timestamp, value: Signal.share($0.value) * 100) }, from: now.addingTimeInterval(-3600), to: now, count: 61, join: 200)
-                    PKChart(series: [.init(v, PK.teal)], top: 100, topLabel: "Strong", ticks: ["1 hour ago", "now"], height: 146)
-                        .overlay { if h.count < 2 { Text("Fills in while Pulse runs.").font(.system(size: 12.5)).foregroundStyle(PK.ink2) } }
-                    if h.count > 4 { Text(AirStory.weakest(h)).font(.system(size: 12.5)).foregroundStyle(PK.ink2).padding(.horizontal, 2) }
+                let h = hour, now = h.last.map { max($0.timestamp, Date().addingTimeInterval(-180)) } ?? Date(), from = now.addingTimeInterval(-3600)
+                PKSection("Signal, past hour", note: h.count > 4 ? AirStory.weakest(h) : "", beside: true) {
+                    let v = NetSlots.make(h.map { MetricSample(timestamp: $0.timestamp, value: Signal.share($0.value) * 100) }, from: from, to: now, count: 61, join: 200)
+                    ChartCard(spec: ChartSpec(lines: [ChartLine(v, PK.teal, from: from, to: now)], span: 3600, end: now, top: 100, scale: [(1, "Strong"), (0, "Weak")]), name: "Wi-Fi signal, past hour",
+                              marks: ChartMark.even(["1 hour ago", "now"]), empty: h.count < 2 ? "Fills in while Pulse runs." : "", say: AirStory.strength)
                 }
             }
         }
@@ -124,8 +126,10 @@ struct SpotTab: View {
         } content: {
             OverviewBody { SpotStage(reading: $reading, remove: { s in keep { $0.removeAll { $0.id == s.id } } }, rename: { s, n in keep { a in if let i = a.firstIndex(where: { $0.id == s.id }) { a[i].name = n } } }) } content: {
                 let w = reading.walk, from = w.first?.at ?? Date(), span = max(60, w.last.map { $0.at.timeIntervalSince(from) } ?? 0)
-                PKSection("Signal while you walk", note: "A dip usually means a wall, a floor or a fridge") {
-                    PKChart(series: [.init(NetSlots.make(w.map { MetricSample(timestamp: $0.at, value: Signal.share(Double($0.rssi)) * 100) }, from: from, to: from.addingTimeInterval(span), count: 121, join: 15), PK.teal)], top: 100, topLabel: "Strong", ticks: [span >= 90 ? "\(Int((span / 60).rounded())) min ago" : "1 min", "now"], height: 110)
+                PKSection("Signal while you walk", note: "A dip is a wall, a floor or a fridge", beside: true) {
+                    let to = from.addingTimeInterval(span), line = ChartLine(readings: w.map { MetricSample(timestamp: $0.at, value: Signal.share(Double($0.rssi)) * 100) }, PK.teal, join: 15)
+                    ChartCard(spec: ChartSpec(lines: [line], span: span, end: to, top: 100, scale: [(1, "Strong"), (0, "Weak")]), name: "Wi-Fi signal while you walk",
+                              marks: ChartMark.even([span >= 90 ? "\(Int((span / 60).rounded())) min ago" : "1 min", "now"]), say: AirStory.strength)
                 }
             }
         }

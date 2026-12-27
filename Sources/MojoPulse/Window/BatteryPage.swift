@@ -26,7 +26,7 @@ struct BatteryPage: View {
             if let b = battery {
                 PKStats(BatteryText.stats(b))
                 if let p = BatteryPowerText.make(b) { PKSection("Power right now", note: p.note) { power(p) } }
-                PKSection("Last 24 hours") { chart(b) }
+                chart(b)
             }
             if battery == nil, parts.isEmpty, access == .granted {
                 PKEmpty("battery.0percent", "This Mac has no battery", "AirPods, keyboards, mice and trackpads show up here while they are connected.").fillsPKPage()
@@ -48,15 +48,21 @@ struct BatteryPage: View {
         }
     }
 
-    @ViewBuilder private func chart(_ b: BatterySnapshot) -> some View {
+    private func chart(_ b: BatterySnapshot) -> some View {
         let now = Date(), start = now.addingTimeInterval(-86400)
-        let values = ChartSlots.values((day ?? []).map { .init($0.ts, $0.avg) } + [.init(now, Double(b.percent))], from: start, to: now, count: 144, bridge: 2)
-        if ChartSlots.drawable(values) || (day == nil && !failed) {
-            let start = b.fall.map { min(max(0, Int($0.since.timeIntervalSince(start) / 600)), values.count - 2) }
-            PKChart(series: start.map { at in [.init(values.enumerated().map { $0 <= at ? $1 : nil }, PK.green), .init(values.enumerated().map { $0 >= at ? $1 : nil }, PK.amber)] } ?? [.init(values, PK.green)], top: 100, topLabel: "100%", ticks: BatteryText.ticks(now), height: 110)
-            if let f = b.fall { PKLegend([(PK.green, "Battery level"), (PK.amber, "Falling while plugged in, since \(AlertWords.moment(f.since, now: now, inSentence: true))")]).padding(.horizontal, 3) }
-        } else {
-            note(failed ? "Pulse could not read its saved history." : "Nothing saved yet. Pulse saves a reading every minute while it runs.")
+        let values = ChartSlots.values((day ?? []).map { .init($0.ts, $0.avg) }, now: .init(now, Double(b.percent)), span: 86400, count: 144, bridge: 2)
+        // Where it began to fall although it was plugged in: that part is yellow.
+        let fell = b.fall.map { min(max(0, Int($0.since.timeIntervalSince(start) / 600)), values.count - 2) }
+        func line(_ color: Color, _ keep: (Int) -> Bool) -> ChartLine { ChartLine(values.enumerated().map { keep($0) ? $1 : nil }, color, from: start, to: now) }
+        let lines = fell.map { at in [line(PK.green) { $0 <= at }, line(PK.amber) { $0 >= at }] } ?? [line(PK.green) { _ in true }]
+        let drawn = ChartSlots.drawable(values), low = drawn ? lines.flatMap { $0.runs.joined() }.min { $0.y < $1.y } : nil
+        return PKSection("Last 24 hours", note: low.map { "Lowest \(Int($0.y.rounded()))%, \(BatteryText.lowest(Date(timeIntervalSinceReferenceDate: $0.x), now: now))" } ?? "", beside: true) {
+            if drawn || (day == nil && !failed) {
+                ChartCard(spec: ChartSpec(lines: lines, span: 86400, end: now, top: 100, scale: [(1, "100%"), (0.5, "50%")], gap: "No readings"), name: "Battery level, past day", marks: ChartMark.even(PastSpan.day.ticks(now))) { "\(Int($0.rounded()))%" }
+                if let f = b.fall { PKLegend([(PK.green, "Battery level"), (PK.amber, "Falling while plugged in, since \(AlertWords.moment(f.since, now: now, inSentence: true))")]).padding(.horizontal, 3) }
+            } else {
+                note(failed ? "Pulse could not read its saved history." : "Nothing saved yet. Pulse saves a reading every minute while it runs.")
+            }
         }
     }
 
@@ -217,8 +223,6 @@ enum BatteryText {
 
     static func clock(_ minutes: Int) -> String { "\(minutes / 60):" + String(format: "%02d", minutes % 60) }
 
-    static func ticks(_ now: Date) -> [String] {
-        let hour = Date.FormatStyle().hour()
-        return ["Yesterday, \(now.addingTimeInterval(-86400).formatted(hour))", now.addingTimeInterval(-43200).formatted(hour), "Now"]
-    }
+    /// "right now", "at 2:40 AM", "yesterday at 11:10 PM".
+    static func lowest(_ d: Date, now: Date) -> String { now.timeIntervalSince(d) < 600 ? "right now" : Calendar.current.isDate(d, inSameDayAs: now) ? "at \(NetText.clock(d))" : NetText.inSentence(d, now: now) }
 }

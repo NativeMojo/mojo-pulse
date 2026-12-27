@@ -190,7 +190,9 @@ private struct NetworkCard: View {
                 case .odd(let app, let name, let rate, let place): PinTrouble(title: "\(name) sends to a new place", text: "\(NetFacts.rate(rate)) to \(place)", button: "Show it") { acts.app(app) }
                 case nil:
                     HStack(spacing: 8) { big("↓", PK.down, f.down, "Down"); big("↑", PK.up, f.up, "Up") }.padding(.top, 5).padding(.bottom, 1)
-                    PinChart(past: net.past).frame(width: 258, height: 34).padding(.top, 5)
+                    // From edge to edge, down to the table's first line.
+                    LiveStrip(first: net.past.map { MetricSample(timestamp: $0.at, value: $0.down) }, second: net.past.map { MetricSample(timestamp: $0.at, value: $0.up) }, color: PK.down, least: 20_000)
+                        .frame(height: 42).padding(EdgeInsets(top: 2, leading: -12, bottom: -5, trailing: -12)).accessibilityElement().accessibilityLabel("Down above the line, up below, past minute")
                 }
                 if !f.stopped { PinTable(heads: ("Down", "Up"), widths: (62, 62), rows: f.rows.map { r in .init(id: r.id, name: r.name, color: r.odd ? PinInk.amber : TopPalette.color(r.slot), a: NetFacts.rate(r.down), b: NetFacts.rate(r.up), wrong: r.odd) }, open: acts.app) }
             } else { PinBones(failed: net.failed) }
@@ -202,25 +204,6 @@ private struct NetworkCard: View {
             Text(t).font(.system(size: 11.5)).foregroundStyle(PK.ink2).frame(height: 14)
         }
         .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .ignore).accessibilityLabel("\(t) \(NetFacts.rate(v))")
-    }
-}
-
-/// Down and up over the past minute, the newest on the right.
-private struct PinChart: View {
-    let past: [NetPinModel.Moment]
-    var body: some View {
-        Canvas { c, size in
-            guard let end = past.last?.at, past.count > 1 else { return }
-            let most = max(20_000, past.map { max($0.down, $0.up) }.max() ?? 0)
-            func line(_ v: (NetPinModel.Moment) -> Double) -> Path {
-                Path { p in for (i, m) in past.enumerated() { let at = CGPoint(x: size.width * (1 - end.timeIntervalSince(m.at) / 60), y: size.height - 1 - (size.height - 3) * v(m) / most); if i == 0 { p.move(to: at) } else { p.addLine(to: at) } } }
-            }
-            let down = line(\.down), first = size.width * (1 - end.timeIntervalSince(past[0].at) / 60)
-            var area = down; area.addLine(to: CGPoint(x: size.width, y: size.height)); area.addLine(to: CGPoint(x: first, y: size.height)); area.closeSubpath()
-            c.fill(area, with: .color(PK.down.opacity(0.16)))
-            for (p, color) in [(down, PK.down), (line(\.up), PK.up)] { c.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round)) }
-        }
-        .clipped().accessibilityElement().accessibilityLabel("Down and up, past minute")
     }
 }
 
@@ -291,7 +274,7 @@ struct PinMenuRow: View {
     var close: () -> Void = {}
     var body: some View {
         HStack(spacing: 8) {
-            Text("Pin to screen").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(PK.ink2).padding(.trailing, 4)
+            Text("Pin to screen").font(.system(size: 12)).foregroundStyle(PK.ink2).padding(.trailing, 2)
             ForEach(PinKind.allCases, id: \.self) { k in
                 let on = pins.isOn(k), name = k == .processes ? "Processes" : "Network"
                 Button { press(k) } label: { Text(name) }.buttonStyle(PinToggleLook(on: on, height: 26, small: true)).accessibilityLabel("Pin \(name) to the screen").accessibilityAddTraits(on ? .isSelected : [])

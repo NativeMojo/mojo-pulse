@@ -32,7 +32,7 @@ import Foundation
         var f = NetPinFacts.make(now: live.now(), recent: live.past(3), before: facts?.rows.map(\.id) ?? [], name: net.book.name, odd: net.odd, place: net.book.place, offline: offline())
         let colors = top.colors(for: f.rows.map(\.id)); for i in f.rows.indices { f.rows[i].slot = colors[f.rows[i].id] }
         if f != facts { facts = f }
-        past = past.filter { live.taken.timeIntervalSince($0.at) < 62 && $0.at < live.taken } + [Moment(at: live.taken, down: Double(f.down), up: Double(f.up))]
+        past = past.filter { live.taken.timeIntervalSince($0.at) < 74 && $0.at < live.taken } + [Moment(at: live.taken, down: Double(f.down), up: Double(f.up))]
     }
 
     /// Connected to a network that leads nowhere, or not connected at all.

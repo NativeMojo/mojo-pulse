@@ -77,6 +77,7 @@ app: build
 	@cp Resources/AlertApps.json $(APP_BUNDLE)/Contents/Resources/
 	@cp Resources/HaloRingDark.webp Resources/HaloRingLight.webp Resources/MyMaestro.webp $(APP_BUNDLE)/Contents/Resources/
 	@cp -R Resources/Art $(APP_BUNDLE)/Contents/Resources/
+	@cp -R Resources/Around $(APP_BUNDLE)/Contents/Resources/
 	@# Auto-increment the build counter (gitignored file) and stamp the bundle's
 	@# COPY of Info.plist: CFBundleShortVersionString = the marketing version,
 	@# CFBundleVersion = the rising build number Sparkle compares. We patch only

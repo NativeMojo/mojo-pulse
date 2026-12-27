@@ -89,6 +89,8 @@ enum NetLinks {
     @Published var keepDays: Int { didSet { defaults?.set(keepDays, forKey: Self.keepKey); if keepDays != oldValue { save(force: true) } } }
     static let keepChoices = [7, 30, 90], keepKey = "network.keepDays"
 
+    /// Every reading: what was moved in each minute of the past hour.
+    var onTraffic: ((FlowWatcher.Traffic) -> Void)?
     private(set) var keeper: NetKeeper?
     private let reader: AIReader?, settings: Settings, wifi: WiFiCollector?, arp: ARPCollector?, info: NetworkInfo?, defaults: UserDefaults?
     private var task: Task<Void, Never>?, watchers = 0, goodAt: Date?, savedAt = Date.distantPast, waysAt = Date.distantPast, ways: [String: NetWay] = [:], waysFor = ""
@@ -143,7 +145,7 @@ enum NetLinks {
         }
         let r = await reader.traffic(); guard !Task.isCancelled else { return }
         if let (t, on) = r {
-            goodAt = Date(); if feed != .ok { feed = .ok }; note(running: on)
+            goodAt = Date(); if feed != .ok { feed = .ok }; note(running: on); onTraffic?(t)
             if watchers > 0 || pinned { let l = NetLive(t, ways: ways); if live != l { live = l }; meet(t) }
         } else if goodAt != nil || feed != .starting || Date().timeIntervalSince(waysAt) > 20 { feed = .failed(lastGood: goodAt) }
         save()

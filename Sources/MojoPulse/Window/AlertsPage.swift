@@ -282,6 +282,8 @@ private struct AlertDetail: View {
         case .disk: router.open(.disk)
         case .speedTest: router.open(.network) { $0.overview.tab = .test }
         case .ai: router.open(.ai) { $0.aiTab = group.key == "ai.newTool" ? .access : .live }
+        case .around(let goal): router.open(goal.page) { $0.around = AroundWhere(goal) }
+        case .flag(let id): if s.around.raise(id) { AlertDo.run(.dismiss, group, s.engine) }
         case .networkSafety: s.openNetworkSafety()
         case .allow, .dismiss, .remind, .tomorrow, .normal, .reports, .open, .ignoreMenu: AlertDo.run(act, group, s.engine)
         }
@@ -356,7 +358,7 @@ extension AlertScene {
         var x = AlertScene(), booted = timeval(), size = MemoryLayout<timeval>.size
         let wifi = s.wifi.current
         x.network = wifi.ssid; x.onWiFi = wifi.hasWiFiLink
-        x.isOpenWiFi = wifi.hasWiFiLink && wifi.security.isInsecure && !wifi.vpnActive
+        x.isOpenWiFi = wifi.hasWiFiLink && wifi.security.isInsecure
         x.open = openApps()
         // Found again after every start, so the oldest time it was seen without a break counts.
         x.update = s.engine.memory.events("system:updates:pending").last.flatMap { $0.end == nil && $0.context["macos"] == "yes" ? $0.start : nil }

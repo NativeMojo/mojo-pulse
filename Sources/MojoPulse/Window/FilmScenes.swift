@@ -238,7 +238,7 @@ struct FilmDayView: View {
             Spacer()
             Button { withAnimation(.easeOut(duration: 0.16)) { m.open.toggle() } } label: {
                 HStack(spacing: 4) {
-                    Circle().fill(m.alert ? Color(red: 0.95, green: 0.65, blue: 0.10) : .white).frame(width: m.alert ? 9 : 8, height: m.alert ? 9 : 8)
+                    Circle().fill(m.alert ? Color(red: 0.95, green: 0.65, blue: 0.10) : Color(red: 0.30, green: 0.72, blue: 0.40)).frame(width: m.alert ? 9 : 8, height: m.alert ? 9 : 8)
                         .background { FilmRing(count: m.ring) }
                     if m.alert { Text(m.label).font(.system(size: 11, weight: .medium)) }
                 }.padding(.horizontal, 7).frame(height: 24).background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(m.open ? 0.22 : 0)))

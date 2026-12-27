@@ -55,12 +55,6 @@ enum InspectorText {
         return "\(change > 0 ? "up" : "down") \(Fmt.bytes(UInt64(abs(change)))) in the last minute"
     }
 
-    static func sum(_ a: MetricSeries, _ b: MetricSeries) -> MetricSeries {
-        var out = MetricSeries(capacity: a.capacity)
-        for (x, y) in zip(a.samples, b.samples) { out.append(MetricSample(timestamp: x.timestamp, value: x.value + y.value)) }
-        return out
-    }
-
     /// Who carries the traffic, for a whole app; which way it goes, for one process.
     static func networkSub(_ rate: (down: Double, up: Double)?, by: [Int: (inRate: Double, outRate: Double)], target: Int) -> String {
         guard let rate else { return "takes a few seconds" }

@@ -83,6 +83,7 @@ private struct SecurityContent: View {
         .kept("layer", Binding { layer?.name ?? "" } set: { name in layer = SecurityLayer.allCases.first { $0.name == name } })
         .onChange(of: engine.activeIncidents, initial: true) { allowed = engine.allowedForGood() }
         .task { if live { safety.refreshIfStale(); while !Task.isCancelled { await look(); try? await Task.sleep(for: .seconds(60)) } } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if live { Task { await look() } } }
         .task(id: Set(engine.activeIncidents.map(\.signature)).union(allowed)) { if live { await readHistory() } }
         .confirmationDialog("Quit \(quitting?.context["name"] ?? "this app")?", isPresented: Binding { quitting != nil } set: { if !$0 { quitting = nil } }, presenting: quitting) { i in
             Button("Quit \(i.context["name"] ?? "it")", role: .destructive) { Task { await quit(i) } }
@@ -494,6 +495,10 @@ struct SecurityReport: Equatable {
         case "security.riskyNetwork.arp": return ("wifi.exclamationmark", "Do not trust \(network)", "Another device is posing as the router")
         case "security.riskyNetwork.dns": return ("wifi.exclamationmark", "Do not trust \(network)", "Website lookups are being sent somewhere else")
         case "security.riskyNetwork.tls": return ("wifi.exclamationmark", "Do not trust \(network)", "Secure connections are being opened on the way")
+        case "around.stranger": return ("laptopcomputer.and.iphone", "A stranger \(AroundText.did(c["service"] ?? "File Sharing", still: true))", "It is on \(network), and you have not said you know it")
+        case "around.flag": return ("flag", AroundText.flagRow(c), c["key"] == "air" ? "It is near this Mac" : "On \(network)")
+        case "around.tracker": return ("location.circle", "A tracker has stayed with you", "At \(c["places"] ?? "2") places, and its owner is not near it")
+        case "around.input": return ("keyboard", "A new \(c["types"] == "no" ? "mouse" : "keyboard") was added", "\u{201C}\(name)\u{201D} can control this Mac")
         case "network.lan.gatewayMAC": return ("wifi.router", upper("the router on \(network) changed"), "Expected if you replaced it. If not, someone may be posing as it")
         default: return ("exclamationmark.triangle", i.copyTitle, "")
         }
@@ -522,11 +527,19 @@ struct SecurityReport: Equatable {
         case "security.xprotectDetection":
             return make(.fake, "macOS found malware", "Read what macOS found", "Apple\u{2019}s own scanner reported a threat. macOS usually removes what it finds by itself.")
         case "security.insecureWifi":
-            return make(.wifi, "Wi-Fi is not secure", "Take care on \(network)", "It is not encrypted, so people nearby could read what you send. A VPN protects you here.")
+            return make(.wifi, "Wi-Fi is not secure", "Take care on \(network)", "It is not encrypted, so people nearby could read what you send. \(c["vpn"] == VPNUse.some.rawValue ? "Your VPN does not carry web pages" : "A VPN protects you here").")
         case let k where k.hasPrefix("security.riskyNetwork"):
             return make(.wifi, "Network is not safe", "Leave this network, or turn on a VPN", "Do not type a password or pay for anything while you use it.", "Act now: do not trust this network", "\(text) on \(network).", extra: [Choice(label: "See network", action: .network)])
         case "network.lan.gatewayMAC":
             return make(.wifi, "The router changed", "Check the router", "The one on \(network) is not the one from before. That is normal if you replaced it. If not, someone may be posing as it.")
+        case "around.stranger":
+            return make(.wifi, "A stranger got in", "Say whether you know this device", "\(text). If you do not, turn off what it opened.")
+        case "around.flag":
+            return make(.wifi, AroundText.flagRow(c), "Look at what it did", "You flagged this \(c["noun"] ?? "device"), so Pulse tells you what it does.")
+        case "around.tracker":
+            return make(.wifi, "A tracker is with you", "Look for it close to you", "It tells its owner where it is, and so where you are.")
+        case "around.input":
+            return make(.fake, "A new keyboard was added", "Say whether you added it", "\(text). If you did not add it, remove it in Bluetooth settings.")
         case let k where k.hasPrefix("ai."):
             return make(.fake, "An AI app needs a look", "Look at what \(name) did", "\(title). Allow it if that is what you want.")
         default: return make(.fake, "1 alert to review", title, text.isEmpty ? "The alert explains what happened and what you can do." : text)
@@ -639,7 +652,7 @@ enum SecurityPart: String, CaseIterable, Sendable {
 /// How private the network is, from the last network check and the Wi-Fi in use now.
 enum SecurityWiFi: Equatable, Sendable {
     /// `none`: this Mac uses no Wi-Fi. `router` is false when a VPN made it impossible to see.
-    case checking, unread(String), none, fine(name: String?, how: String, router: Bool), vpn(name: String?), open(name: String?, how: String, signature: String), risky(name: String?, SafetyCheck.Kind, trusted: Bool)
+    case checking, unread(String), none, fine(name: String?, how: String, router: Bool), vpn(name: String?), open(name: String?, how: String, signature: String, vpn: Bool = false), risky(name: String?, SafetyCheck.Kind, trusted: Bool)
 
     static func make(_ r: NetworkSafetyReport?, now w: WiFiSnapshot, trusted: Bool) -> SecurityWiFi {
         // A report on another network says nothing about this one, and a new one is on its way.
@@ -647,9 +660,9 @@ enum SecurityWiFi: Equatable, Sendable {
         for kind in [SafetyCheck.Kind.arp, .dns, .tls] where r.checks.contains(where: { $0.kind == kind && $0.status == .fail }) { return .risky(name: w.ssid, kind, trusted: trusted) }
         guard w.hasWiFiLink else { return .none }
         if w.security == .unknown { return .unread("macOS did not say how this Wi-Fi is protected. Pulse will ask again soon.") }
-        if w.security.isInsecure { return w.vpnActive ? .vpn(name: w.ssid) : .open(name: w.ssid, how: w.security.label, signature: "security:insecureWifi:\(w.ssid ?? "unknown"):\(w.security.rawValue)") }
+        if w.security.isInsecure { return w.vpnProtects ? .vpn(name: w.ssid) : .open(name: w.ssid, how: w.security.label, signature: "security:insecureWifi:\(w.ssid ?? "unknown"):\(w.security.rawValue)", vpn: w.vpnActive) }
         let router = r.checks.contains { $0.kind == .arp && $0.status == .pass }
-        return router || w.vpnActive ? .fine(name: w.ssid, how: w.security.label, router: router) : .unread("Pulse could not see which router this Wi-Fi uses. It will look again soon.")
+        return router || w.vpnProtects ? .fine(name: w.ssid, how: w.security.label, router: router) : .unread("Pulse could not see which router this Wi-Fi uses. It will look again soon.")
     }
 }
 
@@ -752,10 +765,10 @@ struct SecurityPicture: Equatable {
         }
         switch w {
         case .risky(let name, let kind, let trusted): return risky(name, kind, trusted)
-        case .open(let name, let how, let signature):
+        case .open(let name, let how, let signature, let vpn):
             let settled = allowed.contains(signature)
             return .init(id: "wifi", icon: "wifi.exclamationmark", tone: settled ? .neutral : .watch, title: "\(quoted(name)) is not secure", text: "Its protection is \u{201C}\(how)\u{201D}, so people nearby could read what you send" + (settled ? ". You chose to allow it." : ""), buttons: [see], counts: !settled,
-                         card: .init(part: .wifi, label: "Wi-Fi is not secure", todo: "Take care on this Wi-Fi", why: "People nearby could read what you send. A VPN protects you here.", buttons: [main]))
+                         card: .init(part: .wifi, label: "Wi-Fi is not secure", todo: "Take care on this Wi-Fi", why: "People nearby could read what you send. \(vpn ? "Your VPN does not carry web pages" : "A VPN protects you here").", buttons: [main]))
         default: return risky(nil, .arp, false)
         }
     }
@@ -891,8 +904,8 @@ struct SecurityPicture: Equatable {
     }
 
     /// The width at which a heading breaks into even lines, using no more of them than it must.
-    static func balanced(_ text: String, in room: CGFloat) -> CGFloat {
-        let font = NSFont.systemFont(ofSize: 30, weight: .bold), look: [NSAttributedString.Key: Any] = [.font: font, .kern: -0.9]
+    static func balanced(_ text: String, in room: CGFloat, size: CGFloat = 30, weight: NSFont.Weight = .bold, kern: CGFloat = -0.9) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: size, weight: weight), look: [NSAttributedString.Key: Any] = [.font: font, .kern: kern]
         let words = text.split(separator: " ").map(String.init), width = { (s: String) in ceil((s as NSString).size(withAttributes: look).width) }
         func lines(_ w: CGFloat) -> Int {
             var n = 1, line = ""
@@ -968,6 +981,7 @@ struct SecurityRecord: Equatable, Sendable {
         case "security.exposedService", "security.exposedServiceRisky": Kind(one: "shared feature", many: "shared features")
         case "security.filevaultOff", "security.sipOff", "security.gatekeeperOff", "security.firewallOff", "security.autoLoginOn", "security.guestOn": Kind(one: "protection that was off", many: "protections that were off")
         case "security.insecureWifi", "network.lan.gatewayMAC": Kind(one: "network warning", many: "network warnings")
+        case let k where k.hasPrefix("around."): Kind(one: "stranger or tracker", many: "strangers or trackers")
         case "security.suspectProcess", "security.unsignedApp": Kind(one: "unusual app", many: "unusual apps")
         case "security.connFlagged": Kind(one: "flagged connection", many: "flagged connections")
         case let k where k.hasPrefix("ai."): Kind(one: "AI alert", many: "AI alerts")

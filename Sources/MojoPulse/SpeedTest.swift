@@ -395,7 +395,7 @@ private final class ThroughputMeter: NSObject, URLSessionDataDelegate, @unchecke
         f.idle = delays(.baseline); f.dnsMs = dns; f.resolver = resolver
         live.idle = f.idle.internet; live.dnsMs = dns
         if let air { f.link = air.link; f.sharing = live.sharing; f.free = Air.free(air); f.faster = air.faster }
-        f.bestRate = known.rate; f.cable = cable; f.vpn = wifi.current.vpnActive; f.vpnName = f.vpn ? await vpnName() : nil
+        f.bestRate = known.rate; f.cable = cable; f.vpn = wifi.current.vpnProtects; f.vpnName = f.vpn ? await vpnName() : nil
         f.usualDelay = usualDelay; f.usualDown = known.down; f.usualUp = known.up; f.bestDown = known.best
         f.block = Self.block(quick: quick, router: f.idle.router != nil, internet: f.idle.internet != nil, web: web, servers: found != nil)
         if stopped() { return }

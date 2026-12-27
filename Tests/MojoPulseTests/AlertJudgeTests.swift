@@ -134,7 +134,7 @@ private func before(_ i: Incident, days: Double, minutes: Double, _ extra: [Stri
 
     @Test func thePortDetectorAsksPerPlace() {
         let l = ListenerItem(process: "node", port: 3000, path: "/opt/homebrew/bin/node", command: "node /srv/shop/server.js", scriptPath: "/srv/shop/server.js")
-        func open(_ security: WiFiSecurity) -> WiFiSnapshot { WiFiSnapshot(interfaceName: "en0", ssid: "Café", security: security, rssi: -50, vpnActive: false, vpnInterface: nil) }
+        func open(_ security: WiFiSecurity) -> WiFiSnapshot { WiFiSnapshot(interfaceName: "en0", ssid: "Café", security: security, rssi: -50, vpn: .none, vpnInterface: nil) }
         let home = UnexpectedListenerDetector().evaluateAll(signals: signals(wifi: open(.wpa2), security: security(listeners: [l])))[0]
         let away = UnexpectedListenerDetector().evaluateAll(signals: signals(wifi: open(.none), security: security(listeners: [l])))[0]
         #expect(home.severity == .watch && home.context["away"] == nil && away.severity == .issue && away.context["away"] == "Café")

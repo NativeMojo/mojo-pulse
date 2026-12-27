@@ -37,14 +37,14 @@ struct NowTab: View {
             }
         }
         .kept("over.metric", $metric).kept("over.range", $range)
-        .task(id: "\(metric.rawValue)\(range.rawValue)\(stopped)") { while !Task.isCancelled { await loadPlot(stopped); try? await Task.sleep(for: .seconds(5)) } }
+        .task(id: "\(metric.rawValue)\(range.rawValue)\(stopped)") { while !Task.isCancelled { await loadPlot(stopped); try? await Task.sleep(for: .seconds(glides(stopped) ? 2 : 5)) } }
         #if DEBUG
         .task { if let tab = NetSamples.networkTab { (metric, range) = tab } }
         #endif
     }
 
     private func response(_ r: NetworkReading) -> some View {
-        PKSection(metric.title, note: metric == .response ? r.usualMs.map { "Dashed line is your usual, \(NetText.ms($0)) ms" } ?? "" : "") {
+        PKSection(metric.title, note: metric.note(usual: r.usualMs), beside: true) {
             HStack(spacing: 10) {
                 PKSegmented(NetMetric.allCases.map { ($0, $0.rawValue) }, selection: $metric, bright: true)
                 PKSegmented(NetRange.allCases.map { ($0, $0.rawValue) }, selection: $range, bright: true)
@@ -63,7 +63,7 @@ struct NowTab: View {
                     if i == 0 {
                         Button(action: k.s.openNetworkSafety) { PKRow(rows[i].0, rows[i].1) }.buttonStyle(PKRowButtonStyle()).accessibilityHint("Opens Network Safety")
                     } else {
-                        PKRow(rows[i].0, last: i == rows.count - 1) { Text(rows[i].1).lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(rows[i].1) }
+                        PKRow(rows[i].0, last: i == rows.count - 1) { Text(rows[i].1).lineLimit(rows[i].0 == "VPN" ? 3 : 1).truncationMode(.middle).multilineTextAlignment(.trailing).textSelection(.enabled).help(rows[i].1) }
                     }
                 }
             }
@@ -85,6 +85,9 @@ struct NowTab: View {
 
     // MARK: Loading
 
+    /// These two have a reading every few seconds, so their line can move.
+    private func glides(_ stopped: Bool) -> Bool { !stopped && range == .live && (metric == .response || metric == .traffic) }
+
     private func loadPlot(_ stopped: Bool) async {
         let s = k.s, now = Date(), shown = stopped ? NetMetric.response : metric, usual = s.sentinel.quality.baselineMs
         let began = ongoing?.start ?? now, outageWindow = NetSlots.window(outage: now.timeIntervalSince(began))
@@ -103,5 +106,6 @@ struct NowTab: View {
         guard !Task.isCancelled else { return }
         plot = NetPlot.make(shown, a, b, from: from, to: now, points: stopped ? 81 : range.points, join: stopped ? max(95, span / 40) : range.join,
                             start: stopped ? outageWindow.label : range.start, usual: stopped ? nil : usual, outage: stopped ? began : nil)
+        if glides(stopped) { plot.live = [a, b].map { $0.sorted { $0.timestamp < $1.timestamp } } }
     }
 }

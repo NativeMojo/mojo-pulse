@@ -30,7 +30,8 @@ struct AlertGroup: Identifiable, Equatable {
         case "event.crash": return (Int(context["count"] ?? "1") ?? 1) > 1 ? .needs : .time
         case "event.panic": return context["times"] == nil ? .time : .needs
         case "security.persistenceNew", "system.updatesPending", "security.firewallOff", "security.guestOn", "security.exposedService", "battery.serviceNeeded", "battery.health",
-             "network.lan.newDevice", "network.degrade.rough", "network.connNewCountry", "ai.newTool", "engine.neural", "network.guestsApart", "network.speedtest", "network.egress.change": return .time
+             "network.lan.newDevice", "network.degrade.rough", "network.connNewCountry", "ai.newTool", "engine.neural", "network.guestsApart", "network.speedtest", "network.egress.change", "around.camera", "around.popups", "around.copy": return .time
+        case "around.flag": return ["used", "door"].contains(context["what"]) ? .needs : .time
         default: return .needs
         }
     }
@@ -94,7 +95,7 @@ struct AlertLive: Equatable, Sendable {
 struct AlertScene: Equatable {
     var network: String?
     var onWiFi = true
-    /// Anyone nearby can join this Wi-Fi, and no VPN is on.
+    /// Anyone nearby can join this Wi-Fi.
     var isOpenWiFi = false
     /// Apps that are open and can be quit like any other app.
     var open: Set<String> = []
@@ -139,6 +140,9 @@ struct AlertText: Equatable {
         func change() -> String { v("from").flatMap { a in v("to").map { "Usually \(a) ms, now \($0) ms" } } ?? net }
         let testing = "It shows which part is slow: your Wi-Fi, your router or your provider.", router = "Restart the router. Unplug it, wait 10 seconds, and plug it in again."
 
+        // Said only to someone who may count on it.
+        let noShield = v("vpn") == VPNUse.web.rawValue ? " A VPN does not stop that." : ""
+
         switch g.key {
         // MARK: Programs others can reach
         case "security.unexpectedListener", "security.devServerExposed":
@@ -153,7 +157,7 @@ struct AlertText: Equatable {
             let local = AlertText.Block(title: "To keep it to this Mac", text: project != nil || v("fix") != nil ? "Start the server on 127.0.0.1 in place of 0.0.0.0." : "Look in its settings for sharing or network access, and turn that off.")
             if g.isSerious || v("away") != nil {
                 return t(name, "Open on Wi-Fi that is not secure", "\(name) is open to this Wi-Fi", what: what, matters: "Yes, here. Anyone nearby can connect to it. At home it is usually fine.",
-                         step: "Stop it, or turn on a VPN", "This Wi-Fi is not secure, so anyone nearby can reach \(name).", more: [local], when: when)
+                         step: "Stop it while you are here", "This Wi-Fi is not secure, so anyone nearby can reach \(name)." + noShield, more: [local], when: when)
             }
             let mine = project != nil
             return t(name, "Open to your network", "\(name) is open to your network", what: what,
@@ -163,9 +167,9 @@ struct AlertText: Equatable {
         case "security.exposedService", "security.exposedServiceRisky":
             let name = v("services") ?? "A sharing service", risky = g.key.hasSuffix("Risky")
             return t(name, "Open to your network", "\(name) is open to your network",
-                     what: "\(name) accepts connections from other devices" + (risky ? ". You are on Wi-Fi that is not secure, with no VPN." : " on your network."),
-                     matters: risky ? "Yes. Anyone nearby can try to connect." : "It is handy at home. On a network you do not trust, it is a way in.",
-                     step: risky ? "Turn it off, or turn on a VPN" : "Turn it off if you do not use it", "You find it in System Settings, under General, Sharing.")
+                     what: "\(name) accepts connections from other devices" + (risky ? ". You are on Wi-Fi that is not secure." : " on your network."),
+                     matters: risky ? "Yes. Anyone nearby can try to connect." + noShield : "It is handy at home. On a network you do not trust, it is a way in.",
+                     step: risky ? "Turn it off while you are here" : "Turn it off if you do not use it", "You find it in System Settings, under General, Sharing.")
 
         // MARK: Startup items, updates
         case "security.persistenceNew":
@@ -285,7 +289,12 @@ struct AlertText: Equatable {
                      step: "Nothing to do", "Hotels and offices do this to protect their guests.", fine: true)
         case "security.insecureWifi":
             let kind = v("security").map(AlertWords.lowerFirst)
-            return t("Wi-Fi is not secure", kind.map { "\(ssid), \($0)" } ?? ssid, what: "You are on \(ssid)\(kind.map { " (\($0))" } ?? "") and no VPN is on.",
+            let here = "You are on \(ssid)\(kind.map { " (\($0))" } ?? "")"
+            if v("vpn") == VPNUse.some.rawValue {
+                return t("Wi-Fi is not secure", kind.map { "\(ssid), \($0)" } ?? ssid, what: "\(here). Your VPN is on, but it carries only some traffic. Web pages go straight out over this Wi-Fi.",
+                         matters: "It can. Others on this Wi-Fi may be able to see traffic that is not encrypted.", step: "Send your web pages through a VPN too", "Many VPN apps have a setting for that. If yours does not, keep banking and passwords for a network you trust.")
+            }
+            return t("Wi-Fi is not secure", kind.map { "\(ssid), \($0)" } ?? ssid, what: "\(here) and no VPN is on.",
                      matters: "It can. Others on this Wi-Fi may be able to see traffic that is not encrypted.", step: "Turn on a VPN", "Or keep banking and passwords for a network you trust.")
         case "network.lan.gatewayMAC":
             if g.isSerious {
@@ -381,6 +390,9 @@ struct AlertText: Equatable {
             return t("\(ai) added a tool", tool, "\(ai) added a tool, \(tool)", what: screen ? "\(ai) can now see and control the screen with it." : "\(ai) can use it from now on.",
                      matters: "Not if you added it. A tool can read or change whatever it is connected to.", step: "Did you add \(tool)?", "If you did, allow it. If not, remove it in the settings of \(ai).")
 
+        case let k where k.hasPrefix("around."):
+            if let a = AroundText.alert(g, now: now, calendar: calendar) { return a }
+            fallthrough
         default:
             let copy = IncidentTemplates.render(lead)
             return t(AlertWords.plain(copy.title), IncidentTemplates.summary(templateKey: g.key, context: c).map(AlertWords.plain) ?? since, what: AlertWords.plain(copy.what), matters: copy.why.map(AlertWords.plain),
@@ -452,6 +464,10 @@ struct AlertText: Equatable {
             return [f("Error code", v("rawReason").map(AlertWords.plain)), f("Failed in", v("crashedIn")), f("Version", v("version"))].compactMap { $0 }
         case "security.connFlagged":
             return [f("Address", v("ip")), f("Place", v("place")), f("Listed as", v("tags"))].compactMap { $0 }
+        case "around.stranger":
+            return [f("Address", v("ip")), f("Hardware address", v("mac")), f("What it opened", v("service").map { AlertWords.upperFirst(AroundText.to($0)) })].compactMap { $0 }
+        case "around.flag":
+            return [f("Address", v("ip")), f("Hardware address", v("key") == "air" ? nil : v("id"))].compactMap { $0 }
         case "network.lan.newDevice":
             return [f("Address", v("ip")), f("Hardware address", v("mac"))].compactMap { $0 }
         case let k where k.hasPrefix("security.riskyNetwork"):
@@ -486,7 +502,8 @@ struct AlertText: Equatable {
 
 /// What a button under an alert does. The page carries it out.
 enum AlertAct: Equatable {
-    case quit, quitApp(String), allow, dismiss, remind, tomorrow, normal(String), quiet, ignoreMenu, showProcess, processes, memory, battery, disk, finder, report, reports, speedTest, networkSafety, ai, open(URL)
+    /// `flag` keeps a closer eye on a device.
+    case around(AroundWhere.Goal), flag(String), quit, quitApp(String), allow, dismiss, remind, tomorrow, normal(String), quiet, ignoreMenu, showProcess, processes, memory, battery, disk, finder, report, reports, speedTest, networkSafety, ai, open(URL)
 }
 
 struct AlertButton: Equatable, Identifiable {
@@ -527,6 +544,7 @@ struct AlertButton: Equatable, Identifiable {
         case "security.riskyNetwork.arp", "security.riskyNetwork.dns", "security.riskyNetwork.tls": out = [AlertButton(.networkSafety, "Open Network Safety", .main)] + settings(IncidentTemplates.wifiSettingsURL).map { AlertButton($0.act, $0.label) }
         case "security.insecureWifi": out = settings(IncidentTemplates.wifiSettingsURL)
         case "network.lan.gatewayMAC": out = g.isSerious ? settings(IncidentTemplates.wifiSettingsURL) : [AlertButton(.networkSafety, "Check this network", .main)]
+        case let k where k.hasPrefix("around."): out = AroundText.buttons(g)
         case "network.lan.newDevice": out = [AlertButton(.allow, "I know it", .main)]
         case "network.offline": out = settings(IncidentTemplates.wifiSettingsURL) + [AlertButton(.speedTest, "Test my network")]
         case let k where k == "network.degraded" || k.hasPrefix("network.degrade."): out = [test]
@@ -568,6 +586,9 @@ struct AlertButton: Equatable, Identifiable {
         case "event.crash": [dismiss, ignore]
         case "security.firewallOff": [day, dismiss, AlertButton(.allow, "Leave it off")]
         case "security.filevaultOff", "security.sipOff", "security.gatekeeperOff", "security.autoLoginOn", "security.guestOn", "security.exposedService", "battery.serviceNeeded", "battery.health", "disk.low", "disk.critical": [day, dismiss, ignore]
+        case "around.camera": [AlertButton(.allow, "Hide this for \(AlertWords.clip(c["ssid"] ?? "this network"))"), dismiss]
+        case "around.stranger", "around.tracker", "around.input", "around.flag": [hour, dismiss]
+        case "around.copy", "around.popups": [dismiss]
         case "network.lan.newDevice", "network.lan.gatewayMAC", "security.xprotectDetection", "network.guestsApart", "event.diskFailing": [dismiss]
         case "cpu.runaway": [hour, dismiss, AlertButton(.allow, "This is normal for \(AlertWords.clip(c["name"] ?? "it"))")]
         case "memory.warn", "memory.critical", "swap.heavy", "swap.severe", "cpu.sustained.watch", "cpu.sustained.issue", "thermal.serious", "thermal.critical":
@@ -626,6 +647,12 @@ enum AlertWords {
     static func icon(_ category: IncidentCategory, _ key: String) -> String {
         switch key {
         case "network.lan.newDevice", "network.lan.gatewayMAC": return "laptopcomputer.and.iphone"
+        case "around.stranger", "around.copy": return "laptopcomputer.and.iphone"
+        case "around.camera": return "web.camera"
+        case "around.flag": return "flag"
+        case "around.tracker": return "location.circle"
+        case "around.input": return "keyboard"
+        case "around.popups": return "wave.3.right"
         case "event.panic": return "arrow.triangle.2.circlepath"
         case "network.guestsApart": return "person"
         case "network.speedtest": return "gauge.with.needle"

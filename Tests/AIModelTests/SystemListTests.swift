@@ -49,4 +49,22 @@ final class SystemListTests: XCTestCase {
         let l = SystemList(on: q) { rows = $0.rows.count; if rows > 0 { got.fulfill() } }; q.async { l.run(every: 2) }
         wait(for: [got], timeout: 8); q.sync { l.stop() }; XCTAssertGreaterThan(rows, 0)
     }
+
+    private func running(every s: Int) -> [pid_t] {
+        var pids = [pid_t](repeating: 0, count: Int(proc_listallpids(nil, 0)) + 256); let n = Int(proc_listallpids(&pids, Int32(pids.count * 4)))
+        return pids.prefix(n).filter { ProcessTable.path($0) == "/usr/bin/nettop" && ProcessTable.arguments($0).contains("\(s)") }
+    }
+
+    /// Stopping it just after a start once left it running for good.
+    func testNeverLeavesTheToolRunning() {
+        let q = DispatchQueue(label: "t"), l = SystemList(on: q) { _ in }
+        for i in 0..<40 { q.sync { l.run(every: Double(8601 + i % 2)) }; usleep(UInt32(i % 8) * 700); if i % 3 == 0 { q.sync { l.stop() } } }
+        q.sync { l.stop() }; usleep(300_000); XCTAssertEqual(running(every: 8601) + running(every: 8602), [])
+        q.sync { l.run(every: 8603) }; usleep(300_000); XCTAssertEqual(running(every: 8603).count, 1); q.sync { l.stop() }; usleep(200_000); XCTAssertEqual(running(every: 8603), [])
+    }
+
+    func testClearsAwayOnlyItsOwnLeftovers() {
+        var w = SystemList.arguments(every: 5); XCTAssertTrue(SystemList.isLeftover(parent: 1, w)); XCTAssertFalse(SystemList.isLeftover(parent: 700, w), "someone still reads it")
+        w[10] = "interface"; XCTAssertTrue(SystemList.isLeftover(parent: 1, w)); XCTAssertFalse(SystemList.isLeftover(parent: 1, ["/usr/bin/nettop"]) || SystemList.isLeftover(parent: 1, []) || SystemList.isLeftover(parent: 1, ["nettop", "-n", "-x", "-L", "0", "-s", "5", "-t", "wifi", "-J", "interface"]))
+    }
 }

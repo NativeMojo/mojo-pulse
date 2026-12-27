@@ -56,7 +56,7 @@ private func geo(_ ip: String, _ d: [String: Any] = [:]) -> GeoInfo { GeoInfo(ip
     }
     @Test func lossNeverTopsAHundred() {
         let p = NetPlot.make(.loss, [s(0, 100), s(60, 100)], [], from: from, to: from.addingTimeInterval(300), points: 6, join: 60, start: "5 min ago", usual: nil)
-        #expect(p.top == 100 && p.topLabel == "100 %" && !p.isEmpty)
+        #expect(p.top == 100 && p.topLabel == "100%" && !p.isEmpty)
         #expect(NetPlot.make(.dns, [s(0, 10)], [], from: from, to: from.addingTimeInterval(300), points: 6, join: 60, start: "", usual: nil).isEmpty)
     }
 }
@@ -101,74 +101,6 @@ private func geo(_ ip: String, _ d: [String: Any] = [:]) -> GeoInfo { GeoInfo(ip
     @Test func dropsCoverSevenDays() {
         let d = NetDrops.make([Outage(start: now.addingTimeInterval(-60), end: nil, offline: true), Outage(start: at(2026, 12, 20), end: at(2026, 12, 20, 12, 10), offline: false), Outage(start: at(2026, 12, 1), end: at(2026, 12, 1, 13), offline: true)], now: now)
         #expect(d.items.count == 2 && d.total == 660)
-    }
-}
-
-@Suite struct DevicesReadingTests {
-    private func device(_ n: Int, name: String? = nil, vendor: String? = nil, first: Date, gateway: Bool = false, new: Bool = false, kind: MACKind = .global) -> LANDevice {
-        LANDevice(ip: "10.0.0.\(n)", mac: "02:00:00:00:00:\(n)", kind: kind, vendor: vendor, name: name, model: nil, services: [], isGateway: gateway, firstSeen: first, lastSeen: now, isNew: new, customName: nil)
-    }
-    @Test func saysWhenADeviceCameWithoutGuessing() {
-        let start = at(2026, 1, 5)
-        #expect(DevicesReading.seen(device(1, first: start), first: start, now: now) == "Always here")
-        #expect(DevicesReading.seen(device(1, first: at(2026, 3, 9)), first: start, now: now) == "Since March")
-        #expect(DevicesReading.seen(device(1, first: at(2025, 3, 9)), first: at(2024, 1, 1), now: now) == "Since March 2025")
-        #expect(DevicesReading.seen(device(1, first: at(2026, 12, 16)), first: start, now: now) == "Since Dec 16")
-        // A network first seen today has no "always" yet.
-        #expect(DevicesReading.seen(device(1, first: at(2026, 12, 23, 9)), first: at(2026, 12, 23, 9), now: now) == "Since today")
-    }
-    @Test("I know this moves a device out of New, on that network only")
-    func acknowledging() {
-        let d = device(9, first: now, new: true, kind: .randomized)
-        var r = DevicesReading(state: .ready, network: "Home", devices: [device(1, first: now, gateway: true), d], networkKey: "Home")
-        #expect(r.fresh.map(\.id) == [d.id] && r.subtitle == "2 on Home, 1 new")
-        r.known = [r.mark(d)]
-        #expect(r.fresh.isEmpty && r.settled.count == 2 && r.subtitle == "2 on Home")
-        r.networkKey = "Office"
-        #expect(r.fresh.count == 1)
-    }
-    @Test func aloneMeansOnlyTheRouter() {
-        #expect(DevicesReading(state: .ready, devices: [device(1, first: now, gateway: true)]).isAlone)
-        #expect(!DevicesReading(state: .looking).isAlone && !DevicesReading(state: .unreadable).isAlone)
-    }
-    @Test func namesAndMakers() {
-        #expect(DevicesReading.name(device(1, first: now, gateway: true)) == "Router")
-        #expect(DevicesReading.maker(device(2, first: now, kind: .randomized)) == "Hidden" && DevicesReading.maker(device(2, first: now)) == "Unknown")
-        let r = DevicesReading(state: .ready)
-        #expect(r.matching([device(1, name: "Printer", first: now), device(2, vendor: "Sony", first: now)], "sony").count == 1)
-    }
-    @Test func knownDevicesAreKept() {
-        let store = UserDefaults(suiteName: "NetworkPagesTests")!
-        defer { store.removePersistentDomain(forName: "NetworkPagesTests") }
-        #expect(KnownDevices.add("Home|a", store) == ["Home|a"])
-        #expect(KnownDevices.add("Home|b", store) == ["Home|a", "Home|b"] && KnownDevices.load(store).count == 2)
-    }
-}
-
-@Suite struct BluetoothReadingTests {
-    private func device(_ name: String?, rssi: Double, seen: TimeInterval = 0, _ change: (inout NearbyBluetoothDevice) -> Void = { _ in }) -> NearbyBluetoothDevice {
-        var d = NearbyBluetoothDevice(id: UUID()); d.name = name; d.rssi = rssi; d.firstSeen = now.addingTimeInterval(-240); d.lastSeen = now.addingTimeInterval(-seen); change(&d); return d
-    }
-    private func make(_ devices: [NearbyBluetoothDevice] = [], access: CBManagerAuthorization = .allowedAlways, denied: Bool = false, off: Bool = false, scanning: Bool = true, starting: Bool = false, connected: Set<String> = []) -> BluetoothReading {
-        BluetoothReading.make(access: access, denied: denied, poweredOff: off, scanning: scanning, starting: starting, devices: devices, connected: connected, now: now)
-    }
-    @Test func accessComesFirst() {
-        #expect(make(access: .notDetermined, scanning: false).state == .notAsked)
-        #expect(make(access: .denied).state == .denied && make(denied: true).state == .denied && make(off: true).state == .poweredOff)
-        #expect(make(scanning: false, starting: true).state == .starting && make(scanning: false).state == .stopped)
-    }
-    @Test func rowsReadLikeTheDesign() {
-        let r = make([device(nil, rssi: -90), device(nil, rssi: -70) { $0.findMyRole = .separatedTracker }, device("AirPods Pro", rssi: -40) { $0.isPairedToThisMac = true }, device("Living Room", rssi: -60) { $0.kind = .tv }], connected: ["airpods pro"])
-        #expect(r.items.map(\.name) == ["AirPods Pro", "Living Room", "Unnamed tracker", "Unnamed device"])
-        #expect(r.items.map(\.detail) == ["Yours, connected", "TV", "Seen for 4 min", "Seen for 4 min"])
-        #expect(r.items.map(\.range.pageWord) == ["Arm's reach", "Same room", "Nearby", "Far"])
-        #expect(r.subtitle == "4 devices nearby")
-    }
-    @Test("What went quiet leaves the list, but a stopped scan keeps its last picture")
-    func quietDevices() {
-        #expect(make([device("A", rssi: -50, seen: 90), device("B", rssi: -50)]).items.map(\.name) == ["B"])
-        let stopped = make([device("A", rssi: -50, seen: 600), device("B", rssi: -50, seen: 610)], scanning: false)
-        #expect(stopped.items.count == 2 && stopped.subtitle == "2 devices nearby, not scanning")
     }
 }
 

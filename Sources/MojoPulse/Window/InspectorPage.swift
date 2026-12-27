@@ -137,32 +137,46 @@ struct InspectorPage: View {
     }
 
     private var cpuCard: some View {
-        let series = whole ? model.cpuFamily : model.cpuTarget
-        return card("CPU", series.latest.map { Fmt.cpu($0.value) } ?? "Reading", whole ? "of one core, \(model.familyCount) \(model.familyCount == 1 ? "process" : "processes")" : "of one core, this process only", series, PK.down, least: 10)
+        let series = whole ? model.cpuFamily : model.cpuTarget, v = series.latest.map { Fmt.cpu($0.value) }
+        return card("CPU", v, series, PK.down, least: 10) { big(v); sub(whole ? "of one core, \(model.familyCount) \(model.familyCount == 1 ? "process" : "processes")" : "of one core, this process only") }
     }
     private var memoryCard: some View {
-        let series = whole ? model.memFamily : model.memTarget
-        return card("Memory", series.latest.map { Fmt.bytes(UInt64(max(0, $0.value))) } ?? "Reading", InspectorText.memoryTrend(series.samples), series, PK.up, least: 1)
+        let series = whole ? model.memFamily : model.memTarget, v = series.latest.map { Fmt.bytes(UInt64(max(0, $0.value))) }
+        return card("Memory", v, series, PK.up, least: 1) { big(v); sub(InspectorText.memoryTrend(series.samples)) }
     }
     private var networkCard: some View {
         let own = model.procRates[model.target.pid]
         let rate = whole ? model.netInRate.map { (down: $0, up: model.netOutRate ?? 0) } : own.map { (down: $0.inRate, up: $0.outRate) }
-        let series = whole ? InspectorText.sum(model.netIn, model.netOut) : model.netTarget
-        let sub = rate == nil && !whole && model.netInRate != nil ? "none of its own" : InspectorText.networkSub(rate, by: whole ? model.procRates : [:], target: model.target.pid)
-        return card("Network", rate.map { Fmt.rate($0.down + $0.up) } ?? (sub == "none of its own" ? "0 KB/s" : "Reading"), sub, series, PK.teal, least: 2048)
+        // Only another process of this app uses the network.
+        let none = rate == nil && !whole && model.netInRate != nil
+        return card("Network", rate.map { "\(Fmt.rate($0.down)) down, \(Fmt.rate($0.up)) up" }, whole ? model.netIn : model.netTarget, PK.down, up: whole ? model.netOut : model.netTargetUp, least: 2048) {
+            HStack(spacing: 6) { if rate != nil { arrow("arrow.down", 12.5, PK.down) }; big(rate.map { Fmt.rate($0.down) } ?? (none ? "0 KB/s" : nil)) }
+            if let rate { HStack(spacing: 5) { arrow("arrow.up", 9.5, PK.up); sub(Fmt.rate(rate.up)) } } else { sub(none ? "none of its own" : InspectorText.networkSub(nil, by: [:], target: model.target.pid)) }
+        }
+        .help(whole && rate != nil ? InspectorText.networkSub(rate, by: model.procRates, target: model.target.pid) : "")
     }
 
-    private func card(_ title: String, _ value: String, _ sub: String, _ series: MetricSeries, _ color: Color, least: Double) -> some View {
+    private func big(_ v: String?) -> some View {
+        let p = v.map(PerformanceText.split)
+        return HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Text(p?.0 ?? "Reading").font(.system(size: p == nil ? 17 : 22, weight: .semibold)).tracking(-0.6).monospacedDigit().foregroundStyle(p == nil ? PK.ink2 : PK.ink)
+            if let u = p?.1, !u.isEmpty { Text(u).font(.system(size: 13, weight: .semibold)).foregroundStyle(PK.ink2) }
+        }
+        .frame(height: 27)
+    }
+    private func sub(_ t: String) -> some View { Text(t).font(.system(size: 12)).monospacedDigit().foregroundStyle(PK.ink2).minimumScaleFactor(0.85).frame(height: 16) }
+    private func arrow(_ name: String, _ size: CGFloat, _ color: Color) -> some View { Image(systemName: name).font(.system(size: size, weight: .bold)).foregroundStyle(color) }
+
+    private func card(_ title: String, _ value: String?, _ series: MetricSeries, _ color: Color, up: MetricSeries? = nil, least: Double, @ViewBuilder words: () -> some View) -> some View {
         PKCard {
             VStack(alignment: .leading, spacing: 0) {
-                Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(PK.ink2).frame(height: 19)
-                Text(value).font(.system(size: 22, weight: .bold)).monospacedDigit().frame(height: 28)
-                Text(sub).font(.system(size: 12)).foregroundStyle(PK.ink2).minimumScaleFactor(0.85).frame(height: 18).padding(.bottom, 8)
-                InspectorLine(series: series, color: color, least: least).frame(height: 44)
+                Text(title).font(.system(size: 13, weight: .semibold)).frame(height: 17).padding(.bottom, 3)
+                words()
             }
-            .lineLimit(1).padding(.horizontal, 14).padding(.vertical, 12)
+            .lineLimit(1).padding(.horizontal, 14).padding(.top, 13)
+            LiveStrip(first: series.samples, second: up?.samples, color: color, least: least).frame(height: 52).padding(.top, 6)
         }
-        .accessibilityElement(children: .ignore).accessibilityLabel("\(title), \(value), \(sub)")
+        .accessibilityElement(children: .ignore).accessibilityLabel("\(title), \(value ?? "reading")")
     }
 
     // MARK: Processes
@@ -267,27 +281,4 @@ struct InspectorNote: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View { Text(text).font(.system(size: 12.5)).foregroundStyle(PK.ink2).padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading) }
-}
-
-/// The last 60 seconds as a small line, like `PKChart` without its frame.
-private struct InspectorLine: View {
-    let series: MetricSeries, color: Color, least: Double
-    var body: some View {
-        let now = Date(), values = ChartSlots.values(series.samples.map { .init($0.timestamp, $0.value) }, from: now.addingTimeInterval(-60), to: now, count: 30, bridge: 4)
-        let top = max((values.compactMap { $0 }.max() ?? 0) * 1.4, least)
-        Canvas { g, size in
-            var run: [CGPoint] = []
-            func draw() {
-                defer { run = [] }
-                guard run.count > 1, let first = run.first, let last = run.last else { return }
-                var p = Path(); p.addLines(run); g.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
-                p.addLine(to: CGPoint(x: last.x, y: size.height)); p.addLine(to: CGPoint(x: first.x, y: size.height)); p.closeSubpath(); g.fill(p, with: .color(color.opacity(0.14)))
-            }
-            for (i, v) in values.enumerated() {
-                guard let v else { draw(); continue }
-                run.append(CGPoint(x: size.width * CGFloat(i) / CGFloat(values.count - 1), y: size.height - CGFloat(min(1, max(0, v / top))) * (size.height - 2)))
-            }
-            draw()
-        }
-    }
 }

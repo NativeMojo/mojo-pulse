@@ -213,6 +213,9 @@ enum IncidentTemplates {
 
         // MARK: Security
 
+        case let k where k.hasPrefix("around."):
+            let t = AroundText.alert(AlertGroup(id: incident.signature, incidents: [incident]), now: Date(), calendar: .current)
+            return IncidentCopy(title: t?.title ?? "Something is around", what: t?.what ?? "", why: t?.matters, action: t.map { "\($0.step). \($0.why)" })
         case "ai.newPlace":
             return IncidentCopy(
                 title: "\(ctx["name"] ?? "An AI") is sending a lot of data",
@@ -262,7 +265,7 @@ enum IncidentTemplates {
             let sec = ctx["security"] ?? "no encryption"
             return IncidentCopy(
                 title: "Insecure Wi-Fi",
-                what: "You're on \(ssid) (\(sec)) and no VPN is active.",
+                what: "You're on \(ssid) (\(sec)) and \(ctx["vpn"] == VPNUse.some.rawValue ? "your VPN does not carry web traffic" : "no VPN is active").",
                 why: "Anyone else on this Wi-Fi can potentially see unencrypted traffic — passwords, cookies, browsing history.",
                 action: "Turn on a VPN, or stick to HTTPS sites and skip anything sensitive until you're on a trusted network.",
                 actionURL: wifiSettingsURL
@@ -445,9 +448,9 @@ enum IncidentTemplates {
             let services = ctx["services"] ?? "A remote-access service"
             return IncidentCopy(
                 title: "Remote access open on untrusted Wi-Fi",
-                what: "\(services) is accepting connections while you're on an insecure Wi-Fi network with no VPN.",
+                what: "\(services) is accepting connections while you're on an insecure Wi-Fi network.",
                 why: "On an open network, anyone nearby can attempt to reach these services directly.",
-                action: "Turn the service off in General → Sharing, or connect a VPN, until you're on a trusted network.",
+                action: "Turn the service off in General → Sharing until you're on a trusted network. A VPN does not stop others on the same Wi-Fi.",
                 actionURL: sharingURL
             )
 
@@ -761,6 +764,8 @@ enum IncidentTemplates {
         }
 
         switch key {
+        case let k where k.hasPrefix("around."):
+            return AroundText.past(k, c)?.sub
         case "ai.newPlace":
             return join(v("program"), v("place"))
         case "ai.newTool":

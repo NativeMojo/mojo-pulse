@@ -41,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var historyStore: HistoryStore?
     private var metricHistory: MetricHistoryStore?
     private var topHistory: TopHistory?
+    private var aroundWatch: AroundWatch?
     private var loginItem: LoginItem?
     private var settings: Settings?
     private var notifications: NotificationManager?
@@ -94,6 +95,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // (declared in Info.plist NSServices; no extension bundle needed).
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()
+        // Before anything is stored: has Pulse been here before?
+        let hadData = (try? Database.storageURL()).map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+        let welcome = WelcomeLog.read(.standard, hadData: hadData)
         // Storage is best-effort. Without it we lose persistence but the app
         // still functions, which is the right tradeoff for a menu bar tool
         // that shouldn't be blocked from starting by an I/O hiccup.
@@ -154,6 +158,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // new countries). Off by default — the toggle explains that enabling
         // it sends destination IPs to mojoverify for reputation checks.
         let connectionWatch = ConnectionWatcher(settings: settings)
+        // Who is on the same network and what is in the air, by listening only.
+        let bluetooth = BluetoothScanManager()
+        let around = AroundWatch(settings: settings, file: .standard(), scanner: bluetooth, arp: arp, wifi: wifi, system: system)
+        around.readChecks = { MacChecks.read(since: $0) }
+        self.aroundWatch = around
         self.connectionWatcher = connectionWatch
         // Speed Test engine: on-demand path diagnostic (never runs by itself).
         // App-side rather than window-side so a finished test always persists
@@ -236,7 +245,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             CrashDetector(),
             NewDeviceDetector(settings: settings),
             RiskyNetworkDetector(trust: networkTrust),
-            AIDetector()
+            AIDetector(),
+            AroundDetector(around)
         ]
 
         // Engine and aggregator. Persistence flows straight into SQLite when
@@ -268,10 +278,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         processes.keepsHistory = true
         processes.onSample = { [weak topHistory, weak system] in topHistory?.take($0, memory: system?.current.memoryUsedBytes ?? 0) }
 
-        // Notifications: ask once at launch, then mirror new incidents (red
-        // ones + anything security-related) to Notification Center / Watch.
+        // Notifications: mirror new incidents (red ones + anything
+        // security-related) to Notification Center / Watch. On a new Mac the
+        // welcome window says why first, and then has macOS ask.
         let notifications = NotificationManager(settings: settings)
-        notifications.requestAuthorization()
+        if !welcome.isNew { notifications.requestAuthorization() }
         engine.onIncidentOpened = { [weak notifications] incident in
             notifications?.handleIncidentOpened(incident)
         }
@@ -314,8 +325,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // across restarts, so a change that happened while Pulse was closed
         // surfaces on the next launch. Quiet by design: journal lines only,
         // never a banner.
-        let egressWatch = EgressWatch(database: db, vpnActive: { [weak wifi] in
-            wifi?.current.vpnActive ?? false
+        let egressWatch = EgressWatch(database: db, vpnProtects: { [weak wifi] in
+            wifi?.current.vpnProtects ?? false
         })
         egressWatch.onJournal = { [weak history] in history?.refresh() }
         info.onEgress = { [weak egressWatch] g in egressWatch?.observe(g) }
@@ -324,12 +335,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The sentinel's organic-load ("busy") tag averages the last minute
         // of tick samples from the history store — never one instant read.
         sentinel.metricHistory = metricHistory
-
-        // App Check's Downloads watcher: offer a trust report when a new
-        // quarantined app/installer/disk image lands, before it's opened.
-        // Its first directory read triggers macOS's one-time Downloads
-        // consent prompt — the gate the feature ships behind.
-        self.downloadsWatch = DownloadsWatch(settings: settings, notifications: notifications)
 
         // Pulse's own updates. It starts last, when it can say what it found.
         let updater = Updater()
@@ -348,7 +353,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Every other app's use of the network, kept in a file of its own.
         let net = NetMonitor(reader: ai.reader, store: try? NetStore(at: NetStore.url()), settings: settings, wifi: wifi, arp: arp, info: info)
         self.netMonitor = net
-        engine.onAllowed = { [weak ai] signature, yes in ai?.allowed(signature, yes) }
+        net.onTraffic = { [weak around] t in around?.take(minutes: t.minutes, apps: t.apps.mapValues { ($0.id.name, $0.path) }, now: Date()) }
+        around.onChange = { [weak aggregator] in aggregator?.forceTick() }
+        engine.onAllowed = { [weak ai, weak around] signature, yes in ai?.allowed(signature, yes); around?.allowed(signature, yes) }
         // What the network test wants to know about everything else on this Mac.
         speedTest.appUse = { [weak net] in net?.others() ?? [] }
         speedTest.watchApps = { [weak net] on in on ? net?.pageOpened() : net?.pageClosed() }
@@ -378,7 +385,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             networkSafety: networkSafety,
             networkTrust: networkTrust,
             notifications: notifications,
-            ai: ai, net: net, sharing: sharing, topHistory: topHistory
+            ai: ai, net: net, sharing: sharing, topHistory: topHistory, bluetooth: bluetooth, around: around, welcome: welcome
         )
 
         // Single composite reachability handler. ReachabilityMonitor has
@@ -422,17 +429,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // aggregator.start) is set before the first scan completes — same
         // ordering rationale as security/events above.
         arp.start()
+        around.start()
         // Connection watcher last, same rationale. Idles unless enabled.
         connectionWatch.start()
-        // Sentinel probes on its own 60 s loop; first cycle waits ~10 s so
-        // the collectors it reads (system, wifi, reachability) are warm.
-        sentinel.start()
         // Wi-Fi Safety background cadence: first evaluation ~30 s in (wifi
         // sampled by then), so a risky incident resumed from the last session
         // re-confirms inside its grace window — or clears honestly.
         networkSafety.startAutoRecheck()
         // Pulse closed itself for an update with its window open: open it again.
         if updater.start() { menuBarController?.openUpdate() }
+        // These two make macOS ask once, about Downloads and the local network. A
+        // new user answers the welcome window first.
+        menuBarController?.startWelcome { [weak self, weak sentinel] in
+            // App Check's Downloads watcher: offer a trust report when a new
+            // quarantined app/installer/disk image lands, before it's opened.
+            // Its first directory read is what makes macOS ask.
+            self?.downloadsWatch = DownloadsWatch(settings: settings, notifications: notifications)
+            // Sentinel probes on its own 60 s loop; first cycle waits ~10 s so
+            // the collectors it reads (system, wifi, reachability) are warm.
+            sentinel?.start()
+        }
     }
 
     /// Services entry point — Finder right-click → Services → "Check with
@@ -467,6 +483,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         securityCollector?.stop()
         systemEventsCollector?.stop()
         arpCollector?.stop()
+        aroundWatch?.stop()
         connectionWatcher?.stop()
         networkSentinel?.stop()
         downloadsWatch?.stop()

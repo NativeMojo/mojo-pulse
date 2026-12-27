@@ -157,6 +157,21 @@ final class MetricHistoryStore: ObservableObject {
         refreshHourTotals()
     }
 
+    #if DEBUG
+    /// Six made-up minutes with the jitter real readings have.
+    func previewFill(now: Date = Date()) {
+        var g = SystemRandomNumberGenerator(); func jitter(_ a: Double) -> Double { Double.random(in: -a...a, using: &g) }
+        (cpu, gpu, memoryUsed, netIn, netOut) = (MetricSeries(), MetricSeries(), MetricSeries(), MetricSeries(), MetricSeries())
+        for i in 0..<176 {
+            let t = now.addingTimeInterval(Double(i - 175) * 2), x = Double(i); func bump(_ at: Double, _ w: Double) -> Double { exp(-pow((x - at) / w, 2)) }
+            func put(_ s: inout MetricSeries, _ v: Double) { s.append(MetricSample(timestamp: t, value: max(0, v))) }
+            put(&cpu, 38 + 6 * sin(x / 14) + 38 * bump(76, 7) + 20 * bump(140, 6) + jitter(7)); put(&gpu, 6 + 3 * sin(x / 11) + 15 * bump(120, 6) + jitter(2))
+            put(&memoryUsed, (45 + 1.2 * sin(x / 30) + jitter(0.15)) * 1_073_741_824); put(&netIn, (0.45 + 0.2 * sin(x / 12) + 2.6 * bump(60, 6) + 1.4 * bump(132, 8) + jitter(0.25)) * 1_048_576)
+            put(&netOut, (0.18 + 0.05 * sin(x / 9) + 0.9 * bump(68, 5) + jitter(0.07)) * 1_048_576)
+        }
+    }
+    #endif
+
     func record(_ snapshot: SystemSnapshot, at timestamp: Date) {
         cpu.append(MetricSample(timestamp: timestamp, value: snapshot.cpuPercent))
         netIn.append(MetricSample(timestamp: timestamp, value: Double(snapshot.netBytesInPerSec)))

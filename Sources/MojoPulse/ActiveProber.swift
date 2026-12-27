@@ -28,6 +28,8 @@ struct ProbeResult: Sendable, Equatable {
     var osGuess: String?
     var startedAt: Date
     var finishedAt: Date?
+    /// Whether anything came back, even a "no". Silence means asleep or gone.
+    var answered = false
 }
 
 /// On-demand active device identification. The deliberate exception to Pulse's
@@ -67,20 +69,20 @@ final class ActiveProber {
     nonisolated private static let scanQueue = DispatchQueue(label: "pulse.probe.scan", attributes: .concurrent)
 
     /// Curated, low-noise, high-yield ports for the one-click Standard probe.
-    static let standardPorts: [UInt16] = [
+    nonisolated static let standardPorts: [UInt16] = [
         22, 23, 53, 80, 443, 139, 445, 548, 631, 9100, 5000, 5009,
         7000, 8008, 8009, 62078, 32400, 5900, 3389, 1883, 8123, 554, 8443, 8080
     ]
     /// Extra, noisier ports added by the opt-in Deep probe. Hard-capped (a fixed
     /// list, never a user-supplied range or a full sweep).
-    static let deepPorts: [UInt16] = standardPorts + [
+    nonisolated static let deepPorts: [UInt16] = standardPorts + [
         21, 25, 111, 143, 389, 515, 587, 1080, 1880, 1900, 2049, 3000, 3306,
         5060, 5222, 5223, 5357, 5432, 5555, 6379, 6466, 6467, 7001, 8000, 8081,
         8086, 8096, 8181, 8200, 8554, 8883, 8888, 8920, 9000, 9090, 9200, 9443,
-        10000, 27017, 32469, 37777, 49152, 51413
+        10000, 27017, 32469, 37777, 49152, 51413, 6668, 6053
     ]
     /// Ports we try a plaintext HTTP `GET /` banner on when open.
-    nonisolated private static let httpPorts: Set<UInt16> = [
+    nonisolated static let httpPorts: Set<UInt16> = [
         80, 631, 5000, 8000, 8008, 8080, 8081, 8086, 8096, 8123, 8888, 9000, 32400
     ]
 
@@ -130,12 +132,15 @@ final class ActiveProber {
             let opens = self.results[key]?.openPorts ?? []
             let hostname = await hostnameF
             let ttl = await ttlF
-            // Only the ambiguous "zero open ports" case needs the denial verdict;
+            // Only the ambiguous "nothing came back" case needs the denial verdict;
             // any successful connect already proves access was granted. Start the
             // mDNS browse ONLY then, and await it directly so nothing lingers in
             // the background after the probe finishes. It is cancellation-aware,
             // so closing the sheet (→ cancel → probeTask.cancel) stops it at once.
-            let denied = opens.isEmpty ? await self.verifyLocalNetworkDenied() : false
+            // A device that said "no" to one door proves it as well.
+            let refused = self.results[key]?.answered == true
+            if ttl != nil, gen == self.generation { self.results[key]?.answered = true }
+            let denied = opens.isEmpty && !refused ? await Self.isLocalNetworkDenied() : false
             killer.cancel()
             guard gen == self.generation, var r = self.results[key] else { return }
 
@@ -199,7 +204,7 @@ final class ActiveProber {
         // Pass 1 — find open ports (bounded fan-out), recording each immediately so
         // it appears in the UI as it's discovered; banners come in pass 2.
         let timeout: TimeInterval = tier == .deep ? 0.9 : 0.6
-        await withTaskGroup(of: (UInt16, Bool).self) { group in
+        await withTaskGroup(of: (UInt16, Reply).self) { group in
             var idx = 0
             func addNext() {
                 guard idx < ports.count else { return }
@@ -207,8 +212,9 @@ final class ActiveProber {
                 group.addTask { (p, await Self.checkPort(ip: ip, port: p, timeout: timeout)) }
             }
             for _ in 0..<min(Self.scanConcurrency, ports.count) { addNext() }
-            while let (port, open) = await group.next() {
-                if open, gen == self.generation { self.recordOpenPort(port: port, key: key, gen: gen) }
+            while let (port, reply) = await group.next() {
+                self.count(reply, key: key, gen: gen)
+                if reply == .open, gen == self.generation { self.recordOpenPort(port: port, key: key, gen: gen) }
                 addNext()
             }
         }
@@ -231,6 +237,13 @@ final class ActiveProber {
                 addNext()
             }
         }
+    }
+
+    /// One more door tried, open or not, so the page can show how far it is.
+    private func count(_ reply: Reply, key: String, gen: Int) {
+        guard gen == generation, var r = results[key], r.state == .running else { return }
+        r.portsTried += 1; if reply != .silent { r.answered = true }
+        results[key] = r; onChange?()
     }
 
     private func recordOpenPort(port: UInt16, key: String, gen: Int) {
@@ -261,7 +274,7 @@ final class ActiveProber {
     /// proves access works; the timeout (covering "granted but quiet network",
     /// and the one-time OS prompt latency) resolves to not-denied and lets the
     /// scan's own connects be the real test.
-    private nonisolated func verifyLocalNetworkDenied() async -> Bool {
+    nonisolated static func isLocalNetworkDenied() async -> Bool {
         // The browser is captured only by the local closures; `holder` bridges the
         // finish-once guard to the cancellation handler so task cancellation (the
         // sheet closing) resolves the continuation and tears the browser down at
@@ -316,27 +329,32 @@ final class ActiveProber {
         func tryFinish() -> Bool { lock.lock(); defer { lock.unlock() }; if done { return false }; done = true; return true }
     }
 
-    /// True if a TCP handshake to ip:port completes within `timeout`. A throwaway
+    /// What a door said: come in, no, or nothing at all.
+    enum Reply: Sendable { case open, closed, silent }
+
+    /// Whether a TCP handshake to ip:port completes within `timeout`. A throwaway
     /// connection, cancelled immediately on result (no payload, full-connect only).
-    nonisolated static func checkPort(ip: String, port: UInt16, timeout: TimeInterval) async -> Bool {
-        guard let nwPort = NWEndpoint.Port(rawValue: port) else { return false }
-        return await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+    nonisolated static func checkPort(ip: String, port: UInt16, timeout: TimeInterval) async -> Reply {
+        guard let nwPort = NWEndpoint.Port(rawValue: port) else { return .silent }
+        return await withCheckedContinuation { (cont: CheckedContinuation<Reply, Never>) in
             let params = NWParameters.tcp
             if let ipOpt = params.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options { ipOpt.version = .v4 }
             let conn = NWConnection(host: NWEndpoint.Host(ip), port: nwPort, using: params)
             let box = ResumeBox()
-            let finish: @Sendable (Bool) -> Void = { open in
-                if box.tryFinish() { conn.cancel(); cont.resume(returning: open) }
+            let finish: @Sendable (Reply) -> Void = { reply in
+                if box.tryFinish() { conn.cancel(); cont.resume(returning: reply) }
             }
             conn.stateUpdateHandler = { state in
                 switch state {
-                case .ready: finish(true)
-                case .failed, .cancelled, .waiting: finish(false)   // refused/unreachable/denied → closed
+                case .ready: finish(.open)
+                // Only the device itself can refuse. Everything else is no answer.
+                case .failed(let e), .waiting(let e): if case .posix(.ECONNREFUSED) = e { finish(.closed) } else { finish(.silent) }
+                case .cancelled: finish(.silent)
                 default: break
                 }
             }
             conn.start(queue: Self.scanQueue)
-            Self.scanQueue.asyncAfter(deadline: .now() + timeout) { finish(false) }
+            Self.scanQueue.asyncAfter(deadline: .now() + timeout) { finish(.silent) }
         }
     }
 
@@ -603,6 +621,8 @@ final class ActiveProber {
         case 1883, 8883: return "MQTT (smart-home)"
         case 8123: return "Home Assistant"
         case 1880: return "Node-RED (automation)"
+        case 6668: return "Tuya / Smart Life gadget"
+        case 6053: return "ESPHome gadget"
         case 554, 8554: return "Camera stream (RTSP)"
         case 37777: return "DVR / camera (Dahua)"
         case 8443: return "Web admin (HTTPS-alt)"

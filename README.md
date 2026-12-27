@@ -16,9 +16,10 @@
 
 Pulse is one quiet dot in your menu bar. It checks your Mac, your network and your AI tools all day, and only speaks up when something needs you.
 
-- **White:** nothing needs you. This is most days. With your VPN on it is green.
+- **Green:** nothing needs you. This is most days. You can make it white or black, like your other icons.
 - **Yellow:** something is worth a look when you have a minute.
 - **Red:** look now. Pulse tells you what is wrong and what to do.
+- **A ring around it:** your web pages go through a VPN.
 
 It is free and open source. No account, no ads, no tracking.
 

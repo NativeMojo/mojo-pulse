@@ -31,6 +31,14 @@ enum ChartSlots {
         return out
     }
 
+    /// The same, ending at the reading of right now, so the line and the number
+    /// beside it say the same.
+    static func values(_ points: [Point], now: Point, span: TimeInterval, count: Int, bridge: Int) -> [Double?] {
+        var out = values(points + [now], from: now.at.addingTimeInterval(-span), to: now.at, count: count, bridge: bridge)
+        if !out.isEmpty { out[out.count - 1] = now.value }
+        return out
+    }
+
     /// Whether there is enough to draw a line.
     static func drawable(_ values: [Double?]) -> Bool { zip(values, values.dropFirst()).contains { $0 != nil && $1 != nil } }
 

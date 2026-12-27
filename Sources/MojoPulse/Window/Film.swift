@@ -27,6 +27,9 @@ final class FilmWindow: NSWindow {
     override var isKeyWindow: Bool { true }
     override var isMainWindow: Bool { true }
     override var canBecomeKey: Bool { true }
+    /// Off the displays, yet drawn like a window in full view: charts that nobody
+    /// can see stand still.
+    override var occlusionState: NSWindow.OcclusionState { .visible }
     /// Shown far away from every display, so it never flashes up on someone's screen.
     func hideAway() { alphaValue = 0; orderFrontRegardless(); setFrameOrigin(NSPoint(x: -30000, y: -30000)); alphaValue = 1 }
     override func constrainFrameRect(_ r: NSRect, to screen: NSScreen?) -> NSRect { r }

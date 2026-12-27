@@ -54,6 +54,10 @@ import Foundation
             let key = String(k.dropFirst(4)).split(separator: "+"), all = ["name": "node", "process": "node", "app": "Notely", "pct": "38", "reasons": "unsigned, running from a hidden folder", "path": home + "/bin/tool", "ssid": "Cafe Wi-Fi", "net": "Home Wi-Fi", "from": "20", "to": "90", "mins": "12", "ip": "203.0.113.7", "who": "Unknown device", "place": "Germany", "freeGB": "9.2", "freePct": "2", "health": "71", "cycles": "940", "services": "Screen Sharing", "security": "Open", "rtt": "210", "delta": "140", "topProcess": "Docker (18 GB)", "count": "3", "gatewayIP": "192.168.1.1", "used": "30.1", "total": "32", "plugin": "XProtectRemediatorPirrit", "status": "Found and removed", "evidence": "The router and another device have the same hardware address."]
             s.engine.resume([make(String(key[0]), .security, key.count > 1 ? .issue : .watch, all, Date().addingTimeInterval(-14 * 60))])
         case "old", "oldserious": s.engine.resume(state == "old" ? board : board + [fake])
+        case "cafe", "cafenovpn":
+            // Open Wi-Fi, with a VPN that carries only some traffic or with none.
+            let open = make("security.insecureWifi", .security, .watch, ["ssid": "Cafe Guest", "security": "Open"].merging(state == "cafe" ? ["vpn": VPNUse.some.rawValue] : [:]) { $1 }, Date().addingTimeInterval(-6 * 60))
+            s.engine.resume([open]); router.alert = open.signature
         case "startup", "updates", "crash": s.engine.resume(board); router.alert = ["startup": startup[0], "updates": updates, "crash": crash][state]?.signature
         case "suspect":
             let odd = make("security.suspectProcess", .security, .watch, ["name": "python3.12", "signer": "Ad-hoc", "path": "/private/tmp/work/env/bin/python3.12", "cmd": "/private/tmp/work/env/bin/python3.12 \(home)/Projects/app/tools/watch.py --seconds 180", "script": home + "/Projects/app/tools/watch.py", "runBy": "claude ‹ iTerm2", "reasons": "no developer identity (ad-hoc signature), running from a temporary folder, first seen in the last day", "procs": "4", "exact_sig": "x"], Date().addingTimeInterval(-400))
@@ -69,6 +73,17 @@ import Foundation
             let b = PreviewFakes.charger(state == "charger" ? "losing" : state == "chargerbad" ? "almostempty" : "blind")!, f = b.fall!
             let i = make(f.isAlmostEmpty ? "battery.chargerCritical" : "battery.charger", .battery, f.isAlmostEmpty ? .issue : .watch, ChargerDetector.context(b, f, p, Date()), f.since)
             s.engine.resume(board.filter { $0.templateKey != "event.crash" } + [i]); router.alert = i.signature
+        case "around":
+            let (_, id) = AroundSamples.airMemory(tracker: true, added: true); var st = AroundSamples.strangers(AroundSamples.home(stranger: true))[0]; st.reach.until = Date()
+            let f: [AroundFinding] = [.tracker(.init(id: id, places: ["Corner Cafe", "Office", "Library Guest"], from: AroundSamples.today(9, 20), until: AroundSamples.now)), .stranger(st), .input(.init(address: "02-05", name: "BT Keyboard K380", types: true, at: AroundSamples.today(13, 12))),
+                                      .camera(.init(key: "Harbor Hotel Guest", network: "Harbor Hotel Guest", count: 1, maker: "Hikvision", at: AroundSamples.today(8, 0))), .copy(.init(key: "Home Wi-Fi", network: "Home Wi-Fi", name: "Printer", id: "x", maker: "Espressif", other: "HP", at: AroundSamples.today(7, 0))), .popups(at: AroundSamples.today(6, 0), count: 40)]
+            s.engine.resume(f.map(AroundDetector.incident)); router.alert = s.engine.activeIncidents.first { $0.templateKey == "around.tracker" }?.signature
+        case "flags", "flagused", "flagname", "flagair":
+            func one(_ what: AroundMemory.Flag.What, _ text: String?, _ t: Date, away: TimeInterval? = nil) -> AroundFinding { .flagged(.init(key: "Home Wi-Fi", network: "Home Wi-Fi", id: AroundSamples.gadget, name: "Espressif device", noun: "gadget", picture: "chip_w", ip: "192.168.1.90", event: .init(at: t, what: what, text: text, away: away))) }
+            let air = AroundFinding.Flagged(key: "air", id: "s", name: "Party Speaker", noun: "speaker", picture: "speaker_w", event: .init(at: AroundSamples.today(14, 35), what: .back, away: 7200))
+            let f = [one(.used, "File Sharing", AroundSamples.today(14, 40)), one(.back, nil, AroundSamples.today(13, 0), away: 3 * 86400), one(.name, "Hallway", AroundSamples.today(12, 0)), .flagged(air)]
+            s.engine.resume(f.map(AroundDetector.incident)); router.alert = s.engine.activeIncidents.first { $0.context["what"] == (state == "flagname" ? "name" : "used") }?.signature
+            if state == "flagair" { router.alert = s.engine.activeIncidents.first { $0.context["key"] == "air" }?.signature }
         case "many":
             let names = (1...120).map { "a-very-long-program-name-that-keeps-going-and-going-number-\($0)" }
             s.engine.resume(names.enumerated().map { make("cpu.runaway", .cpu, .watch, ["name": $1, "pct": "104", "launchedBy": "Visual Studio Code Insiders"], at(1, 9, $0 % 60)) } + (1...40).map { make("security.persistenceNew", .security, .watch, ["name": "com.example.tool-\($0)", "path": "/usr/bin/true"], at(2, 9, $0)) })

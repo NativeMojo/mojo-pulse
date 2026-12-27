@@ -77,6 +77,16 @@ final class LANBaselineStore {
         return mem[ssid]?.values.map(\.firstSeen).min()
     }
 
+    /// Everybody seen behind the same router, each with the first time, whatever the
+    /// network was called then. Includes this network itself.
+    func family(ssid: String) -> [String: Date] {
+        if let db { return (try? db.lanFamily(ssid: ssid)) ?? [:] }
+        let gates = Set((mem[ssid] ?? [:]).filter(\.value.isGateway).keys)
+        var out: [String: Date] = [:]
+        for (name, all) in mem where name == ssid || all.contains(where: { $0.value.isGateway && gates.contains($0.key) }) { for (mac, m) in all { out[mac] = min(out[mac] ?? m.firstSeen, m.firstSeen) } }
+        return out
+    }
+
     /// The most-recently-seen prior gateway MAC for this SSID that differs from
     /// the current one and was seen since `freshSince`. Non-nil means the router's
     /// hardware address changed recently; a benign swap stops matching once the
@@ -88,6 +98,9 @@ final class LANBaselineStore {
             .filter { $0.key != current && $0.value.isGateway && $0.value.lastSeen >= freshSince }
             .max(by: { $0.value.lastSeen < $1.value.lastSeen })?.key
     }
+
+    /// Everything about one network, for good.
+    func forget(ssid: String) { mem[ssid] = nil; try? db?.lanForget(ssid: ssid) }
 
     /// Drop devices not seen since `cutoff` so the table (and the in-memory
     /// fallback) don't grow without bound across every network ever joined.

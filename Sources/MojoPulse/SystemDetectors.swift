@@ -670,7 +670,7 @@ final class UpdateDetector: Detector {
 // MARK: - Insecure network
 
 /// Fires *watch* when the user is on a Wi-Fi network with no/broken
-/// encryption (open, WEP, WPA1) **and** there's no VPN tunnel up. The
+/// encryption (open, WEP, WPA1) **and** no VPN carries web traffic. The
 /// signature includes the SSID (or "unknown" if Location Services denied
 /// the lookup) so the user can mute coffee-shop networks individually:
 /// muting `security:insecureWifi:Starbucks_Free` doesn't silence the
@@ -688,7 +688,7 @@ final class InsecureNetworkDetector: Detector {
         let wifi = signals.wifi
         guard wifi.hasWiFiLink else { return nil }
         guard wifi.security.isInsecure else { return nil }
-        guard !wifi.vpnActive else { return nil }
+        guard !wifi.vpnProtects else { return nil }
 
         let ssidForSig = wifi.ssid ?? "unknown"
         let displaySSID = wifi.ssid ?? "this network"
@@ -700,7 +700,7 @@ final class InsecureNetworkDetector: Detector {
             context: [
                 "ssid": displaySSID,
                 "security": wifi.security.label
-            ],
+            ].merging(wifi.vpnActive ? ["vpn": wifi.vpn.rawValue] : [:]) { $1 },
             signature: "security:insecureWifi:\(ssidForSig):\(wifi.security.rawValue)",
             startedAt: signals.timestamp,
             // Coming and going from one café in a day is one thing to know.
@@ -715,7 +715,7 @@ final class InsecureNetworkDetector: Detector {
 /// signal on the current network — DNS hijacking, ARP spoofing, or TLS
 /// interception. This is the incident behind the popover header's "Leave this
 /// network": without it the verdict lived only in the header, so the menu bar
-/// stayed green (the VPN reward state) and nothing landed in Recent activity.
+/// stayed green and nothing landed in Recent activity.
 ///
 /// One incident per failing check kind, so "Always ignore" scopes to the
 /// false positive at hand (a VRRP router pair or a proxy-ARPing bridge that
@@ -768,7 +768,7 @@ final class RiskyNetworkDetector: MultiDetector {
                     context: [
                         "ssid": displaySSID,
                         "evidence": check.detail,
-                        "vpn": signals.wifi.vpnActive ? "on" : "off"
+                        "vpn": signals.wifi.vpnProtects ? "on" : "off"
                     ],
                     signature: "security:riskyNetwork:\(ssidForSig):\(check.kind.rawValue)",
                     startedAt: signals.timestamp

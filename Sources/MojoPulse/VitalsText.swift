@@ -17,22 +17,21 @@ enum StorageSize {
 
 /// The CPU row's one-line answer.
 enum CPURowAnswer {
-    /// Whole-Mac percentages, 0–100. The CPU line matches where the process
-    /// sampler starts watching closely, so a culprit is known by then.
+    /// Whole-Mac percentages, 0–100. Under `cpuQuiet` there is nothing to
+    /// explain; from `cpuBusy` the Mac is working hard.
+    static let cpuQuiet = 25.0
     static let cpuBusy = 50.0
     static let gpuBusy = 60.0
 
     static func text(cpuPercent: Double, gpuPercent: Double?, processes: ProcessSnapshot) -> String {
-        if cpuPercent >= cpuBusy {
-            // Both sides of this are in "percent of one core", unlike the
-            // whole-Mac figure above.
-            if let top = processes.topGroupsByCPU.first, processes.totalCPUPercent > 0,
-               top.cpuPercent > processes.totalCPUPercent / 2 {
-                return "mostly \(top.name)"
-            }
-            return "working hard"
+        let gpu = (gpuPercent ?? 0) >= gpuBusy
+        if cpuPercent < cpuQuiet || (gpu && cpuPercent < cpuBusy) { return gpu ? "GPU busy" : "quiet" }
+        // Both sides of this are in "percent of one core", unlike the
+        // whole-Mac figure above.
+        if let top = processes.topGroupsByCPU.first, processes.totalCPUPercent > 0,
+           top.cpuPercent > processes.totalCPUPercent / 2 {
+            return "mostly \(top.name)"
         }
-        guard let gpuPercent else { return "quiet" }
-        return gpuPercent >= gpuBusy ? "GPU busy" : "both quiet"
+        return cpuPercent >= cpuBusy ? "working hard" : "fairly busy"
     }
 }

@@ -31,6 +31,14 @@ final class ARPCollector: ObservableObject {
     private let settings: Settings
     private let wifi: WiFiCollector
     private let baseline: LANBaselineStore
+    /// For networks that are not the user's: gone when Pulse quits.
+    private let passing = LANBaselineStore(database: nil)
+    /// Whether the user called this network theirs. Nil when they did not say.
+    var isMine: (String) -> Bool? = { _ in nil }
+    /// A finished scan that got an answer, with the device it was for.
+    var onScan: ((String, AroundMemory.Scan) -> Void)?
+    /// Every reading, changed or not, so time spent here can be counted.
+    var onRead: ((LANSnapshot) -> Void)?
     private let interval: TimeInterval
     private let newWindow: TimeInterval = 3600   // a device reads as "new" for 1h
     private let gatewayFreshness: TimeInterval = 600  // a prior gateway unseen this long is "gone", not a change
@@ -46,7 +54,7 @@ final class ARPCollector: ObservableObject {
     private var lastDBPrune: Date = .distantPast
 
     /// Active Bonjour identity layer (opt-in via Settings.lanIdentifyEnabled).
-    private let identifier = BonjourIdentifier()
+    let identifier = BonjourIdentifier()
 
     /// On-demand active prober (opt-in via Settings.lanActiveProbeEnabled).
     private let prober = ActiveProber()
@@ -63,7 +71,10 @@ final class ARPCollector: ObservableObject {
         // it never wakes the detectors.
         prober.onChange = { [weak self] in
             guard let self else { return }
-            self.probeResults = self.prober.results
+            let before = self.probeResults; self.probeResults = self.prober.results
+            for (id, r) in self.probeResults where r.state == .done && r.answered && before[id]?.state == .running {
+                self.onScan?(id, .init(at: r.finishedAt ?? Date(), took: (r.finishedAt ?? Date()).timeIntervalSince(r.startedAt), tried: r.portsTried, open: r.openPorts.map { .init(port: $0.port, title: $0.banner) }))
+            }
         }
     }
 
@@ -102,17 +113,21 @@ final class ARPCollector: ObservableObject {
     /// Run an on-demand active probe of one device. Double-gated: does nothing
     /// unless both the LAN watch and the active-probe master switch are on. The
     /// consent flow is enforced by the UI; this is the engine entry point.
-    func probeDevice(_ device: LANDevice, tier: ProbeResult.Tier) {
-        // Triple-gated, enforced in the engine (not just the UI): master switch,
-        // and per-network consent. The UI collects consent; this refuses without it.
-        guard settings.lanWatchEnabled, settings.lanActiveProbeEnabled,
-              settings.hasAcceptedProbeConsent(forNetwork: current.networkKey) else { return }
+    /// False when it did not start.
+    @discardableResult func probeDevice(_ device: LANDevice, tier: ProbeResult.Tier) -> Bool {
+        // Gated in the engine (not just the UI): master switch, per-network consent,
+        // and only on a network the user called their own. Strangers are never scanned.
+        guard settings.lanWatchEnabled, settings.lanActiveProbeEnabled, isMine(current.networkKey) == true,
+              settings.hasAcceptedProbeConsent(forNetwork: current.networkKey) else { return false }
         let onLink = ActiveProber.resolverIsOnLink(gatewayIP: current.gatewayIP)
         prober.probe(device: device, tier: tier, resolverOnLink: onLink)
+        return true
     }
 
     /// Cancel any in-flight probe (e.g. the detail sheet was closed).
     func cancelProbe() { prober.cancel() }
+
+    var isProbing: Bool { probeResults.values.contains { $0.state == .running } }
 
     func probeResult(for device: LANDevice) -> ProbeResult? { probeResults[device.id] }
 
@@ -121,14 +136,14 @@ final class ARPCollector: ObservableObject {
     /// Set or clear a device's user-given name. Persisted by the baseline store,
     /// then folded into `current` in place so the inventory relabels instantly —
     /// WITHOUT firing `onChange`, so renaming never wakes the detector engine.
-    func setCustomName(_ name: String?, for device: LANDevice) {
-        baseline.setCustomName(name, mac: device.mac, kind: device.kind,
-                               networkKey: current.networkKey)
-        let resolved = baseline.customName(mac: device.mac, kind: device.kind,
-                                           networkKey: current.networkKey)
+    func setCustomName(_ name: String?, for device: LANDevice) { setCustomName(name, mac: device.mac, kind: device.kind, id: device.id) }
+    /// Also for a device that is not here right now.
+    func setCustomName(_ name: String?, mac: String, kind: MACKind, id: String) {
+        baseline.setCustomName(name, mac: mac, kind: kind, networkKey: current.networkKey)
+        let resolved = baseline.customName(mac: mac, kind: kind, networkKey: current.networkKey)
         var snap = current
         snap.devices = snap.devices.map { d in
-            guard d.id == device.id else { return d }
+            guard d.id == id else { return d }
             var copy = d; copy.customName = resolved; return copy
         }
         current = snap   // republishes to the view; no onChange → no detector tick
@@ -184,7 +199,7 @@ final class ARPCollector: ObservableObject {
         }
     }
 
-    private func ingest(arpOut: String, gatewayIP: String?, ssid: String?) {
+    func ingest(arpOut: String, gatewayIP: String?, ssid: String?) {
         let now = Date()
         // Per-network identity. SSID is nil on Ethernet or when Location is
         // denied, so fall back to the gateway IP rather than collapsing every
@@ -192,9 +207,10 @@ final class ARPCollector: ObservableObject {
         // office against the home baseline and fire a false gateway-MAC alarm.
         let key = ssid ?? gatewayIP.map { "net:\($0)" } ?? ""
         // A network change invalidates Bonjour identities learned on the old LAN.
+        // Before the first one there was no old LAN, and what was heard is from here.
         if key != lastNetworkKey {
+            if lastNetworkKey?.isEmpty == false { identifier.reset() }
             lastNetworkKey = key
-            identifier.reset()
             prober.reset()   // probe results from the old LAN can't carry over
         }
         // Expire stale Bonjour identities so a departed device's name can't stick
@@ -208,17 +224,26 @@ final class ARPCollector: ObservableObject {
         // When this network was first baselined (nil = never). A device is "new"
         // only if first seen AFTER this, so the very first scan of a network
         // primes silently instead of flagging everything that's already there.
-        let establishedAt = baseline.establishedAt(ssid: key)
+        let store = memory(for: key)
+        let establishedAt = store.establishedAt(ssid: key)
 
-        var devices: [LANDevice] = []
-        for line in arpOut.split(separator: "\n") {
-            guard let (ip, mac) = ARPCollector.parseARP(String(line)) else { continue }
+        // macOS lists this Mac in the same table, under its own address.
+        let (rows, own) = ARPCollector.others(arpOut, mine: ARPCollector.ownAddresses())
+        var devices: [LANDevice] = [], read: [(ip: String, mac: String, kind: MACKind, isGW: Bool, first: Date)] = []
+        for (ip, mac) in rows {
             let kind = ARPCollector.classify(mac)
             // Drop 224.x / mDNS group rows and unresolved (silent) ARP slots.
             if kind == .multicast || kind == .incomplete { continue }
             let isGW = (gatewayIP != nil && ip == gatewayIP)
-            let (firstSeen, _) = baseline.observe(
+            let (firstSeen, _) = store.observe(
                 ssid: key, mac: mac, ip: ip, isGateway: isGW, at: now)
+            read.append((ip, mac, kind, isGW, firstSeen))
+        }
+        // The router tells which older names this network had. Somebody known from
+        // then is not new, and has been here since then.
+        let family = establishedAt == nil && read.allSatisfy { !$0.isGW } ? [:] : store.family(ssid: key)
+        for (ip, mac, kind, isGW, here) in read {
+            let firstSeen = min(here, family[mac] ?? here)
             // New = appeared after the network was baselined and still inside the
             // window. Keying on the persisted firstSeen (not a one-shot insert
             // flag) keeps the card up for the whole window instead of vanishing
@@ -227,7 +252,7 @@ final class ARPCollector: ObservableObject {
             let isNew = !isGW
                 && (establishedAt.map { firstSeen > $0 } ?? false)
                 && now.timeIntervalSince(firstSeen) < newWindow
-            let identity = identifier.identity(forIP: ip)
+            let identity = identifier.identity(forIP: ip, mac: mac)
             devices.append(LANDevice(
                 ip: ip, mac: mac, kind: kind,
                 vendor: OUILookup.vendor(forMAC: mac, kind: kind),
@@ -243,7 +268,7 @@ final class ARPCollector: ObservableObject {
         // one-time benign router swap latches the alarm forever once the old box
         // stops answering ARP.
         let priorGW = gwMAC.flatMap {
-            baseline.priorGatewayMAC(ssid: key, current: $0,
+            store.priorGatewayMAC(ssid: key, current: $0,
                                      freshSince: now.addingTimeInterval(-gatewayFreshness))
         }
 
@@ -258,13 +283,38 @@ final class ARPCollector: ObservableObject {
             priorGatewayMAC: priorGW,
             discovery: settings.lanIdentifyEnabled
                 ? (identifier.denied ? .denied : .active)
-                : .off
+                : .off,
+            own: own
         )
         let changed = snapshot != current
         current = snapshot
         if !scannedOnce { scannedOnce = true }
+        onRead?(snapshot)
         if changed { onChange?() }
     }
+
+    /// Only the user's own networks go on the disk, and those an older Pulse already knew.
+    private func memory(for key: String) -> LANBaselineStore {
+        switch isMine(key) {
+        case true?: baseline
+        case false?: passing
+        case nil: baseline.establishedAt(ssid: key) != nil ? baseline : passing
+        }
+    }
+    /// When this network was first seen, wherever that is written down.
+    func since(_ key: String) -> Date? {
+        let m = memory(for: key), own = m.establishedAt(ssid: key)
+        return own.map { min($0, m.family(ssid: key).values.min() ?? $0) }
+    }
+    /// The user said whose network this is. What was only in memory is written down, or what was written down is gone.
+    func decided(_ key: String, mine: Bool) {
+        if mine { for d in current.devices where current.networkKey == key { _ = baseline.observe(ssid: key, mac: d.mac, ip: d.ip, isGateway: d.isGateway, at: d.firstSeen) } } else { baseline.forget(ssid: key) }
+        rescan()
+    }
+
+    #if DEBUG
+    func preview(_ s: LANSnapshot, probes: [String: ProbeResult] = [:]) { current = s; scannedOnce = true; probeResults = probes }
+    #endif
 
     // MARK: - Parsing / classification (pure, unit-testable)
 
@@ -295,6 +345,22 @@ final class ARPCollector: ObservableObject {
         }
         guard octets.count == 6 else { return (ip, "(incomplete)") }
         return (ip, octets.joined(separator: ":"))
+    }
+
+    /// Everybody in the table but this Mac, and the hardware addresses this Mac uses.
+    nonisolated static func others(_ arp: String, mine: Set<String>) -> (rows: [(ip: String, mac: String)], own: [String]) {
+        let all = arp.split(separator: "\n").compactMap { parseARP(String($0)) }
+        return (all.filter { !mine.contains($0.ip) }, Set(all.filter { mine.contains($0.ip) && $0.mac != "(incomplete)" }.map(\.mac)).sorted())
+    }
+    nonisolated static func ownAddresses() -> Set<String> {
+        var list: UnsafeMutablePointer<ifaddrs>?, out: Set<String> = []; guard getifaddrs(&list) == 0 else { return [] }; defer { freeifaddrs(list) }
+        var p = list
+        while let c = p {
+            p = c.pointee.ifa_next; guard let a = c.pointee.ifa_addr, a.pointee.sa_family == UInt8(AF_INET) else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(a, socklen_t(a.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 { out.insert(String(cString: host)) }
+        }
+        return out
     }
 
     /// The LAN gateway IP — found on the PHYSICAL interface (en*), not the

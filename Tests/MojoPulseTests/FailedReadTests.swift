@@ -123,6 +123,40 @@ private let ssh = ExposedService(name: "Remote Login (SSH)", port: 22)
         #expect(collector.lastScanAt == checked)
     }
 
+    private func switches(firewall: PostureState, _ at: Date = Date()) -> SwitchRead {
+        SwitchRead(fileVault: .ok, sip: .ok, gatekeeper: .ok, firewall: firewall, autoLogin: .ok, guestAccount: .ok, listeners: ([], []), at: at)
+    }
+
+    @Test("Turning the firewall on clears the warning without waiting for a scan")
+    func switchedOnInBetween() {
+        defer { cleanUp() }
+        collector.apply(switches(firewall: .ok)); #expect(collector.current == .empty)   // nothing to compare with yet
+        apply(scan(firewall: .problem, listeners: ([ssh], []), persistence: ["User LaunchAgents": [], "LaunchAgents": [item("a")], "LaunchDaemons": []]))
+        var told = 0; collector.onChange = { told += 1 }
+        collector.apply(switches(firewall: .ok))
+        #expect(collector.current.firewall == .ok && collector.current.exposedServices.isEmpty && told == 1)
+        collector.apply(switches(firewall: .unknown)); #expect(collector.current.firewall == .ok && told == 1)
+    }
+
+    @Test("A scan that began before the switch was flipped does not bring the warning back")
+    func aSlowScanKnowsLess() {
+        defer { cleanUp() }
+        let began = Date()
+        apply(scan(firewall: .problem))
+        collector.apply(switches(firewall: .ok, began + 1))
+        collector.apply(scan(firewall: .problem), baselineKeys: [], baselineSeeded: true, began: began)
+        #expect(collector.current.firewall == .ok)
+        collector.apply(scan(firewall: .problem), baselineKeys: [], baselineSeeded: true, began: began + 2)
+        #expect(collector.current.firewall == .problem, "turned off again since")
+    }
+
+    @Test("A look at the switches is quick enough to repeat")
+    func quickLook() {
+        let from = Date(), read = SecurityScanner.switches(), took = Date().timeIntervalSince(from)
+        print("LIVE switches \(Int(took * 1000)) ms, firewall \(read.firewall)")
+        #expect(read.firewall != .unknown && took < 3)
+    }
+
     @Test("A scan that lands after monitoring was switched off is dropped")
     func switchedOff() {
         defer { cleanUp() }

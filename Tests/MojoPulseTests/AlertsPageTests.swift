@@ -66,7 +66,7 @@ private let project = alert("security.unexpectedListener", ["process": "node", "
         #expect(app.what == "livekit-server accepts connections from other devices on this network, on 3 ports." && app.step == "Allow it if you use it")
         #expect(!app.why.contains("your own project"))
         let away = text(alert("security.unexpectedListener", ["process": "node", "project": "my-site", "away": "Cafe"]))
-        #expect(!away.isFine && away.step == "Stop it, or turn on a VPN" && away.matters!.hasPrefix("Yes"))
+        #expect(!away.isFine && away.step == "Stop it while you are here" && !away.why.contains("VPN") && away.matters!.hasPrefix("Yes"))
     }
 
     @Test func restartsReadAsDrawn() {
@@ -118,7 +118,7 @@ private let project = alert("security.unexpectedListener", ["process": "node", "
     }
 
     @Test func everyKindHasPlainWords() {
-        let keys = ["battery.charger", "battery.chargerCritical", "thermal.serious", "thermal.critical", "engine.neural", "network.offline", "network.degraded", "network.degrade.latency", "network.degrade.loss", "network.degrade.bloat", "network.degrade.gateway", "network.degrade.rough", "network.degrade.dns", "network.speedtest", "network.egress.change", "network.lan.newDevice", "network.lan.gatewayMAC", "network.connNewCountry",
+        let keys = ["around.stranger", "around.copy", "around.camera", "around.tracker", "around.input", "around.popups", "battery.charger", "battery.chargerCritical", "thermal.serious", "thermal.critical", "engine.neural", "network.offline", "network.degraded", "network.degrade.latency", "network.degrade.loss", "network.degrade.bloat", "network.degrade.gateway", "network.degrade.rough", "network.degrade.dns", "network.speedtest", "network.egress.change", "network.lan.newDevice", "network.lan.gatewayMAC", "network.connNewCountry",
                     "security.riskyNetwork.arp", "security.riskyNetwork.dns", "security.riskyNetwork.tls", "security.insecureWifi", "security.filevaultOff", "security.sipOff", "security.gatekeeperOff", "security.firewallOff", "security.autoLoginOn", "security.guestOn", "security.persistenceNew", "network.guestsApart", "security.unsignedApp", "security.suspectProcess", "security.impersonation", "security.connFlagged",
                     "security.unexpectedListener", "security.devServerExposed", "security.xprotectDetection", "security.exposedService", "security.exposedServiceRisky", "cpu.runaway", "cpu.sustained.watch", "cpu.sustained.issue", "memory.warn", "memory.critical", "swap.heavy", "swap.severe", "battery.low", "battery.critical", "battery.serviceNeeded", "battery.health", "disk.low", "disk.critical", "event.crash", "event.diskFailing", "event.panic", "system.updatesPending", "something.new"]
         let full = ["name": "tool", "process": "tool", "app": "Tool", "pct": "95", "reasons": "unsigned, running from a hidden folder", "path": "/tmp/tool", "title": "VPN — changed", "what": "Traffic — moved", "why": "It may — matter", "action": "Check — it", "detail": "A · B", "ssid": "Cafe", "net": "Cafe", "from": "20", "to": "90", "reason": "Couldn't launch — a library is missing"]

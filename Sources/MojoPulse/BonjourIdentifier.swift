@@ -11,6 +11,8 @@ struct DeviceIdentity: Sendable, Equatable {
     var model: String?
     var services: Set<String>
     var lastSeen: Date
+    /// The device that had the address when this was learned.
+    var mac: String? = nil
 }
 
 /// Active mDNS/Bonjour discovery. Browses a curated set of service types,
@@ -36,6 +38,10 @@ final class BonjourIdentifier {
 
     private var browsers: [NWBrowser] = []
     private var inFlight: Set<String> = []       // "name|type" currently resolving
+    /// What is announced right now, by "name|type": who said it, once that is known,
+    /// and how often Pulse looked for its address in vain.
+    private struct Heard { var parsed: Parsed, ip: String? = nil, tries = 0, asked = Date.distantPast }
+    private var heard: [String: Heard] = [:]
     /// Bumped on every start/stop/reset so a late resolve from a torn-down
     /// session is ignored instead of resurrecting cleared state.
     private var generation = 0
@@ -63,35 +69,50 @@ final class BonjourIdentifier {
         generation &+= 1
         browsers.forEach { $0.cancel() }
         browsers.removeAll()
-        inFlight.removeAll()
+        inFlight.removeAll(); heard.removeAll()
         let had = !identities.isEmpty || denied
         identities.removeAll()
         denied = false
         if had { onChange?() }
     }
 
-    /// Drop everything learned (e.g. on a network change) without tearing down
-    /// the browsers — they'll re-deliver the new network's services. The
-    /// generation bump makes any in-flight resolve from the old network a no-op.
+    /// Drop everything learned, on a network change. A running browser tells only what
+    /// is new, so new ones start and hear everybody again. The generation bump makes
+    /// any in-flight resolve from the old network a no-op.
     func reset() {
+        let runs = !browsers.isEmpty, was = denied
+        browsers.forEach { $0.cancel() }; browsers.removeAll()
         generation &+= 1
-        inFlight.removeAll()
+        inFlight.removeAll(); heard.removeAll()
         let had = !identities.isEmpty
         identities.removeAll()
+        if runs { start(); denied = was }
         if had { onChange?() }
     }
 
-    /// Evict identities not re-seen since `cutoff`, so a departed device's name
-    /// can't be stamped onto whatever later reuses its IP. Called from the
-    /// collector's scan loop.
-    func prune(olderThan cutoff: Date) {
-        let stale = identities.filter { $0.value.lastSeen < cutoff }.map(\.key)
+    /// Evict identities that nobody announces any more and that were not re-seen since
+    /// `cutoff`. Called from the collector's scan loop, so it also looks again for the
+    /// address of whoever did not answer, such as a speaker that was asleep.
+    func prune(olderThan cutoff: Date, now: Date = Date()) {
+        for (key, h) in heard where h.ip == nil && h.tries < 4 && now.timeIntervalSince(h.asked) > 120 && !browsers.isEmpty { resolveIfNeeded(h.parsed, key) }
+        let there = Set(heard.values.compactMap(\.ip))
+        let stale = identities.filter { $0.value.lastSeen < cutoff && !there.contains($0.key) }.map(\.key)
         guard !stale.isEmpty else { return }
         for ip in stale { identities.removeValue(forKey: ip) }
         onChange?()
     }
 
-    func identity(forIP ip: String) -> DeviceIdentity? { identities[ip] }
+    /// What was learned about an address, while the same device has it. When it goes to
+    /// another device, that one is asked itself.
+    func identity(forIP ip: String, mac: String) -> DeviceIdentity? {
+        guard let id = identities[ip] else { return nil }
+        if id.mac == nil { identities[ip]!.mac = mac } else if id.mac != mac {
+            identities[ip] = nil
+            for (key, h) in heard where h.ip == ip { heard[key]!.ip = nil; heard[key]!.tries = 0; heard[key]!.asked = .distantPast }
+            return nil
+        }
+        return id
+    }
 
     private func startBrowser(_ type: String) {
         let params = NWParameters()
@@ -139,7 +160,7 @@ final class BonjourIdentifier {
         if !denied { denied = true; onChange?() }
     }
 
-    private struct Parsed: Sendable {
+    struct Parsed: Sendable {
         let name: String
         let type: String
         let model: String?
@@ -156,14 +177,14 @@ final class BonjourIdentifier {
     private func handle(toResolve: [Parsed], removedKeys: [String]) {
         // A removed instance frees its key so a later re-advertise re-resolves
         // (the identity itself ages out via prune()).
-        for key in removedKeys { inFlight.remove(key) }
-        for p in toResolve { resolveIfNeeded(p) }
+        for key in removedKeys { gone(key) }
+        for p in toResolve { let key = "\(p.name)|\(p.type)"; heard[key] = Heard(parsed: p); resolveIfNeeded(p, key) }
     }
+    func gone(_ key: String) { inFlight.remove(key); heard[key] = nil }
 
-    private func resolveIfNeeded(_ p: Parsed) {
-        let key = "\(p.name)|\(p.type)"
+    private func resolveIfNeeded(_ p: Parsed, _ key: String) {
         guard !inFlight.contains(key) else { return }   // in-flight only — never sticky
-        inFlight.insert(key)
+        inFlight.insert(key); heard[key]?.tries += 1; heard[key]?.asked = Date()
         let gen = generation
         BonjourResolver.resolve(p.endpoint, queue: queue) { [weak self] ip in
             Task { @MainActor in
@@ -174,21 +195,24 @@ final class BonjourIdentifier {
         }
     }
 
-    private func merge(ip: String, parsed p: Parsed) {
+    func merge(ip: String, parsed p: Parsed, now: Date = Date()) {
+        let key = "\(p.name)|\(p.type)"
+        if heard[key] == nil { heard[key] = Heard(parsed: p) }; heard[key]!.ip = ip
         // A successful resolve proves Local Network access was granted — clear a
         // stale denial flag so the banner self-heals without a toggle cycle.
         let wasDenied = denied
         denied = false
 
         let old = identities[ip]
-        var id = old ?? DeviceIdentity(name: nil, model: nil, services: [], lastSeen: Date())
-        id.lastSeen = Date()
+        var id = old ?? DeviceIdentity(name: nil, model: nil, services: [], lastSeen: now)
+        id.lastSeen = now
         if let friendly = Self.friendlyType(p.type) { id.services.insert(friendly) }
         if id.model == nil, let m = p.model { id.model = m }
         // Prefer a real friendly instance name (AirPlay/Sonos/etc.) over a
         // hostname-ish one from _device-info; otherwise take the first non-empty.
-        let cleaned = Self.cleanName(p.name)
-        if !cleaned.isEmpty, id.name == nil || Self.carriesFriendlyName(p.type) {
+        // What it plays is a service, and never a name.
+        let cleaned = ["_spotify-connect._tcp", "_amzn-wplay._tcp"].contains(p.type) ? "" : Self.cleanName(p.name)
+        if !cleaned.isEmpty, !ServiceName.isOne(cleaned), id.name == nil || Self.carriesFriendlyName(p.type) {
             id.name = cleaned
         }
         identities[ip] = id
@@ -219,7 +243,7 @@ final class BonjourIdentifier {
 
     private nonisolated static func carriesFriendlyName(_ type: String) -> Bool {
         ["_airplay._tcp", "_raop._tcp", "_sonos._tcp",
-         "_googlecast._tcp", "_spotify-connect._tcp"].contains(type)
+         "_googlecast._tcp"].contains(type)
     }
 
     /// Coarse, human service category for display, or nil to hide (e.g. the
@@ -295,5 +319,14 @@ enum BonjourResolver {
         default:
             return nil   // IPv6 — not ARP-correlatable
         }
+    }
+}
+
+/// Words a device sends that say what it can do, not what it is called.
+enum ServiceName {
+    /// "SpotifyConnect", also as "SpotifyConnect #3" and "SpotifyConnect (2)".
+    static func isOne(_ s: String) -> Bool {
+        let n = s.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "." }
+        return n.hasPrefix("amzn.") || ["spotifyconnect", "spotify"].contains { n.hasPrefix($0) && n.dropFirst($0.count).allSatisfy(\.isNumber) }
     }
 }

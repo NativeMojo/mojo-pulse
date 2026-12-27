@@ -9,67 +9,50 @@ import Darwin
 /// Two distinct concerns live here intentionally:
 ///
 ///   1. Wi-Fi link state: SSID, encryption type, signal strength.
-///   2. VPN tunnel state: is *any* utun/ipsec/ppp interface up with a
-///      routable address.
+///   2. VPN state: is a tunnel up, and does web traffic really go through it.
 ///
 /// They live together because the *security posture* the user cares about is
-/// a function of both. "On open Wi-Fi" is fine if VPN is up; "on home WPA3"
+/// a function of both. "On open Wi-Fi" is fine if a VPN carries the web; "on home WPA3"
 /// is fine without VPN. The combined snapshot is what InsecureNetworkDetector
-/// (and the green-dot logic) reasons over.
+/// (and the ring in the menu bar) reasons over.
 @MainActor
 final class WiFiCollector: ObservableObject {
     @Published private(set) var current: WiFiSnapshot = .initial
 
-    /// Debounced "VPN is stably on" boolean. Some clients (Tailscale, corp
-    /// VPNs) churn `utun*` interfaces during reconnect handshakes — without
-    /// debounce the menu-bar dot would flicker green/default. We require the
-    /// VPN-active state to hold for `vpnDebounceSeconds` before publishing it.
-    @Published private(set) var stableVPNActive: Bool = false
+    /// Web traffic goes through a VPN, and has for a moment. Some clients
+    /// churn `utun*` interfaces while they connect, and the menu-bar dot must not
+    /// flicker with them. The moment it stops being true, this says so.
+    @Published private(set) var stableVPNProtects = false
 
     /// Called whenever the published snapshot or the debounced VPN state
     /// changes. MenuBarController hooks this to recolor the dot immediately
     /// rather than waiting for the next SwiftUI render cycle.
     var onChange: (() -> Void)?
 
-    private let vpnDebounceSeconds: TimeInterval = 15.0
-
-    /// When the *raw* VPN-active observation last differed from
-    /// `stableVPNActive`. We wait `vpnDebounceSeconds` past this before
-    /// flipping the stable value, so flapping doesn't propagate to the UI.
-    private var pendingVPNFlipSince: Date?
-    private var lastRawVPNActive: Bool = false
+    private let vpnSettleSeconds: TimeInterval = 5
+    private var protectedSince: Date?
+    private let vpnWatch = VPNWatch()
 
     private let cwClient = CWWiFiClient.shared()
 
     /// Take a fresh snapshot. Called by SignalAggregator on every tick.
     func sample(now: Date = Date()) {
         let wifi = readWiFi()
-        let vpn = readVPN()
+        let vpn = vpnWatch.use(tunnels(), .now(), now: now)
         let snapshot = WiFiSnapshot(
             interfaceName: wifi.interfaceName,
             ssid: wifi.ssid,
             security: wifi.security,
             rssi: wifi.rssi,
-            vpnActive: vpn.active,
-            vpnInterface: vpn.interface,
+            vpn: vpn.use,
+            vpnInterface: vpn.link,
             cable: (wifi.rssi != nil || wifi.ssid != nil) && GatewayFinder.mainLink().map { $0 != wifi.interfaceName } ?? false
         )
 
-        // Update debounced VPN state.
-        if vpn.active != lastRawVPNActive {
-            lastRawVPNActive = vpn.active
-            pendingVPNFlipSince = now
-        }
-        if vpn.active == stableVPNActive {
-            // Raw matches stable — clear pending.
-            pendingVPNFlipSince = nil
-        } else if let since = pendingVPNFlipSince,
-                  now.timeIntervalSince(since) >= vpnDebounceSeconds {
-            stableVPNActive = vpn.active
-            pendingVPNFlipSince = nil
-        }
-
-        let changed = snapshot != current
+        protectedSince = vpn.use == .web ? protectedSince ?? now : nil
+        let settled = protectedSince.map { now.timeIntervalSince($0) >= vpnSettleSeconds } ?? false
+        let changed = snapshot != current || settled != stableVPNProtects
+        if settled != stableVPNProtects { stableVPNProtects = settled }
         current = snapshot
         if changed {
             onChange?()
@@ -134,18 +117,19 @@ final class WiFiCollector: ObservableObject {
 
     // MARK: - VPN via getifaddrs
 
-    /// Walk the interface list looking for an active VPN-style tunnel:
+    /// Walk the interface list looking for active VPN-style tunnels:
     /// utun*/ipsec*/ppp*/tap*/wireguard*/tailscale*, up + running, with at
     /// least one non-link-local IPv4 or non-fe80 IPv6 address. The
     /// "non-link-local" filter rules out the utun interfaces macOS spins up
     /// for Continuity/AirDrop/Hotspot, which typically only have IPv6
     /// link-local addresses.
-    private func readVPN() -> (active: Bool, interface: String?) {
+    private func tunnels() -> [String] {
         var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&ifaddrPtr) == 0, let first = ifaddrPtr else {
-            return (false, nil)
+            return []
         }
         defer { freeifaddrs(ifaddrPtr) }
+        var found: [String] = []
 
         var ptr: UnsafeMutablePointer<ifaddrs>? = first
         while let cur = ptr {
@@ -168,9 +152,7 @@ final class WiFiCollector: ObservableObject {
                 memcpy(&v4, sa, MemoryLayout<sockaddr_in>.size)
                 let addr = UInt32(bigEndian: v4.sin_addr.s_addr)
                 let isLinkLocal = (addr & 0xFFFF0000) == 0xA9FE0000  // 169.254/16
-                if !isLinkLocal {
-                    return (true, name)
-                }
+                if !isLinkLocal, !found.contains(name) { found.append(name) }
             } else if family == AF_INET6 {
                 var v6 = sockaddr_in6()
                 memcpy(&v6, sa, MemoryLayout<sockaddr_in6>.size)
@@ -178,12 +160,10 @@ final class WiFiCollector: ObservableObject {
                 let firstByte = v6.sin6_addr.__u6_addr.__u6_addr8.0
                 let secondByte = v6.sin6_addr.__u6_addr.__u6_addr8.1
                 let isLinkLocal = firstByte == 0xFE && (secondByte & 0xC0) == 0x80
-                if !isLinkLocal {
-                    return (true, name)
-                }
+                if !isLinkLocal, !found.contains(name) { found.append(name) }
             }
         }
-        return (false, nil)
+        return found
     }
 
     private static func looksLikeVPNInterface(_ name: String) -> Bool {
@@ -201,7 +181,8 @@ struct WiFiSnapshot: Sendable, Equatable {
     let ssid: String?
     let security: WiFiSecurity
     let rssi: Int?
-    let vpnActive: Bool
+    let vpn: VPNUse
+    /// The VPN that carries web traffic, or any that is up.
     let vpnInterface: String?
     /// Wi-Fi is on, but a cable carries the traffic, as on many desks.
     var cable = false
@@ -211,7 +192,7 @@ struct WiFiSnapshot: Sendable, Equatable {
         ssid: nil,
         security: .unknown,
         rssi: nil,
-        vpnActive: false,
+        vpn: .none,
         vpnInterface: nil
     )
 
@@ -221,6 +202,11 @@ struct WiFiSnapshot: Sendable, Equatable {
     var hasWiFiLink: Bool {
         rssi != nil || ssid != nil
     }
+
+    /// Some VPN is connected. That alone protects nothing: see `vpnProtects`.
+    var vpnActive: Bool { vpn != .none }
+    /// Nobody on this network can read or change this Mac's web traffic.
+    var vpnProtects: Bool { vpn == .web }
 
     /// Wi-Fi is what this Mac reaches the internet over.
     var onWiFi: Bool { hasWiFiLink && !cable }
@@ -239,7 +225,7 @@ enum WiFiSecurity: String, Sendable {
 
     /// Encryption types that are either absent or considered broken at this
     /// point (open, WEP, WPA1). These warrant the InsecureNetworkDetector
-    /// firing when no VPN is up.
+    /// firing when no VPN carries web traffic.
     var isInsecure: Bool {
         switch self {
         case .none, .wep, .wpa: return true

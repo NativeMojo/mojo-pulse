@@ -31,7 +31,7 @@ import SwiftUI
     static func services(folder: String, database: String) async -> PulseServices {
         let db = try? Database.open(at: URL(fileURLWithPath: database))
         if let db { await GeoIPClient.shared.configure(database: db) }
-        let settings = Settings()
+        let settings = Settings(); settings.theme = .system
         let thermal = ThermalCollector(), reach = ReachabilityMonitor(database: db), system = SystemCollector(), wifi = WiFiCollector()
         let security = SecurityCollector(settings: settings), processes = ProcessCollector(settings: settings), events = SystemEventsCollector()
         let arp = ARPCollector(settings: settings, wifi: wifi, baseline: LANBaselineStore(database: db)), watch = ConnectionWatcher(settings: settings)
@@ -44,7 +44,7 @@ import SwiftUI
         let history = HistoryStore(database: db); history.loadsFullLog = true; history.refresh()
         sentinel.metricHistory = metrics
         let ai = AIMonitor(database: db, defaults: nil)
-        let s = PulseServices(engine: engine, networkInfo: info, history: history, metricHistory: metrics, loginItem: LoginItem(), wifi: wifi, system: system, security: security, processes: processes, arp: arp, settings: settings, updater: Updater(starting: false), database: db, notifications: notes, networkTrust: trust, networkSafety: safety, location: LocationAuthorizer(), peripherals: PeripheralBatteryCollector(metricHistory: metrics), speedTest: speed, sentinel: sentinel, bluetooth: BluetoothScanManager(), disk: DiskUsageModel(), ai: ai, net: NetMonitor(reader: ai.reader, store: try? NetStore(at: URL(fileURLWithPath: folder + "/network.sqlite3")), settings: settings, wifi: wifi, arp: arp, info: info, defaults: nil), sharing: SharePreviews.sharing(engine.memory, db), topHistory: TopHistory(database: db), saves: false)
+        let s = PulseServices(engine: engine, networkInfo: info, history: history, metricHistory: metrics, loginItem: LoginItem(), wifi: wifi, system: system, security: security, processes: processes, arp: arp, settings: settings, updater: Updater(starting: false), database: db, notifications: notes, networkTrust: trust, networkSafety: safety, location: LocationAuthorizer(), peripherals: PeripheralBatteryCollector(metricHistory: metrics), speedTest: speed, sentinel: sentinel, bluetooth: BluetoothScanManager(), disk: DiskUsageModel(), ai: ai, net: NetMonitor(reader: ai.reader, store: try? NetStore(at: URL(fileURLWithPath: folder + "/network.sqlite3")), settings: settings, wifi: wifi, arp: arp, info: info, defaults: nil), sharing: SharePreviews.sharing(engine.memory, db), topHistory: TopHistory(database: db), around: AroundWatch(settings: settings, file: nil, arp: arp, wifi: wifi, system: system), saves: false)
         // The page's own sampling, without the detectors: a preview must not raise alerts.
         thermal.start(); system.start(); security.start(); arp.start(); s.ai.start(); s.net.start()
         _ = (events, watch)
@@ -73,6 +73,11 @@ import SwiftUI
                 if parts[0] == "pin" {
                     let file = "\(folder)/pin-\(parts.count > 1 ? parts[1] : "")\(look == .darkAqua ? "-dark" : "").png"
                     await PinPreview.draw(parts.count > 1 ? parts[1] : "", s, router, look, to: file); print(file); continue
+                }
+                if parts[0] == "welcome" {
+                    let state = parts.count > 1 ? parts[1] : "first", file = "\(folder)/welcome-\(state)\(look == .darkAqua ? "-dark" : "").png"
+                    if await WelcomePreviews.draw(state, router, s, look, to: file) { print(file) } else { print("no welcome page called \(state)") }
+                    continue
                 }
                 if parts[0] == "menu" {
                     let state = parts.count > 1 ? parts[1] : ""
@@ -107,6 +112,7 @@ import SwiftUI
 /// States a page can be drawn in, beyond its normal one. Each page adds its own.
 @MainActor enum PreviewStates {
     static func apply(_ state: String, _ page: PulsePage, _ router: PulseRouter, _ s: PulseServices) async {
+        if let r = state.range(of: ".point") { await apply(String(state[..<r.lowerBound]), page, router, s); PreviewFakes.pointed = Double(state[r.upperBound...]).map { $0 / 100 } ?? 0.767; return }
         if page == .activity, !state.isEmpty { await NetSampleData.open(state, router, s); return }
         if await NetSamples.apply(state, page, router) { return }
         switch (page, state) {
@@ -132,6 +138,8 @@ import SwiftUI
         case (.processes, "inspect.tabsask"): PreviewFakes.tabs = (.ask, []); PreviewFakes.inspectorTab = .tabs; router.inspect = PreviewFakes.app(s)
         case (.processes, "inspect.tabsdenied"): PreviewFakes.tabs = (.denied, []); PreviewFakes.inspectorTab = .tabs; router.inspect = PreviewFakes.app(s)
         case (.processes, "inspect.more"): PreviewFakes.inspectorTab = .more; router.inspect = PreviewFakes.app(s)
+        case (.performance, "full"): s.metricHistory.previewFill()
+        case (.performance, "none"): PreviewFakes.fillWeek(nil); PreviewFakes.range = .minute
         case (.performance, "2h"): PreviewFakes.range = .minute
         case (.performance, "sample"): PreviewFakes.fillWeek(s.database); PreviewFakes.range = .hour
         case (.performance, "7d"): PreviewFakes.range = .hour
@@ -140,13 +148,16 @@ import SwiftUI
         case (.battery, "noaccess"): PreviewFakes.battery = .init(mac: s.system.current.battery, devices: [], access: .undetermined)
         case (.battery, "denied"): PreviewFakes.battery = .init(mac: s.system.current.battery, devices: [], access: .denied)
         case (.battery, "devices"): PreviewFakes.battery = PreviewFakes.fullBattery
+        case (.battery, "gap"):
+            PreviewFakes.battery = .init(mac: PreviewFakes.charger("losing"), devices: [], access: .granted)
+            PreviewFakes.batteryDay = PreviewFakes.chargerDay("losing").enumerated().filter { !(420..<610).contains($0.offset) }.map(\.element)
         case (.battery, let state) where PreviewFakes.charger(state) != nil:
             PreviewFakes.battery = .init(mac: PreviewFakes.charger(state), devices: [PeripheralBatteryDevice(id: "a", name: "AirPods Pro", symbol: "airpodspro", modelName: "AirPods Pro", components: [.init(label: "Left", percent: 71, isCharging: false), .init(label: "Right", percent: 64, isCharging: false), .init(label: "Case", percent: 93, isCharging: false)], updatedAt: nil, isEarbuds: true)], access: .granted)
             PreviewFakes.batteryDay = PreviewFakes.chargerDay(state)
         case (.thermal, "none"): PreviewFakes.thermal = .empty
         case (.thermal, "hour"):
             for m in 1...60 {
-                let c = 62 + 9 * sin(Double(m) / 9) + Double(m % 5)
+                let c = 58 + 4 * sin(Double(m) / 9) + Double(m % 3) + 40 * exp(-pow(Double(m - 17) / 2.6, 2)) + 27 * exp(-pow(Double(m - 40) / 3, 2))
                 try? s.database?.insertMetricRollup(metric: MetricHistoryStore.Key.temp, ts: Date().addingTimeInterval(Double(-m) * 60), min: c - 2, avg: c, max: c + 2)
             }
         case (.disk, "scanning"): s.disk.preview(.scanning, items: 412_806, bytes: 780_000_000_000)
@@ -160,6 +171,8 @@ import SwiftUI
         case (.settings, let state) where state.hasPrefix("share.") || state.hasPrefix("list."): SharePreviews.settings(state, router, s)
         case (.settings, let state) where state.hasPrefix("update"): UpdatePreviews.show(state.split(separator: ".").dropFirst().first.map(String.init) ?? "", s.updater)
         case (.settings, "blocked"): SettingsPage.previewPermission = .denied
+        case (.settings, "light"): s.settings.theme = .light
+        case (.settings, "dark"): s.settings.theme = .dark
         case (.settings, "ask"): SettingsPage.previewPermission = .notDetermined
         case (.settings, "get"): MyMaestro.previewInstalled = false
         case (.settings, "web"): MyMaestro.previewInstalled = false; MyMaestro.previewIntel = true

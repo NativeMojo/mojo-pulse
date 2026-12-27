@@ -35,13 +35,13 @@ final class EgressWatch {
     private let database: Database?
     /// Reads the *current* tunnel state at observe time — VPN context decides
     /// whether a VPN-looking exit is expected or an oddity.
-    private let vpnActive: () -> Bool
+    private let vpnProtects: () -> Bool
     /// Fired after a journal write so the Recent feed refreshes immediately.
     var onJournal: (() -> Void)?
 
-    init(database: Database?, vpnActive: @escaping () -> Bool) {
+    init(database: Database?, vpnProtects: @escaping () -> Bool) {
         self.database = database
-        self.vpnActive = vpnActive
+        self.vpnProtects = vpnProtects
     }
 
     /// Feed every fresh own-IP enrichment through here (NetworkInfo.onEgress).
@@ -70,7 +70,7 @@ final class EgressWatch {
     }
 
     private func classify(last: Baseline, new: Baseline, geo: GeoInfo) -> Entry? {
-        let vpnUp = vpnActive()
+        let vpnUp = vpnProtects()
         let place = new.city ?? new.countryName
         let who = new.carrier ?? "a new network"
 
@@ -94,7 +94,7 @@ final class EgressWatch {
             return Entry(
                 flavor: "odd", severity: .watch,
                 title: "Odd exit for this network",
-                what: "Your traffic reaches the internet through \(who) — a datacenter/proxy-type network — but no VPN is active on this Mac.",
+                what: "Your traffic reaches the internet through \(who) — a datacenter/proxy-type network — but your web traffic uses no VPN on this Mac.",
                 why: "Some networks route everyone through a proxy; a middlebox like that can observe traffic.",
                 action: "If you didn't set up a proxy or VPN here, be careful with anything sensitive on this network.",
                 detail: place)

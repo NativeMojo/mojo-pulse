@@ -24,7 +24,7 @@ struct NowStory: Equatable {
         var f = TestFacts(quick: true, wifi: r.onWiFi)
         f.link = air?.link ?? AirLink(rssi: r.signal); if f.link.rssi == nil { f.link.rssi = r.signal }
         if let air { f.sharing = air.link.channel.flatMap { c in air.link.band.map { Air.sharing(c, air.link.width ?? 20, $0, air.others) } }; f.free = Air.free(air); f.faster = air.faster }
-        f.cable = cable; f.vpn = r.vpn; f.usualDelay = r.usualMs
+        f.cable = cable; f.vpn = r.vpn == .web; f.usualDelay = r.usualMs
         let whole = live.internet ?? r.internetMs
         f.idle = StepDelay(router: live.router ?? r.routerMs, provider: live.provider, internet: whole)
         let router = f.idleRouter
@@ -86,9 +86,9 @@ struct NowStory: Equatable {
             return done(head(r.onWiFi ? "wifi" : "wifi.router", .watch, r.onWiFi ? "Your Wi-Fi is slowing you down" : "Your router is slow to answer", "Answers from your own router take \(PathText.ms(router ?? r.trouble?.to ?? 0))\(usual). Your provider is fine."))
         }
         if farSlow || kind == .loss || kind == .bloat {
-            d.problem = kind == .loss ? .loss : kind == .bloat ? .line : r.vpn ? .vpn : .provider; n[3].state = .slow
+            d.problem = kind == .loss ? .loss : kind == .bloat ? .line : r.vpn == .web ? .vpn : .provider; n[3].state = .slow
             let own = NetDoctor.tries(d, f, hints); tries = (kind == .bloat ? Array(own.dropFirst().prefix(1)) : Array(own.prefix(1))) + [test]
-            if farSlow { return done(head(r.vpn ? "shield" : "globe", .watch, r.vpn ? "Your VPN is slowing you down" : "Your provider is slow right now", "Your \(link) and router are fine. The internet takes \(PathText.ms(whole ?? 0)) to answer\(r.usualMs.map { ", usually \(NetText.ms($0))" } ?? "").")) }
+            if farSlow { return done(head(r.vpn == .web ? "shield" : "globe", .watch, r.vpn == .web ? "Your VPN is slowing you down" : "Your provider is slow right now", "Your \(link) and router are fine. The internet takes \(PathText.ms(whole ?? 0)) to answer\(r.usualMs.map { ", usually \(NetText.ms($0))" } ?? "").")) }
             return done(head(a.icon, .watch, a.title, a.text))
         }
         if kind == .dns { d.problem = .dns; tries = NetDoctor.tries(d, f, hints); return done(head("magnifyingglass", .watch, a.title, a.text)) }

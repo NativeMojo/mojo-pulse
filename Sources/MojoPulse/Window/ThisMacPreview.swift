@@ -10,13 +10,16 @@ import AppKit
     static var processRead = ProcessRead.live
     static var inspectorTab = InspectorPage.Tab.overview
     static var range = HistoryRange.live
+    /// Someone points at the charts here, as a share of their width.
+    static var pointed: Double?
+    static func moment(_ span: TimeInterval, end: Date) -> ChartMoment? { pointed.map { ChartMoment(at: end.addingTimeInterval(-span * (1 - $0)), end: end) } }
     static var hosts: [HostGroup]?
     static var tabs: (access: BrowserTabs.Access, tabs: [BrowserTab])?
     static var battery: Battery?
     static var batteryDay: [MetricRollupRow]?
     static var thermal: ThermalReadout?
 
-    static func clear() { processRead = .live; inspectorTab = .overview; range = .live; battery = nil; batteryDay = nil; thermal = nil; hosts = nil; tabs = nil; MyMaestro.previewInstalled = nil; MyMaestro.previewIntel = false; AIPreview.clear() }
+    static func clear() { processRead = .live; inspectorTab = .overview; range = .live; pointed = nil; battery = nil; batteryDay = nil; thermal = nil; hosts = nil; tabs = nil; MyMaestro.previewInstalled = nil; MyMaestro.previewIntel = false; AIPreview.clear() }
 
     /// A Mac at work, for the site's pictures.
     static let sampleProcesses: (rows: [ProcViewerRow], apps: Set<Int>) = {

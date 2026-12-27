@@ -61,6 +61,12 @@ final class MenuBarController: NSObject {
     private var pulseButtons: WindowButtons?
     private let router = PulseRouter()
     private lazy var services = makeServices()
+    /// The first start, and the one question to people who already have Pulse.
+    private var welcomeWindow: NSWindow?
+    private var welcomeButtons: WindowButtons?
+    private let welcomeLog: WelcomeLog
+    private lazy var welcome = WelcomeModel(host: WelcomeSettings(services), log: welcomeLog, defaults: .standard, onDisk: AppPlace.runsFromDisk)
+    private var afterWelcome: (() -> Void)?
     /// Whether the current page asked for the fast sampling tick.
     private var pulseWindowConsumingFastTick = false
 
@@ -73,7 +79,7 @@ final class MenuBarController: NSObject {
     // Owned here (not by the view) so windowWillClose can stop the radio even
     // though the window is kept alive across closes. Creating it is cheap and
     // does NOT touch the Bluetooth permission — that waits for the first Scan.
-    private let bluetoothScanner = BluetoothScanManager()
+    private let bluetoothScanner: BluetoothScanManager, around: AroundWatch
     private var safetyWindow: NSWindow?
     /// Owned here (not by the view) so the scanned disk tree survives window
     /// close/reopen within a session — reopening reuses it instead of rescanning.
@@ -139,9 +145,10 @@ final class MenuBarController: NSObject {
         networkSafety: NetworkSafetyModel,
         networkTrust: NetworkTrustStore,
         notifications: NotificationManager,
-        ai: AIMonitor, net: NetMonitor, sharing: OtherMacs, topHistory: TopHistory
+        ai: AIMonitor, net: NetMonitor, sharing: OtherMacs, topHistory: TopHistory, bluetooth: BluetoothScanManager, around: AroundWatch, welcome: WelcomeLog
     ) {
-        self.ai = ai; self.net = net; self.sharing = sharing; self.topHistory = topHistory
+        welcomeLog = welcome
+        self.ai = ai; self.net = net; self.sharing = sharing; self.topHistory = topHistory; bluetoothScanner = bluetooth; self.around = around
         self.engine = engine
         self.networkInfo = networkInfo
         self.history = history
@@ -175,13 +182,15 @@ final class MenuBarController: NSObject {
                 open: { [weak self] in self?.open($0) },
                 openAlert: { [weak self] incident in self?.open(.alerts) { $0.alert = incident.signature } },
                 openQuiet: { [weak self] in self?.open(.alerts) { $0.alert = AlertsPage.quiet } },
+                openAround: { [weak self] goal in self?.open(goal.page) { $0.around = AroundWhere(goal) } },
                 openTest: { [weak self] in self?.open(.network) { $0.overview.tab = .test } },
                 performance: { [weak self] kind in self?.open(.performance) { $0.metric = kind } },
                 topProcesses: { [weak self] in self?.open(.processes) },
                 share: { [weak self] in self?.showSharePicker() },
                 close: { [weak self] in self?.popover.performClose(nil) },
                 quit: { Self.confirmQuit() },
-                update: { [weak self] in self?.update($0) }
+                update: { [weak self] in self?.update($0) },
+                more: { [weak self] in self?.answerMore($0) }
             ))
         )
 
@@ -214,18 +223,27 @@ final class MenuBarController: NSObject {
         // without the user having to reopen anything.
         engine.onHistoryChange = { [weak self] in self?.history.refresh() }
 
-        // Redraw immediately when the user switches the menu-bar mark style.
-        settings.$menuBarIconStyle
+        // Redraw at once when the user picks another color for the calm dot.
+        settings.$calmDot
             .removeDuplicates()
             .afterChange()
             .sink { [weak self] _ in self?.render() }
+            .store(in: &cancellables)
+
+        // The popover hangs on the menu bar's button, so it needs telling too.
+        settings.$theme
+            .removeDuplicates()
+            .sink { [weak self] theme in
+                NSApp.appearance = theme.appearance
+                self?.popover.appearance = theme.appearance
+            }
             .store(in: &cancellables)
 
         // A VPN connect/disconnect swaps the public egress without necessarily
         // bouncing reachability — re-fetch the public IP (and its geo
         // enrichment) when the debounced VPN state flips, so the header's
         // "VPN verified" / carrier line tells the truth promptly.
-        wifi.$stableVPNActive
+        wifi.$stableVPNProtects
             .removeDuplicates()
             .dropFirst()
             .sink { [weak networkInfo] _ in
@@ -334,78 +352,23 @@ final class MenuBarController: NSObject {
     /// Called whenever the active incident list changes OR Wi-Fi/VPN state
     /// transitions (debounced inside WiFiCollector).
     ///
-    /// Color rule (severity always wins; green is the reward state):
-    ///
-    ///   any issue (red)        → red, regardless of VPN
-    ///   any watch (yellow)     → yellow, regardless of VPN
-    ///   nothing + VPN on       → green
-    ///   nothing + VPN off      → quiet gray
-    ///
-    /// The "VPN on" check uses the debounced `stableVPNActive` so brief
-    /// reconnect handshakes don't flicker the dot.
+    /// The color is about alerts and the ring about the VPN: see `MenuDot`. The
+    /// ring uses the settled `stableVPNProtects`, so a VPN that is still
+    /// connecting doesn't make it flicker.
     private func render() {
         guard let button = statusItem.button else { return }
 
         // What can wait does not color the menu bar.
         let topIncident = AlertGroup.make(engine.activeIncidents).first { $0.place < .time }?.lead
-        let severity = topIncident?.severity
         let label = topIncident?.category.shortLabel
 
-        let dotColor: NSColor
-        if let severity {
-            dotColor = Self.nsColor(for: severity)
-        } else if wifi.stableVPNActive {
-            dotColor = Self.greenColor
-        } else {
-            dotColor = Self.quietColor
-        }
-
-        // The all-clear, no-VPN state. We render this one as a *template* image
-        // so macOS tints it the default menu-bar color (white on a dark bar,
-        // black on a light one) — matching the other system menu items instead
-        // of a custom gray. Every other state carries a real severity/VPN color,
-        // so those stay non-template to preserve it.
-        let isQuiet = (severity == nil && !wifi.stableVPNActive)
-
-        // The color always carries severity. The *shape* is user-configurable;
-        // the dot uses a colored glyph (multicolor SF Symbols would be coerced
-        // to monochrome), the others use a custom non-template image so their
-        // color survives too.
-        switch settings.menuBarIconStyle {
-        case .dot:
-            if isQuiet {
-                button.image = Self.statusImage(style: .dot, color: dotColor, severity: severity, template: true)
-                button.imagePosition = .imageOnly
-                button.attributedTitle = NSAttributedString(string: "")
-            } else {
-                button.image = nil
-                button.imagePosition = .noImage
-                button.attributedTitle = Self.dotTitle(color: dotColor, label: label)
-            }
-        case .heartbeat, .ping:
-            button.image = Self.statusImage(style: settings.menuBarIconStyle, color: dotColor, severity: severity, template: isQuiet)
-            button.imagePosition = label == nil ? .imageOnly : .imageLeading
-            button.attributedTitle = label.map { Self.labelTitle($0) } ?? NSAttributedString(string: "")
-        }
+        let image = MenuDot(topIncident?.severity, protects: wifi.stableVPNProtects, calm: settings.calmDot).image
+        image.accessibilityDescription = "Mojo Pulse. " + says(topIncident)
+        button.image = image
+        button.imagePosition = label == nil ? .imageOnly : .imageLeading
+        button.attributedTitle = label.map { Self.labelTitle($0) } ?? NSAttributedString(string: "")
 
         button.toolTip = makeTooltip(topIncident: topIncident)
-    }
-
-    /// Colored U+25CF circle glyph + optional category label, as an attributed
-    /// title (the classic "dot" style).
-    private static func dotTitle(color: NSColor, label: String?) -> NSAttributedString {
-        let attributed = NSMutableAttributedString()
-        attributed.append(NSAttributedString(
-            string: "●",
-            attributes: [
-                .foregroundColor: color,
-                .font: NSFont.systemFont(ofSize: 11, weight: .bold)
-            ]
-        ))
-        if let label {
-            attributed.append(Self.labelTitle(label))
-        }
-        return attributed
     }
 
     /// The category label ("Sec", "CPU", …) shown to the right of an image mark.
@@ -419,89 +382,12 @@ final class MenuBarController: NSObject {
         )
     }
 
-    /// Draw the heartbeat / ping mark as a non-template (full-color) image so
-    /// the severity color is preserved in the menu bar. Visual weight scales
-    /// with urgency (`prominence`): calm and light when nothing's wrong, bold
-    /// and a touch larger when there's an issue — so it catches the eye exactly
-    /// when it needs to, without shouting the rest of the time.
-    private static func statusImage(style: MenuBarIconStyle, color: NSColor, severity: IncidentSeverity?, template: Bool = false) -> NSImage {
-        let prominence: CGFloat
-        switch severity {
-        case .issue: prominence = 1.0
-        case .watch: prominence = 0.55
-        default: prominence = 0.0
-        }
-
-        switch style {
-        case .heartbeat:
-            let w: CGFloat = 22, h: CGFloat = 16
-            let image = NSImage(size: NSSize(width: w, height: h))
-            image.lockFocus()
-            color.setStroke()
-            let midY = h / 2
-            let amp: CGFloat = 5 + 1.5 * prominence          // spike grows with urgency
-            let path = NSBezierPath()
-            path.lineWidth = 2.4 + 0.9 * prominence          // base 2.4 → 3.3 bold
-            path.lineCapStyle = .round
-            path.lineJoinStyle = .round
-            path.move(to: NSPoint(x: 1.5, y: midY))
-            path.line(to: NSPoint(x: 6, y: midY))
-            path.line(to: NSPoint(x: 9, y: midY + amp))
-            path.line(to: NSPoint(x: 12, y: midY - amp))
-            path.line(to: NSPoint(x: 14.5, y: midY + amp * 0.5))
-            path.line(to: NSPoint(x: 17, y: midY))
-            path.line(to: NSPoint(x: w - 1.5, y: midY))
-            path.stroke()
-            image.unlockFocus()
-            image.isTemplate = template
-            return image
-        case .ping:
-            let s: CGFloat = 15
-            let image = NSImage(size: NSSize(width: s, height: s))
-            image.lockFocus()
-            color.setStroke()
-            color.setFill()
-            let c = NSPoint(x: s / 2, y: s / 2)
-            let ring = NSBezierPath(ovalIn: NSRect(x: c.x - 6.5, y: c.y - 6.5, width: 13, height: 13))
-            ring.lineWidth = 1.6 + 0.8 * prominence
-            ring.stroke()
-            let r: CGFloat = 2.6 + 1.1 * prominence
-            NSBezierPath(ovalIn: NSRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)).fill()
-            image.unlockFocus()
-            image.isTemplate = template
-            return image
-        case .dot:
-            let s: CGFloat = 12
-            let image = NSImage(size: NSSize(width: s, height: s))
-            image.lockFocus()
-            color.setFill()
-            let r: CGFloat = 4 + 0.8 * prominence
-            NSBezierPath(ovalIn: NSRect(x: s / 2 - r, y: s / 2 - r, width: r * 2, height: r * 2)).fill()
-            image.unlockFocus()
-            image.isTemplate = template
-            return image
-        }
-    }
-
     /// Multi-line tooltip combining incident state + connection security.
     /// This is the "lookup" view of the menu bar dot — the dot color tells
     /// you "is anything wrong"; the tooltip tells you "what specifically".
     private func makeTooltip(topIncident: Incident?) -> String {
-        var lines: [String] = []
-        if let topIncident {
-            lines.append("\(topIncident.category.shortLabel): \(IncidentTemplates.render(topIncident).title)")
-        } else if wifi.stableVPNActive {
-            lines.append("All quiet · VPN active")
-        } else {
-            lines.append("All quiet")
-        }
-
+        var lines = [says(topIncident)]
         let snap = wifi.current
-        if snap.vpnActive, let iface = snap.vpnInterface {
-            lines.append("VPN: \(iface)")
-        } else if snap.vpnActive {
-            lines.append("VPN: active")
-        }
         if snap.hasWiFiLink {
             var wline = "Wi-Fi: \(snap.displaySSID()) (\(snap.security.label)"
             if let rssi = snap.rssi {
@@ -513,19 +399,8 @@ final class MenuBarController: NSObject {
         return "Mojo Pulse — " + lines.joined(separator: "\n")
     }
 
-    private static let quietColor = NSColor(red: 0.55, green: 0.60, blue: 0.65, alpha: 1.0)
-    private static let greenColor = NSColor(red: 0.30, green: 0.72, blue: 0.40, alpha: 1.0)
-
-    private static func nsColor(for severity: IncidentSeverity?) -> NSColor {
-        guard let severity else { return quietColor }
-        switch severity {
-        case .info:
-            return NSColor(red: 0.30, green: 0.58, blue: 0.95, alpha: 1.0)
-        case .watch:
-            return NSColor(red: 0.95, green: 0.65, blue: 0.10, alpha: 1.0)
-        case .issue:
-            return NSColor(red: 0.90, green: 0.30, blue: 0.25, alpha: 1.0)
-        }
+    private func says(_ alert: Incident?) -> String {
+        MenuDot.says(alert: alert.map { "\($0.category.shortLabel): \(IncidentTemplates.render($0).title)" }, vpn: wifi.current.vpn)
     }
 
     @objc private func togglePopover(_ sender: Any?) {
@@ -534,6 +409,7 @@ final class MenuBarController: NSObject {
             popover.performClose(sender)
         } else {
             home.opened(services)
+            Task { await countMore() }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
             closeMenuBarGapIfNeeded(button: button)
@@ -668,7 +544,7 @@ final class MenuBarController: NSObject {
         let s = PulseServices(engine: engine, networkInfo: networkInfo, history: history, metricHistory: metricHistory, loginItem: loginItem,
                               wifi: wifi, system: system, security: security, processes: processes, arp: arp, settings: settings, updater: updater,
                               database: database, notifications: notifications, networkTrust: networkTrust, networkSafety: networkSafety, location: locationAuth,
-                              peripherals: peripherals, speedTest: speedTest, sentinel: sentinel, bluetooth: bluetoothScanner, disk: diskModel, ai: ai, net: net, sharing: sharing, topHistory: topHistory)
+                              peripherals: peripherals, speedTest: speedTest, sentinel: sentinel, bluetooth: bluetoothScanner, disk: diskModel, ai: ai, net: net, sharing: sharing, topHistory: topHistory, around: around)
         s.openAbout = { [weak self] in self?.showAboutWindow() }
         s.pins.openPage = { [weak self] in self?.open($0, $1) }
         s.openIgnoredItems = { [weak self] in self?.showMutedItemsWindow() }
@@ -708,6 +584,46 @@ final class MenuBarController: NSObject {
         pulseButtons = WindowButtons(window)
         enter(page)
         present(window)
+    }
+
+    // MARK: The welcome window
+
+    /// Called once everything runs. `then` is for what makes macOS ask questions
+    /// of its own: that waits until this window has closed.
+    func startWelcome(then: @escaping () -> Void) {
+        guard welcome.page == .disk || welcome.log.opensWindow else { then(); Task { await countMore() }; return }
+        afterWelcome = then
+        Task { await showWelcome() }
+    }
+
+    private func showWelcome() async {
+        if let welcomeWindow { return present(welcomeWindow) }
+        await welcome.prepare()
+        if let welcomeWindow { return present(welcomeWindow) }   // asked for twice in a row
+        let hosting = NSHostingController(rootView: WelcomeView(s: services, model: welcome, close: { [weak self] in self?.welcomeWindow?.close() }, look: { [weak self] in self?.welcomeWindow?.close(); self?.open(.alerts) }))
+        hosting.sizingOptions = []
+        let window = NSWindow(contentViewController: hosting)
+        window.title = "Welcome to Mojo Pulse"
+        window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.setContentSize(WelcomeView.size)
+        window.center()
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.tabbingMode = .disallowed
+        welcomeWindow = window
+        welcomeButtons = WindowButtons(window)
+        present(window)
+    }
+
+    private func countMore() async { await welcome.refresh(); if home.more != welcome.card { home.more = welcome.card } }
+
+    private func answerMore(_ yes: Bool) {
+        guard yes else { welcome.close(); home.more = nil; return }
+        popover.performClose(nil)
+        Task { await showWelcome() }
     }
 
     func openUpdate() { open(.alerts) { $0.alert = AlertsPage.update } }
@@ -960,9 +876,16 @@ extension MenuBarController: NSWindowDelegate {
             // Never leave a test saturating the line with no UI watching it.
             speedTest.cancelAndReset()
             diskModel.windowClosed()   // nor a scan reading the disk
+            services.bluetooth.cancelProbe(); services.bluetooth.hold(false)   // nor the radio on
             // Tears the page down, which stops anything it was sampling.
             closing.contentViewController = nil
             pulseWindow = nil
+        } else if closing === welcomeWindow {
+            welcome.close()
+            closing.contentViewController = nil
+            welcomeWindow = nil; welcomeButtons = nil
+            Task { await countMore() }
+            afterWelcome?(); afterWelcome = nil
         } else if closing === aboutWindow {
             aboutWindow = nil
         } else if closing === malwareWindow {

@@ -264,7 +264,7 @@ import Testing
     @Test func oneSlowAnswerChangesNothing() { #expect(NowStory.make(base(), live: live(300, 305, 320, 1), names: names, usualRouter: 6).picture.head.title == "Working normally") }
     @Test func providerIsSlow() {
         let s = NowStory.make(base(), live: live(6, 150, 164), names: names, usualRouter: 6); #expect(s.picture.head.title == "Your provider is slow right now"); #expect(s.picture.nodes[3].state == .slow)
-        var r = base(); r.vpn = true; #expect(NowStory.make(r, live: live(6, nil, 164), names: names, usualRouter: 6).picture.head.title == "Your VPN is slowing you down")
+        var r = base(); r.vpn = .web; #expect(NowStory.make(r, live: live(6, nil, 164), names: names, usualRouter: 6).picture.head.title == "Your VPN is slowing you down")
     }
     @Test func offlineTellsWhoseProblemItIs() {
         var r = base(); r.offline = true; r.offlineSince = Date().addingTimeInterval(-720); r.router = .answers(6)
@@ -316,7 +316,7 @@ import Testing
     }
     @Test func theJournalWritesChangesOnce() throws {
         let db = try Database.open(at: FileManager.default.temporaryDirectory.appendingPathComponent("log-\(UUID()).sqlite3")), j = NetJournal(database: db)
-        func w(_ s: String?, _ r: Int?) -> WiFiSnapshot { WiFiSnapshot(interfaceName: "en0", ssid: s, security: .wpa3, rssi: r, vpnActive: false, vpnInterface: nil) }
+        func w(_ s: String?, _ r: Int?) -> WiFiSnapshot { WiFiSnapshot(interfaceName: "en0", ssid: s, security: .wpa3, rssi: r, vpn: .none, vpnInterface: nil) }
         for i in 0..<30 { j.note(w("Home", -50 - i % 2), wired: true, at: t0.addingTimeInterval(Double(i) * 5)) }; j.note(w(nil, nil), wired: true, at: t0.addingTimeInterval(200)); j.note(w(nil, nil), wired: false, at: t0.addingTimeInterval(205))
         #expect(try db.fetchNetLog().map(\.network) == ["Home", "ethernet"]); #expect(try db.fetchMetricRollups(metric: "wifi.rssi", since: .init(timeIntervalSince1970: 0)).count == 3)
     }

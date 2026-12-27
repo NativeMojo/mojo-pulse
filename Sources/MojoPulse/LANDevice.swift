@@ -72,6 +72,8 @@ struct LANSnapshot: Sendable, Equatable {
     /// current one — i.e. the router's hardware address changed. nil normally.
     var priorGatewayMAC: String?
     var discovery: DiscoveryState
+    /// This Mac's own hardware addresses here. It is nobody else's device.
+    var own: [String] = []
 
     static let empty = LANSnapshot(
         ssid: nil, networkKey: "", devices: [], gatewayIP: nil,

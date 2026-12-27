@@ -1,24 +1,5 @@
 import Foundation
 
-/// How Mojo Pulse draws its menu-bar mark. Color always encodes severity
-/// (quiet / VPN / watch / issue); this only changes the *shape*. The dot is the
-/// default.
-enum MenuBarIconStyle: String, CaseIterable, Identifiable, Sendable {
-    case heartbeat
-    case dot
-    case ping
-
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .heartbeat: return "Heartbeat"
-        case .dot: return "Dot"
-        case .ping: return "Ping"
-        }
-    }
-}
-
 /// User-tunable preferences. There is no settings *window* — these are the
 /// handful of toggles that live inline at the bottom of the popover, backed
 /// by UserDefaults so they survive restart. Kept deliberately tiny; if this
@@ -35,7 +16,8 @@ final class Settings: ObservableObject {
         static let notifications = "notifications.enabled"
         static let runawayAlerts = "process.runawayAlertsEnabled"
         static let developerMode = "process.developerMode"
-        static let menuBarIcon = "ui.menuBarIconStyle"
+        static let calmDot = "ui.calmDot"
+        static let theme = "ui.theme"
         static let geoLookup = "network.geoLookupEnabled"
         static let connectionAlerts = "network.connectionAlertsEnabled"
         static let sentinel = "network.sentinelEnabled"
@@ -44,9 +26,13 @@ final class Settings: ObservableObject {
         static let lanIdentify = "network.lanIdentifyEnabled"
         static let lanNewDeviceAlerts = "network.lanNewDeviceAlertsEnabled"
         static let lanActiveProbe = "network.lanActiveProbeEnabled"
+        static let airScan = "around.airScanAllowed"
+        static let gadgetKnocks = "around.gadgetKnocksAllowed"
         static let lanProbeConsentVersion = "network.lanProbeConsentVersion"
         static let lanProbeAckNetwork = "network.lanProbeAckNetwork"
+        static let lanProbeAckNetworks = "network.lanProbeAckNetworks"
         static let bluetoothInventory = "network.bluetoothInventoryEnabled"
+        static let bluetoothWatch = "network.bluetoothWatchEnabled"
         static let appCheckWatchDownloads = "appcheck.watchDownloads"
         static let appCheckWatchDesktop = "appcheck.watchDesktop"
     }
@@ -81,10 +67,14 @@ final class Settings: ObservableObject {
         didSet { defaults.set(developerMode, forKey: Key.developerMode); ProcessPosture.developerMode = developerMode }
     }
 
-    /// Which mark to draw in the menu bar. Purely cosmetic — color still encodes
-    /// severity in every style. Defaults to `.dot`.
-    @Published var menuBarIconStyle: MenuBarIconStyle {
-        didSet { defaults.set(menuBarIconStyle.rawValue, forKey: Key.menuBarIcon) }
+    /// The color of the dot while nothing needs the user. An alert always has its own.
+    @Published var calmDot: CalmDot {
+        didSet { defaults.set(calmDot.rawValue, forKey: Key.calmDot) }
+    }
+
+    /// Light, dark, or the same as the Mac.
+    @Published var theme: PulseTheme {
+        didSet { defaults.set(theme.rawValue, forKey: Key.theme) }
     }
 
     /// Whether the Network Activity tool may look up remote IPs (country, host,
@@ -166,11 +156,20 @@ final class Settings: ObservableObject {
     @Published var lanActiveProbeEnabled: Bool {
         didSet { defaults.set(lanActiveProbeEnabled, forKey: Key.lanActiveProbe) }
     }
+    /// The user said yes to connecting to one Bluetooth device to scan it.
+    @Published var airScanAllowed: Bool { didSet { defaults.set(airScanAllowed, forKey: Key.airScan) } }
+    /// The user said yes to asking one gadget every two seconds whether it is there.
+    @Published var gadgetKnocksAllowed: Bool { didSet { defaults.set(gadgetKnocksAllowed, forKey: Key.gadgetKnocks) } }
 
     /// Whether the Network Visibility panel lists the Bluetooth devices paired
     /// with this Mac. OFF by default: enumerating paired devices can prompt for
     /// Bluetooth access, so it's an explicit opt-in like the rest of the
     /// network-watch family. When off, the panel's Bluetooth section is hidden.
+    /// Listen for trackers that go along and for new keyboards. Off until the user
+    /// presses Start watching: macOS asks for Bluetooth then.
+    @Published var bluetoothWatchEnabled: Bool {
+        didSet { defaults.set(bluetoothWatchEnabled, forKey: Key.bluetoothWatch) }
+    }
     @Published var bluetoothInventoryEnabled: Bool {
         didSet { defaults.set(bluetoothInventoryEnabled, forKey: Key.bluetoothInventory) }
     }
@@ -182,13 +181,17 @@ final class Settings: ObservableObject {
     /// a coffee-shop or corporate LAN.
     func hasAcceptedProbeConsent(forNetwork networkKey: String) -> Bool {
         defaults.integer(forKey: Key.lanProbeConsentVersion) >= Settings.probeConsentVersion
-            && defaults.string(forKey: Key.lanProbeAckNetwork) == Settings.consentKey(for: networkKey)
+            && probeNetworks.contains(Settings.consentKey(for: networkKey))
     }
+
+    /// A yes on one network does not end the one given on another. Older versions kept one name.
+    private var probeNetworks: [String] { [defaults.string(forKey: Key.lanProbeAckNetwork) ?? ""].filter { !$0.isEmpty } + (defaults.stringArray(forKey: Key.lanProbeAckNetworks) ?? []) }
 
     /// Persist that the user accepted the probe warning for `networkKey`.
     func recordProbeConsent(forNetwork networkKey: String) {
+        let key = Settings.consentKey(for: networkKey), old = defaults.integer(forKey: Key.lanProbeConsentVersion) >= Settings.probeConsentVersion ? probeNetworks : []
         defaults.set(Settings.probeConsentVersion, forKey: Key.lanProbeConsentVersion)
-        defaults.set(Settings.consentKey(for: networkKey), forKey: Key.lanProbeAckNetwork)
+        defaults.set(Array((old.filter { $0 != key } + [key]).suffix(50)), forKey: Key.lanProbeAckNetworks)
     }
 
     /// Normalize the per-network consent key. SSID-less, gateway-less networks have
@@ -205,7 +208,8 @@ final class Settings: ObservableObject {
             Key.notifications: true,
             Key.runawayAlerts: true,
             Key.developerMode: true,
-            Key.menuBarIcon: MenuBarIconStyle.dot.rawValue,
+            Key.calmDot: CalmDot.green.rawValue,
+            Key.theme: PulseTheme.system.rawValue,
             Key.geoLookup: false,
             Key.connectionAlerts: false,
             Key.sentinel: true,
@@ -217,6 +221,7 @@ final class Settings: ObservableObject {
             Key.lanProbeConsentVersion: 0,
             Key.lanProbeAckNetwork: "",
             Key.bluetoothInventory: false,
+            Key.bluetoothWatch: false,
             Key.appCheckWatchDownloads: true,
             Key.appCheckWatchDesktop: false
         ])
@@ -227,8 +232,8 @@ final class Settings: ObservableObject {
         self.runawayAlertsEnabled = defaults.bool(forKey: Key.runawayAlerts)
         self.developerMode = defaults.bool(forKey: Key.developerMode)
         ProcessPosture.developerMode = defaults.bool(forKey: Key.developerMode)
-        self.menuBarIconStyle = MenuBarIconStyle(rawValue: defaults.string(forKey: Key.menuBarIcon) ?? "")
-            ?? .dot
+        self.calmDot = defaults.string(forKey: Key.calmDot).flatMap(CalmDot.init) ?? .green
+        self.theme = defaults.string(forKey: Key.theme).flatMap(PulseTheme.init) ?? .system
         self.geoLookupEnabled = defaults.bool(forKey: Key.geoLookup)
         self.connectionAlertsEnabled = defaults.bool(forKey: Key.connectionAlerts)
         self.appCheckWatchDownloads = defaults.bool(forKey: Key.appCheckWatchDownloads)
@@ -239,6 +244,9 @@ final class Settings: ObservableObject {
         self.lanIdentifyEnabled = defaults.bool(forKey: Key.lanIdentify)
         self.lanNewDeviceAlertsEnabled = defaults.bool(forKey: Key.lanNewDeviceAlerts)
         self.lanActiveProbeEnabled = defaults.bool(forKey: Key.lanActiveProbe)
+        self.airScanAllowed = defaults.bool(forKey: Key.airScan)
+        self.gadgetKnocksAllowed = defaults.bool(forKey: Key.gadgetKnocks)
         self.bluetoothInventoryEnabled = defaults.bool(forKey: Key.bluetoothInventory)
+        self.bluetoothWatchEnabled = defaults.bool(forKey: Key.bluetoothWatch)
     }
 }

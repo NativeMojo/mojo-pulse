@@ -188,6 +188,25 @@ extension PulseRouter {
     }
 }
 
+/// What the counts from other Macs have no part in.
+struct ShareSafe: View {
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            PKIcon("shield", size: 14).foregroundStyle(PK.blue)
+            (Text("Security alerts never use it.").fontWeight(.semibold) + Text(" Pulse decides about malware and fake apps on its own.").foregroundStyle(PK.ink2)).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 13).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading).background(PK.greenBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+/// One line under "Good to know".
+struct SharePoint: View {
+    let text: String, size: CGFloat
+    init(_ text: String, size: CGFloat = 12) { self.text = text; self.size = size }
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) { Circle().fill(PK.ink2).frame(width: 4, height: 4).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 2.5 }.accessibilityHidden(true); Text(text).font(.system(size: size)).foregroundStyle(PK.ink2).fixedSize(horizontal: false, vertical: true) }.padding(.leading, 4)
+    }
+}
+
 /// Asked over the whole window. Escape is always the answer that shares nothing new
 /// and deletes nothing.
 struct ShareAsk: View {
@@ -224,21 +243,15 @@ struct ShareAsk: View {
     private func words(_ t: String) -> some View { Text(t).foregroundStyle(PK.ink2).lineSpacing(2).fixedSize(horizontal: false, vertical: true) }
 
     @ViewBuilder private var start: some View {
-        HStack(spacing: 12) { ShareTile(size: 34); title("Let Pulse learn from other Macs?") }
-        words("Pulse already learns what is normal on this Mac. It can also learn from others that take part, so a new app causes fewer false alarms. In return, this Mac shares a few counts. There is no account.")
+        HStack(spacing: 12) { ShareTile(size: 34); title(ShareText.question) }
+        words(ShareText.about)
         ShareEdge()
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            PKIcon("shield", size: 14).foregroundStyle(PK.blue)
-            (Text("Security alerts never use it.").fontWeight(.semibold) + Text(" Pulse decides about malware and fake apps on its own.").foregroundStyle(PK.ink2)).fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, 13).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading).background(PK.greenBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        ShareSafe()
         VStack(alignment: .leading, spacing: 3) {
             Text("Good to know").font(.system(size: 13, weight: .semibold)).padding(.bottom, 1).accessibilityAddTraits(.isHeader)
-            ForEach(Self.know, id: \.self) { k in
-                HStack(alignment: .firstTextBaseline, spacing: 8) { Circle().fill(PK.ink2).frame(width: 4, height: 4).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 2.5 }.accessibilityHidden(true); Text(k).font(.system(size: 12)).foregroundStyle(PK.ink2).fixedSize(horizontal: false, vertical: true) }.padding(.leading, 4)
-            }
+            ForEach(ShareText.know, id: \.self) { SharePoint($0) }
         }
-        words("You can stop at any time, which deletes what this Mac sent.")
+        words(ShareText.stopping)
         HStack(spacing: 8) {
             Button("See the exact list") { router.question = nil; router.open(.settings) { $0.sharing = true } }.buttonStyle(.pk)
             Spacer(minLength: 0)
@@ -246,10 +259,6 @@ struct ShareAsk: View {
             Button("Turn on") { router.question = nil; sharing.turnOn() }.buttonStyle(.pkMain)
         }
     }
-    static let know = ["MojoVerify\u{2019}s servers log your internet address and the time, like any website. They do not log what was sent.",
-                       "For up to a day, staff who run the database could see which counts came from the same Mac. Backups can keep that longer.",
-                       "While few Macs take part, someone with that access might also guess which counts belong together."]
-
     @ViewBuilder private var stop: some View {
         title("Stop sharing and delete what this Mac sent?")
         words("MojoVerify deletes this Mac\u{2019}s key and every count it sent. Backups may keep a copy for longer.")

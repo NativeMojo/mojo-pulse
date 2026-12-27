@@ -62,6 +62,10 @@ struct PKIcon: View {
                 PulseLine().stroke(style: StrokeStyle(lineWidth: max(1.2, size / 11), lineCap: .round, lineJoin: .round)).frame(width: size * 0.75, height: size * 0.5)
             } else if name == "flow" {
                 FlowMark().stroke(style: StrokeStyle(lineWidth: max(1.2, size / 11), lineCap: .round, lineJoin: .round)).frame(width: size * 1.15, height: size)
+            } else if name == "gpu" {
+                GPUMark().stroke(style: StrokeStyle(lineWidth: max(1.2, size / 11), lineCap: .round, lineJoin: .round)).frame(width: size * 1.15, height: size * 0.83)
+            } else if name == "dome" {
+                DomeMark().stroke(style: StrokeStyle(lineWidth: max(1.2, size / 11), lineCap: .round, lineJoin: .round)).frame(width: size * 1.2, height: size * 0.72)
             } else if name == "macs" {
                 MacsMark().stroke(style: StrokeStyle(lineWidth: max(1.2, size / 11), lineCap: .round, lineJoin: .round)).frame(width: size * 1.19, height: size)
             } else {
@@ -73,6 +77,29 @@ struct PKIcon: View {
     }
 }
 
+/// The dome from the page "On your network".
+private struct DomeMark: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path(); let c = CGPoint(x: r.midX, y: r.maxY - r.height * 0.18), k = r.width / 2
+        p.addArc(center: c, radius: k, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+        p.addEllipse(in: CGRect(x: c.x - k, y: c.y - r.height * 0.18, width: 2 * k, height: r.height * 0.36))
+        p.move(to: CGPoint(x: c.x, y: c.y - k)); p.addQuadCurve(to: CGPoint(x: c.x - k * 0.42, y: c.y + r.height * 0.16), control: CGPoint(x: c.x - k * 0.46, y: c.y - k * 0.6))
+        p.move(to: CGPoint(x: c.x, y: c.y - k)); p.addQuadCurve(to: CGPoint(x: c.x + k * 0.42, y: c.y + r.height * 0.16), control: CGPoint(x: c.x + k * 0.46, y: c.y - k * 0.6))
+        return p
+    }
+}
+
+/// A graphics card: a board with its feet and two dots.
+private struct GPUMark: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path(); func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + x / 18 * r.width, y: r.minY + y / 13 * r.height) }
+        p.addRect(CGRect(origin: at(0, 0), size: CGSize(width: r.width, height: r.height * 10 / 13)))
+        for x in [4.0, 9] { p.move(to: at(x, 10)); p.addLine(to: at(x, 13)) }
+        for x in [5.5, 12.5] { p.move(to: at(x, 5)); p.addLine(to: at(x + 0.1, 5)) }
+        return p
+    }
+}
+
 private struct BluetoothMark: Shape {
     func path(in r: CGRect) -> Path {
         var p = Path(); func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + x * r.width, y: r.minY + y * r.height) }
@@ -81,7 +108,7 @@ private struct BluetoothMark: Shape {
     }
 }
 
-private struct PulseLine: Shape {
+struct PulseLine: Shape {
     func path(in r: CGRect) -> Path {
         var p = Path()
         p.addLines([(0, 6), (4, 6), (6.5, 0), (11, 12), (13.5, 6), (18, 6)].map { CGPoint(x: r.minX + $0.0 / 18 * r.width, y: r.minY + $0.1 / 12 * r.height) })
@@ -212,7 +239,7 @@ struct PKSearch: View {
     /// In the row under a page's title it looks like a field, not like a gap in the page.
     var tool = false
     init(_ prompt: String, text: Binding<String>, width: CGFloat = 220) { self.prompt = prompt; _text = text; self.width = width }
-    init(tool prompt: String, text: Binding<String>) { self.init(prompt, text: text, width: 250); tool = true }
+    init(tool prompt: String, text: Binding<String>, width: CGFloat = 250) { self.init(prompt, text: text, width: width); tool = true }
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: tool ? 10 : 8, style: .continuous)
         HStack(spacing: tool ? 8 : 6) {
@@ -254,16 +281,20 @@ private struct HaloSwitchStyle: ToggleStyle {
 
 struct PKSection<Content: View>: View {
     let title: String; var note: String
+    /// The note follows the title instead of standing at the far right.
+    var beside = false
     /// Goes to the full list behind this section.
     var link: (() -> Void)?
     @ViewBuilder var content: Content
-    init(_ title: String, note: String = "", link: (() -> Void)? = nil, @ViewBuilder content: () -> Content) { self.title = title; self.note = note; self.link = link; self.content = content() }
+    init(_ title: String, note: String = "", beside: Bool = false, link: (() -> Void)? = nil, @ViewBuilder content: () -> Content) { self.title = title; self.note = note; self.beside = beside; self.link = link; self.content = content() }
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(PK.ink).accessibilityAddTraits(.isHeader)
+                if beside, !note.isEmpty { Text(note).font(.system(size: 12)).monospacedDigit().foregroundStyle(PK.ink2).lineLimit(1) }
                 Spacer(minLength: 0)
-                if let link, !note.isEmpty { Button(action: link) { Text(note).font(.system(size: 12.5, weight: .medium)).foregroundStyle(PK.blue).contentShape(Rectangle()) }.buttonStyle(.plain) }
+                if beside { EmptyView() }
+                else if let link, !note.isEmpty { Button(action: link) { Text(note).font(.system(size: 12.5, weight: .medium)).foregroundStyle(PK.blue).contentShape(Rectangle()) }.buttonStyle(.plain) }
                 else if !note.isEmpty { Text(note).font(.system(size: 12)).foregroundStyle(PK.ink2) }
             }
             .padding(.horizontal, 2)
@@ -433,49 +464,8 @@ private struct PKShares: Layout {
     }
 }
 
-// MARK: - Charts
+// MARK: - Legends
 
-/// A line with a soft fill, the page's standard chart. `nil` values leave a gap.
-struct PKChart: View {
-    struct Series { let values: [Double?]; let color: Color; var fill = true; var flip = false
-        init(_ values: [Double?], _ color: Color, fill: Bool = true, flip: Bool = false) { self.values = values; self.color = color; self.fill = fill; self.flip = flip } }
-    let series: [Series]; let top: Double; var topLabel = ""; var ticks: [String] = ["5 min ago", "now"]; var height: CGFloat = 110; var dashed: Double?
-    /// Where zero sits, from the bottom: 0 for normal charts, 0.4 for a mirrored one.
-    var zero: CGFloat = 0
-    var body: some View {
-        PKCard {
-            VStack(alignment: .leading, spacing: 4) {
-                if !topLabel.isEmpty { Text(topLabel).font(.system(size: 11.5)).foregroundStyle(PK.ink3) }
-                Canvas { g, size in
-                    let base = size.height * (1 - zero)
-                    for s in series {
-                        let n = max(1, s.values.count - 1), room = s.flip ? size.height - base : base - 2
-                        var run: [CGPoint] = []
-                        func draw() {
-                            guard run.count > 1 else { run = []; return }
-                            var p = Path(); p.addLines(run); g.stroke(p, with: .color(s.color), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
-                            if s.fill { p.addLine(to: CGPoint(x: run.last!.x, y: base)); p.addLine(to: CGPoint(x: run[0].x, y: base)); p.closeSubpath(); g.fill(p, with: .color(s.color.opacity(0.14))) }
-                            run = []
-                        }
-                        for (i, v) in s.values.enumerated() {
-                            guard let v else { draw(); continue }
-                            let h = CGFloat(min(1, max(0, v / max(top, .leastNonzeroMagnitude)))) * room
-                            run.append(CGPoint(x: size.width * CGFloat(i) / CGFloat(n), y: s.flip ? base + h : base - h))
-                        }
-                        draw()
-                    }
-                    if zero > 0 { g.stroke(Path { $0.move(to: CGPoint(x: 0, y: base)); $0.addLine(to: CGPoint(x: size.width, y: base)) }, with: .color(PK.ink3), lineWidth: 1) }
-                    if let dashed { let y = base - CGFloat(min(1, dashed / max(top, .leastNonzeroMagnitude))) * (base - 2); g.stroke(Path { $0.move(to: CGPoint(x: 0, y: y)); $0.addLine(to: CGPoint(x: size.width, y: y)) }, with: .color(PK.ink3), style: StrokeStyle(lineWidth: 1, dash: [4, 4])) }
-                }
-                .frame(height: height)
-                Rectangle().fill(PK.line).frame(height: 1)
-                HStack { ForEach(ticks.indices, id: \.self) { i in if i > 0 { Spacer(minLength: 0) }; Text(ticks[i]) } }.font(.system(size: 11.5)).foregroundStyle(PK.ink3)
-            }
-            .padding(.horizontal, 14).padding(.vertical, 10)
-        }
-        .accessibilityElement(children: .ignore).accessibilityLabel(topLabel.isEmpty ? "Chart" : "Chart, top \(topLabel)")
-    }
-}
 struct PKLegend: View {
     let items: [(Color, String)]
     init(_ items: [(Color, String)]) { self.items = items }

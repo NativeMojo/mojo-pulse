@@ -251,7 +251,7 @@ enum ProviderReport {
         var l = ["Network test, \(at.formatted(date: .long, time: .shortened))"]
         if let provider { l.append("Provider: \(provider)") }
         l.append("Connected by: \(f.wifi ? "Wi-Fi\(f.link.band.map { ", \($0.name)" } ?? "")\(f.link.rssi.map { ", signal \($0) dBm" } ?? "")" : "cable\(f.cable.map { ", \(PathText.link(Double($0.now)))" } ?? "")")")
-        l.append("VPN: \(f.vpn ? "on" : "off")"); l.append("")
+        if f.vpn { l.append("VPN: on, everything goes through it") }; l.append("")
         l.append("What it found: \(story.head.title)"); l.append("")
         if !f.quick {
             l.append("Download: \(PathText.speed(f.downMbps))\(f.usualDown.map { " (usual \(PathText.speed($0)))" } ?? "")"); l.append("Upload: \(PathText.speed(f.upMbps))\(f.usualUp.map { " (usual \(PathText.speed($0)))" } ?? "")"); l.append("")
