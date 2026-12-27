@@ -9,10 +9,12 @@ import SwiftUI
 enum PageDrawing {
     #if DEBUG
     static let on = CommandLine.arguments.contains("--render") && !CommandLine.arguments.contains("moving")
+    /// Sample readings carry their own time, in films too.
+    static let sampled = on || CommandLine.arguments.contains("--film")
     /// Pictures a second in the moving scenes. Films want all of them.
     static let rate = CommandLine.arguments.contains("--film") ? 60.0 : 24
     #else
-    static let on = false
+    static let on = false, sampled = false
     static let rate = 24.0
     #endif
 }

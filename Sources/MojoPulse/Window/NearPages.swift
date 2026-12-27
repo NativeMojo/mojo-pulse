@@ -140,6 +140,13 @@ struct FindPage: View {
     @StateObject private var finder = AirFinder()
     @State private var width: CGFloat = 860
 
+    /// A picture with an example leaves the radio alone.
+    private var isDrawn: Bool {
+        #if DEBUG
+        if NetSamples.airHunt != nil { return true }
+        #endif
+        return PageDrawing.on
+    }
     private var hunt: AirHunt {
         #if DEBUG
         if let h = NetSamples.airHunt { return h }
@@ -159,8 +166,8 @@ struct FindPage: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .onAppear { if !PageDrawing.on { finder.start(read, hold: hold) } }
-        .onDisappear { if !PageDrawing.on { finder.stop(); hold(false) } }
+        .onAppear { if !isDrawn { finder.start(read, hold: hold) } }
+        .onDisappear { if !isDrawn { finder.stop(); hold(false) } }
     }
 
     private func stage(_ h: AirHunt, _ t: AirHuntText, _ wide: Bool) -> some View {

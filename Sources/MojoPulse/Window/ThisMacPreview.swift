@@ -18,6 +18,7 @@ import AppKit
     static var battery: Battery?
     static var batteryDay: [MetricRollupRow]?
     static var thermal: ThermalReadout?
+    static var engines: EngineSnapshot?
 
     static func clear() { processRead = .live; inspectorTab = .overview; range = .live; pointed = nil; battery = nil; batteryDay = nil; thermal = nil; hosts = nil; tabs = nil; MyMaestro.previewInstalled = nil; MyMaestro.previewIntel = false; AIPreview.clear() }
 

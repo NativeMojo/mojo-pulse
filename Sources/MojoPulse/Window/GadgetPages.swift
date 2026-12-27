@@ -171,7 +171,7 @@ struct HeartTrace: View {
     let hunt: Hunt, count: Int
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        let paused = still || PageDrawing.on || ![.here, .slow, .gone, .waits].contains(hunt.step)
+        let paused = still || PageDrawing.sampled || ![.here, .slow, .gone, .waits].contains(hunt.step)
         TimelineView(.animation(minimumInterval: 1 / PageDrawing.rate, paused: paused)) { t in
             Canvas { c, s in draw(&c, s, paused ? hunt.beats.last?.at ?? Date() : t.date) }
         }

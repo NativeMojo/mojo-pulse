@@ -156,6 +156,7 @@ import SwiftUI
             PreviewFakes.batteryDay = PreviewFakes.chargerDay(state)
         case (.thermal, "none"): PreviewFakes.thermal = .empty
         case (.thermal, "hour"):
+            PreviewFakes.engines = EngineSnapshot(gpuUtilPercent: 12, rendererPercent: 12, tilerPercent: 4, cpuWatts: 9.1, gpuWatts: 1.2, aneWatts: 0.1, mediaWatts: 0, dramWatts: 1.3, displayWatts: 0.6, otherWatts: 0.4, neuralActive: false, mediaActive: false, neuralActiveSince: nil, mediaActiveSince: nil)
             for m in 1...60 {
                 let c = 58 + 4 * sin(Double(m) / 9) + Double(m % 3) + 40 * exp(-pow(Double(m - 17) / 2.6, 2)) + 27 * exp(-pow(Double(m - 40) / 3, 2))
                 try? s.database?.insertMetricRollup(metric: MetricHistoryStore.Key.temp, ts: Date().addingTimeInterval(Double(-m) * 60), min: c - 2, avg: c, max: c + 2)

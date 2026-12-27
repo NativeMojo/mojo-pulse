@@ -62,7 +62,12 @@ struct ThermalPage: View {
     }
 
     private var heat: some View {
-        let e = model.engines, shares = ThermalText.shares(e), total = e.totalWatts
+        #if DEBUG
+        let e = PreviewFakes.engines ?? model.engines
+        #else
+        let e = model.engines
+        #endif
+        let shares = ThermalText.shares(e), total = e.totalWatts
         return PKSection("Where the heat comes from", note: total.map { "\(Int($0.rounded())) W in total" } ?? "") {
             if let total, total > 0 {
                 PKCard {
