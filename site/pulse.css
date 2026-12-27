@@ -26,7 +26,7 @@ p{text-wrap:pretty}
 .stuck .bar{background:rgba(9,14,24,.86);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);box-shadow:0 1px 0 rgba(255,255,255,.07)}
 .stuck .status{display:flex}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#fff;flex:none}
-.dot.amber{background:var(--dotamber)}.dot.red{background:var(--red)}
+.dot.green{background:#4db866}.dot.amber{background:var(--dotamber)}.dot.red{background:var(--red)}
 
 .hero{position:relative;height:min(62.5cqw,100svh);min-height:600px;overflow:hidden;--s:max(100cqw/1240,600px/775)}
 .screen{position:absolute;inset:0}

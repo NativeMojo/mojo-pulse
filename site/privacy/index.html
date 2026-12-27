@@ -18,7 +18,7 @@
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="/pulse.css?v=2.3.0">
+<link rel="stylesheet" href="/pulse.css?v=2.4.0">
 </head>
 <body>
 <div class="site stuck" id="top">
@@ -50,6 +50,7 @@
     <tr><td>MojoVerify</td><td>This is our own lookup service. It tells Pulse your public address and which provider or VPN it belongs to, so Pulse can show if your VPN works. It learns your address, as every website you visit does.</td></tr>
     <tr><td>Your AI tools</td><td>If one of them has a plan, Pulse asks the tool on your Mac how much is left when you open the menu. The tool then asks its maker, with its own sign‑in. Pulse never sees that sign‑in.</td></tr>
     <tr><td>Apple</td><td>When you join a Wi‑Fi network, and now and then while you are on it: is there a sign‑in page, and is anyone reading your secure connections? For App Store apps, Pulse asks Apple who the seller is and sends the app’s identifier.</td></tr>
+    <tr><td>Apple or Cloudflare, with a VPN</td><td>If all your web pages seem to go through a VPN, Pulse now and then checks if some can still go around it. That is one short hello to one of their web servers, with nothing in it. If the VPN has a gap, the server sees your own address.</td></tr>
   </tbody></table>
 </section>
 <section class="part">
@@ -60,6 +61,7 @@
     <tr><td>Learning from other Macs</td><td>Once a week, a few rounded counts go to MojoVerify: how often parts of macOS and well‑known apps caused alerts, and which kinds of alert you dismissed or allowed. The week goes with them, and your macOS version, which is checked but not kept. Never a file, a project, a name, an address, or an app that isn’t on the public list. Pulse shows you the exact lines. Off until you turn it on.</td></tr>
     <tr><td>Lookup</td><td>The website or address you type goes to MojoVerify.</td></tr>
     <tr><td>Network test</td><td>Test files from Apple, or from Cloudflare when Apple can’t be reached. Up to 1 GB for a full test.</td></tr>
+    <tr><td>Scanning a device</td><td>Pulse contacts the one device you picked, on your network or over Bluetooth, and shows what it answers. That stays at home, but the device may notice. If you flag a device, you can let Pulse scan it once a day.</td></tr>
   </tbody></table>
 </section>
 <section class="part">
@@ -77,7 +79,7 @@
   <table class="answers"><tbody>
     <tr><td>Your AI</td><td>Chats, prompts, commands, file names and sign‑ins. Pulse doesn’t keep your conversations at all.</td></tr>
     <tr><td>Your apps</td><td>Which ones you use, what they do and who they talk to, except for the bare addresses or the weekly counts, if you turned those on. How much processor and memory each app used is kept on your Mac for 7 days, then deleted.</td></tr>
-    <tr><td>Your network</td><td>Its name, its devices and its history.</td></tr>
+    <tr><td>Your network</td><td>Its name, its devices, its history, and what is near you over Bluetooth.</td></tr>
     <tr><td>Your files</td><td>App Check and Disk read them on your Mac only.</td></tr>
   </tbody></table>
 </section>
@@ -86,15 +88,15 @@
   <table class="answers"><tbody>
     <tr><td>Notifications</td><td>So Pulse can tell you when something needs you.</td></tr>
     <tr><td>Location</td><td>macOS wants this before an app may read the name of your Wi‑Fi. Pulse doesn’t use or send your location.</td></tr>
-    <tr><td>Local Network</td><td>To name the devices around you. Only if you turn that on.</td></tr>
-    <tr><td>Bluetooth</td><td>For the battery of your AirPods and to see what is nearby.</td></tr>
+    <tr><td>Local Network</td><td>To name the devices around you, or to scan one. Only if you turn that on or ask for it.</td></tr>
+    <tr><td>Bluetooth</td><td>For the battery of your AirPods, and to see what is near you.</td></tr>
     <tr><td>Control of your browser</td><td>Only if you ask Pulse which tab is busy, or which AI websites are open.</td></tr>
   </tbody></table>
 </section>
 <section class="part">
   <div class="intro">
     <h2>Getting rid of it.</h2>
-    <div><p>If Pulse learns from other Macs, turn that off first: that deletes what your Mac sent, and its key. Then drag Pulse to the Trash. It leaves no helper behind. Its data is in <code>~/Library/Application Support/MojoPulse</code>, its settings in <code>~/Library/Preferences/com.mojo.pulse.plist</code>. Delete those too and nothing it knew is left.</p><p>All of this can be checked: the source is on <a href="https://github.com/NativeMojo/mojo-pulse" rel="noopener">GitHub</a>. If you find something that isn’t as described here, <a href="https://github.com/NativeMojo/mojo-pulse/issues" rel="noopener">tell us</a>.</p><p>This website counts page views, without cookies: which page, and which website sent you. Downloads come from GitHub.</p><p>Last updated December 25, 2026.</p></div>
+    <div><p>If Pulse learns from other Macs, turn that off first: that deletes what your Mac sent, and its key. Then drag Pulse to the Trash. It leaves no helper behind. Its data is in <code>~/Library/Application Support/MojoPulse</code>, its settings in <code>~/Library/Preferences/com.mojo.pulse.plist</code>. Delete those too and nothing it knew is left.</p><p>All of this can be checked: the source is on <a href="https://github.com/NativeMojo/mojo-pulse" rel="noopener">GitHub</a>. If you find something that isn’t as described here, <a href="https://github.com/NativeMojo/mojo-pulse/issues" rel="noopener">tell us</a>.</p><p>This website counts page views, without cookies: which page, and which website sent you. Downloads come from GitHub.</p><p>Last updated December 27, 2026.</p></div>
   </div>
 </section>
 
@@ -114,6 +116,6 @@
   <p>© 2026 NativeMojo LLC</p>
 </footer>
 </div>
-<script src="/pulse.js?v=2.3.0" defer></script>
+<script src="/pulse.js?v=2.4.0" defer></script>
 </body>
 </html>

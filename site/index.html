@@ -18,7 +18,7 @@
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="/pulse.css?v=2.3.0">
+<link rel="stylesheet" href="/pulse.css?v=2.4.0">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Mojo Pulse", "operatingSystem": "macOS 15.0 or later", "applicationCategory": "UtilitiesApplication", "url": "https://mojopulse.io", "downloadUrl": "https://github.com/NativeMojo/mojo-pulse/releases/latest", "image": "https://mojopulse.io/assets/share.jpg", "description": "A free Mac monitor you don’t have to watch. One quiet dot in the menu bar that speaks up when your Mac, your network or your AI tools need you.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "publisher": {"@type": "Organization", "name": "NativeMojo LLC", "url": "https://mojopulse.io"}}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How is this different from iStat Menus or Activity Monitor?", "acceptedAnswer": {"@type": "Answer", "text": "Those show you numbers and leave it to you to notice. Pulse notices for you. It tells you what is wrong, whether it matters and what to do, and keeps the numbers one click away. It also watches things they don’t, such as your AI tools, the safety of your Wi‑Fi and apps that pretend to be others."}}, {"@type": "Question", "name": "Will it nag me?", "acceptedAnswer": {"@type": "Answer", "text": "No. Pulse learns what is normal for your Mac and stays quiet about it. You choose in Settings which alerts send a notification. If something else is fine with you, allow it once and it won’t come back."}}, {"@type": "Question", "name": "What about my chats with AI?", "acceptedAnswer": {"@type": "Answer", "text": "Pulse looks at the programs AI tools start and the servers they reach. If you turn it on, it also counts commands and lists files from the record Claude and Codex keep on your Mac. It doesn’t keep your conversations, and nothing is sent anywhere."}}, {"@type": "Question", "name": "Will it slow my Mac down?", "acceptedAnswer": {"@type": "Answer", "text": "It is a native Mac app and does very little until you open it. When a page is open it updates more often, and calms down again when you close it. A widget you pin keeps it a little busier, about 2% of one core on our test Mac."}}, {"@type": "Question", "name": "What does it ask permission for?", "acceptedAnswer": {"@type": "Answer", "text": "Only to send you notifications. Later, macOS asks when a feature needs more: Location to read the name of your Wi‑Fi, Bluetooth for your AirPods battery, Local Network to name devices. Say no and everything else still works."}}, {"@type": "Question", "name": "How do I update it?", "acceptedAnswer": {"@type": "Answer", "text": "Pulse tells you in its menu when there is a new version, and installs it when you say so. If you like, it can update itself while you are away. With Homebrew, brew upgrade --cask mojo-pulse works too."}}]}</script>
 </head>
@@ -63,7 +63,7 @@
   <p class="statement">Other monitors fill your menu bar with numbers and leave the watching to you. <span>Pulse does the watching. You get a dot.</span></p>
   <div class="menus">
     <figure>
-      <figcaption><h3><i class="dot"></i>White</h3><p>Nothing needs you. This is most days. With your VPN on it is green.</p></figcaption>
+      <figcaption><h3><i class="dot green"></i>Green</h3><p>Nothing needs you. This is most days. With a ring around it, your web pages go through a VPN.</p></figcaption>
       <div class="menu"><img src="/assets/m/menu-clear.webp" width="720" height="1168" alt="The Mojo Pulse menu. Your Mac is fine, nothing needs you."></div>
     </figure>
     <figure>
@@ -266,6 +266,6 @@
   <p>© 2026 NativeMojo LLC</p>
 </footer>
 </div>
-<script src="/pulse.js?v=2.3.0" defer></script>
+<script src="/pulse.js?v=2.4.0" defer></script>
 </body>
 </html>
