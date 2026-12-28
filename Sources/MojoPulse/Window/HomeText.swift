@@ -235,7 +235,7 @@ extension HomeReading {
 
 /// One alert in the list inside the menu, with the two things most people do.
 struct HomeListItem: Identifiable, Equatable {
-    enum Act: Equatable { case allow, dismiss, page(PulsePage), around(AroundWhere.Goal), alert, open(URL) }
+    enum Act: Equatable { case allow, dismiss, page(PulsePage), around(AroundWhere.Goal), app(String), alert, open(URL) }
     struct Choice: Equatable { let label: String, act: Act }
     struct Line: Equatable { let name: String, text: String }
     let group: AlertGroup, title: String, text: String, lines: [Line], more: Int, choices: [Choice]
@@ -243,7 +243,7 @@ struct HomeListItem: Identifiable, Equatable {
 
     static func make(_ g: AlertGroup, scene: AlertScene = AlertScene(), now: Date = Date(), calendar: Calendar = .current) -> HomeListItem {
         let t = AlertText.make(g, scene: scene, now: now, calendar: calendar), n = g.incidents.count
-        func item(_ text: String, lines: [Line] = [], more: Int = 0, _ choices: Choice...) -> HomeListItem { HomeListItem(group: g, title: g.key.hasPrefix("around.") ? t.row : t.title, text: text, lines: lines, more: more, choices: choices) }
+        func item(_ text: String, lines: [Line] = [], more: Int = 0, _ choices: Choice...) -> HomeListItem { HomeListItem(group: g, title: g.key.hasPrefix("around.") || g.key.hasPrefix("apps.") ? t.row : t.title, text: text, lines: lines, more: more, choices: choices) }
         let details = Choice(label: "See details", act: .alert)
         switch g.key {
         case "security.unexpectedListener", "security.devServerExposed":
@@ -268,6 +268,9 @@ struct HomeListItem: Identifiable, Equatable {
             if g.context["what"] == "used" { return AroundText.isShared(g.context["text"] ?? "") ? IncidentTemplates.sharingURL.map { item("\(t.sub).", see, Choice(label: "Sharing settings", act: .open($0))) } ?? item("\(t.sub).", see) : item("\(t.sub).", see) }
             return item("\(t.sub).", see, Choice(label: "That is fine", act: .allow))
         case "around.input": return item("\(t.sub).", Choice(label: "I added it", act: .allow), Choice(label: "Details", act: .around(.air(.paired))))
+        case "apps.maker", "apps.hidden", "apps.person":
+            let yes = ["apps.maker": "I know", "apps.hidden": "That is fine"][g.key] ?? "I know it"
+            return item("\(t.sub).", Choice(label: "See details", act: .app(g.context["id"] ?? "")), Choice(label: yes, act: .allow))
         case "ai.newPlace", "ai.newTool":
             return item(HomeReading.row(g, scene: scene, now: now, calendar: calendar).text, Choice(label: "Allow", act: .allow), Choice(label: "See AI activity", act: .page(.ai)))
         default: break

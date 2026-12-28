@@ -129,6 +129,8 @@ final class NotificationManager: NSObject {
     func handleIncidentOpened(_ incident: Incident) {
         guard settings.notificationsEnabled else { return }
         guard incident.isLoud || incident.category == .security else { return }
+        // Something new in an app can wait in the menu and on Alerts.
+        guard !incident.templateKey.hasPrefix("apps.") else { return }
         post(incident)
     }
 

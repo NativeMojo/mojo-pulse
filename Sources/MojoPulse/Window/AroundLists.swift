@@ -5,7 +5,7 @@ import SwiftUI
 /// From the design signed off on 2026-12-27.
 
 /// Columns that share the width by weight, so the heading and the lines agree.
-private struct ListColumns: Layout {
+struct ListColumns: Layout {
     let weights: [CGFloat]; var gap: CGFloat = 12, tail: CGFloat = 22
     private func widths(_ all: CGFloat) -> [CGFloat] { let free = max(0, all - tail - gap * CGFloat(weights.count)), sum = weights.reduce(0, +); return weights.map { free * $0 / sum } + [tail] }
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -66,7 +66,7 @@ private struct ListCell: View {
     var body: some View { Text(text).font(.system(size: 13)).monospacedDigit().foregroundStyle(PK.ink).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading) }
 }
 
-private struct ListLine: ViewModifier {
+struct ListLine: ViewModifier {
     var tone = AroundTone.none, last = false
     func body(content: Content) -> some View {
         content.padding(.leading, 10).padding(.trailing, 14).padding(.vertical, 7).frame(minHeight: 48)
@@ -74,8 +74,8 @@ private struct ListLine: ViewModifier {
             .overlay(alignment: .bottom) { if !last { PK.line.frame(height: 1) } }.contentShape(Rectangle())
     }
 }
-private struct ListHeading: ViewModifier { func body(content: Content) -> some View { content.font(.system(size: 12)).padding(.leading, 10).padding(.trailing, 14).frame(height: 32).overlay(alignment: .bottom) { PK.line.frame(height: 1) } } }
-private var chevron: some View { Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(PK.ink3).frame(maxWidth: .infinity, alignment: .trailing).accessibilityHidden(true) }
+struct ListHeading: ViewModifier { func body(content: Content) -> some View { content.font(.system(size: 12)).padding(.leading, 10).padding(.trailing, 14).frame(height: 32).overlay(alignment: .bottom) { PK.line.frame(height: 1) } } }
+var listChevron: some View { Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(PK.ink3).frame(maxWidth: .infinity, alignment: .trailing).accessibilityHidden(true) }
 
 // MARK: - On your network
 
@@ -132,7 +132,7 @@ struct DevicesList<Menu: View>: View {
             if let f = d.flag { ListFlag(text: "By you, \(Calendar.current.isDate(f.at, inSameDayAs: reading.now) ? "today" : AlertWords.day(f.at, now: reading.now))") } else { ListWhose(title: whose ?? "Not said yet", why: DevicesReading.why(d), ok: whose != nil) }
             ListCell(d.hidden ? "Hidden" : d.maker ?? "Unknown")
             if wide { ListCell(Calendar.current.isDate(d.first, inSameDayAs: reading.now) ? "Today, \(NetText.clock(d.first))" : AlertWords.day(d.first, now: reading.now)); ListCell(d.ip) }
-            chevron
+            listChevron
         }
         .modifier(ListLine(tone: tone, last: last)).accessibilityElement(children: .combine)
     }
@@ -189,7 +189,7 @@ struct AirList<Menu: View>: View {
             if let f = l.flagged { ListFlag(text: "By you, \(Calendar.current.isDate(f, inSameDayAs: reading.now) ? "today" : AlertWords.day(f, now: reading.now))") } else { ListWhose(title: l.title, why: wide ? l.why : l.short, ok: l.ok, ask: l.ask) }
             HStack(spacing: 9) { NearBars(level: l.level, warm: l.warm); Text(AirReading.words[l.level - 1]).font(.system(size: 13)).foregroundStyle(PK.ink).lineLimit(1) }.frame(maxWidth: .infinity, alignment: .leading)
             if wide { ListCell(l.heard) }
-            chevron
+            listChevron
         }
         .modifier(ListLine(tone: l.warm || l.flagged != nil ? .warm : .none, last: last)).accessibilityElement(children: .combine)
     }

@@ -44,7 +44,7 @@ import SwiftUI
         let history = HistoryStore(database: db); history.loadsFullLog = true; history.refresh()
         sentinel.metricHistory = metrics
         let ai = AIMonitor(database: db, defaults: nil)
-        let s = PulseServices(engine: engine, networkInfo: info, history: history, metricHistory: metrics, loginItem: LoginItem(), wifi: wifi, system: system, security: security, processes: processes, arp: arp, settings: settings, updater: Updater(starting: false), database: db, notifications: notes, networkTrust: trust, networkSafety: safety, location: LocationAuthorizer(), peripherals: PeripheralBatteryCollector(metricHistory: metrics), speedTest: speed, sentinel: sentinel, bluetooth: BluetoothScanManager(), disk: DiskUsageModel(), ai: ai, net: NetMonitor(reader: ai.reader, store: try? NetStore(at: URL(fileURLWithPath: folder + "/network.sqlite3")), settings: settings, wifi: wifi, arp: arp, info: info, defaults: nil), sharing: SharePreviews.sharing(engine.memory, db), topHistory: TopHistory(database: db), around: AroundWatch(settings: settings, file: nil, arp: arp, wifi: wifi, system: system), saves: false)
+        let s = PulseServices(engine: engine, networkInfo: info, history: history, metricHistory: metrics, loginItem: LoginItem(), wifi: wifi, system: system, security: security, processes: processes, arp: arp, settings: settings, updater: Updater(starting: false), database: db, notifications: notes, networkTrust: trust, networkSafety: safety, location: LocationAuthorizer(), peripherals: PeripheralBatteryCollector(metricHistory: metrics), speedTest: speed, sentinel: sentinel, bluetooth: BluetoothScanManager(), disk: DiskUsageModel(), ai: ai, net: NetMonitor(reader: ai.reader, store: try? NetStore(at: URL(fileURLWithPath: folder + "/network.sqlite3")), settings: settings, wifi: wifi, arp: arp, info: info, defaults: nil), sharing: SharePreviews.sharing(engine.memory, db), topHistory: TopHistory(database: db), around: AroundWatch(settings: settings, file: nil, arp: arp, wifi: wifi, system: system), apps: AppWatch(file: nil), saves: false)
         // The page's own sampling, without the detectors: a preview must not raise alerts.
         thermal.start(); system.start(); security.start(); arp.start(); s.ai.start(); s.net.start()
         _ = (events, watch)
@@ -179,6 +179,7 @@ import SwiftUI
         case (.settings, "web"): MyMaestro.previewInstalled = false; MyMaestro.previewIntel = true
         case (.settings, "open"): MyMaestro.previewInstalled = true
         case (.ai, let state) where !state.isEmpty: await AIPreview.apply(state, router, s.ai)
+        case (.appCheck, let state) where AppSamples.apply(state, router, s): break
         case (.security, _), (.ports, _), (.appCheck, _): await SecurityPreviews.apply(state, page, router)
         default: break
         }

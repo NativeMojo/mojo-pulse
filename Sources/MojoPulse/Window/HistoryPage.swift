@@ -178,6 +178,7 @@ enum HistoryText {
         case "event.crash": return "crash|\(c["app"] ?? "")"
         case "around.stranger", "around.copy", "around.flag": return "\(k)|\(c["id"] ?? "")"
         case "around.input": return "\(k)|\(c["name"] ?? "")"
+        case let k where k.hasPrefix("apps."): return "\(k)|\(c["id"] ?? "")"
         case "network.lan.newDevice": return "device|\(c["mac"] ?? c["who"] ?? "")"
         case "network.egress.change": return "egress|\(c["title"] ?? "")"
         case "security.exposedService", "security.exposedServiceRisky": return "sharing|\(c["services"] ?? "")"
@@ -245,6 +246,7 @@ enum HistoryText {
         case "network.egress.change": return (AlertWords.plain(v("title") ?? "Network changed"), AlertWords.plain(v("detail") ?? v("what") ?? "Your public address changed"))
         case "network.connNewCountry": return ("\(v("name") ?? "An app") connected to a new country", AlertWords.list(each("place")).nonEmpty ?? "Place unknown")
         case let k where k.hasPrefix("around."): return AroundText.past(k, c) ?? ("Something was around", ssid)
+        case let k where k.hasPrefix("apps."): return AppText.past(k, c) ?? ("An app changed", v("name") ?? "")
         case "network.lan.newDevice":
             let who = v("who") ?? "Unknown device"
             return who == "Unknown device" ? ("Unknown device joined", ssid) : ("\(who) joined", ssid)

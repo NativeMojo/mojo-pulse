@@ -2,7 +2,7 @@ import Foundation
 
 /// How sure something is, and the color that goes with it: vouched for, only said,
 /// not known, or worth a look.
-enum AroundTone: Equatable { case ok, say, none, warm }
+enum AroundTone: Equatable { case ok, say, none, warm, bad }
 
 /// Everything about one device: whose it is, how Pulse knows, what it did, and what
 /// to do. From the design signed off on 2026-12-27.

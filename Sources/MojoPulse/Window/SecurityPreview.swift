@@ -6,7 +6,7 @@ import Foundation
     static func apply(_ state: String, _ page: PulsePage, _ router: PulseRouter) async {
         // The pages read these when they are made, so make the page again.
         router.page = .settings; try? await Task.sleep(for: .milliseconds(200))
-        SecurityPage.preview = nil; PortsPage.preview = nil; AppCheckPage.preview = nil
+        SecurityPage.preview = nil; PortsPage.preview = nil; AppCheckFile.preview = nil
         switch page {
         case .security: SecurityPage.preview = security(state)
         case .ports: PortsPage.preview = ports(state)
@@ -98,9 +98,10 @@ import Foundation
     private static func appCheck(_ state: String, _ router: PulseRouter) {
         // Real checks of files on this Mac; `file` takes the path from PULSE_PREVIEW_FILE.
         let real = ["calculator": "/System/Applications/Calculator.app", "report": "/System/Applications/Calculator.app", "folder": "/System/Applications", "file": ProcessInfo.processInfo.environment["PULSE_PREVIEW_FILE"] ?? ""]
-        AppCheckPage.previewReport = state == "report"
+        AppCheckFile.previewReport = state == "report"
         if let path = real[state] { router.checkURL = URL(fileURLWithPath: path); return }
-        guard !state.isEmpty else { return }
+        router.apps.tab = .file
+        guard state != "start" else { return }
         let target = AppCheckTarget(url: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads/Notely.app"), kind: .app, displayName: "Notely.app", executableURL: nil, bundleID: nil, version: nil, flatSizeBytes: nil)
         var f = AppCheckFacts(target: target)
         if state != "checking" {
@@ -112,7 +113,7 @@ import Foundation
             f.inside = AppCheckInside(architectures: [], techStack: nil, frameworks: [], xpcServices: 0, appExtensions: 0, loginItems: 0, privilegedHelpers: 0, bundleSizeBytes: 48_000_000)
             f.verdict = AppCheckEngine.verdict(target: f.target!, signing: s, integrity: f.integrity!, gatekeeper: f.gatekeeper!, quarantine: nil, caps: f.caps!, inside: f.inside!, running: nil)
         }
-        AppCheckPage.preview = f
+        AppCheckFile.preview = f
     }
 }
 #endif

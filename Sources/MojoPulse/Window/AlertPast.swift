@@ -114,7 +114,7 @@ struct AlertPast: Equatable {
                 scene.isOpenWiFi || c["away"] != nil ? fact("This network", "Not secure") : scene.network.flatMap { fact("This network", "\($0), private") }
             ].compactMap { $0 })
 
-        case "security.suspectProcess", "security.unsignedApp", "security.connFlagged", "ai.newPlace", "security.insecureWifi", "network.lan.gatewayMAC", "around.stranger", "around.copy", "around.input", "around.popups", "around.flag":
+        case "security.suspectProcess", "security.unsignedApp", "security.connFlagged", "ai.newPlace", "security.insecureWifi", "network.lan.gatewayMAC", "around.stranger", "around.copy", "around.input", "around.popups", "around.flag", "apps.maker", "apps.hidden", "apps.person":
             let runs = memory.runs(key).filter { !$0.ids.contains(i.id) }
             guard memory.since != nil else { return nil }
             return AlertPast(bars: nil, facts: [fact("Seen before", runs.last.map { "\(runs.count == 1 ? "Once" : "\(runs.count) times"), last on \(AlertWords.day($0.start, now: now, calendar: calendar))" } ?? "Never on this Mac")].compactMap { $0 })

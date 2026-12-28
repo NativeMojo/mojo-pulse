@@ -49,8 +49,8 @@ Pulse never stores or sends your chats.
 ## And the rest of your Mac
 
 - **Security:** disk encryption, firewall, malware protection and more, checked again and again. Alerts for fake apps, new startup items, open ports and unsafe Wi‑Fi.
-- **App Check:** see who made an app and whether Apple checked it, before you open it.
-- **Processes:** everything that is running and the company behind it.
+- **App Check:** who made each of your apps, what its code can do and what an update changed. Warns when another maker signs an app you have. Or drop in a download before you open it.
+- **Processes:** which apps use the most CPU and memory, now or an hour ago, and the company behind each.
 - **Battery, Disk, Thermal, Performance:** including a warning when your charger can't keep up.
 - **Devices, Bluetooth, Lookup:** who is on your Wi‑Fi, what is near you, and who is behind a website or an address.
 - **History:** everything Pulse told you, and when.

@@ -79,7 +79,7 @@ final class MenuBarController: NSObject {
     // Owned here (not by the view) so windowWillClose can stop the radio even
     // though the window is kept alive across closes. Creating it is cheap and
     // does NOT touch the Bluetooth permission — that waits for the first Scan.
-    private let bluetoothScanner: BluetoothScanManager, around: AroundWatch
+    private let bluetoothScanner: BluetoothScanManager, around: AroundWatch, apps: AppWatch
     private var safetyWindow: NSWindow?
     /// Owned here (not by the view) so the scanned disk tree survives window
     /// close/reopen within a session — reopening reuses it instead of rescanning.
@@ -145,10 +145,10 @@ final class MenuBarController: NSObject {
         networkSafety: NetworkSafetyModel,
         networkTrust: NetworkTrustStore,
         notifications: NotificationManager,
-        ai: AIMonitor, net: NetMonitor, sharing: OtherMacs, topHistory: TopHistory, bluetooth: BluetoothScanManager, around: AroundWatch, welcome: WelcomeLog
+        ai: AIMonitor, net: NetMonitor, sharing: OtherMacs, topHistory: TopHistory, bluetooth: BluetoothScanManager, around: AroundWatch, apps: AppWatch, welcome: WelcomeLog
     ) {
         welcomeLog = welcome
-        self.ai = ai; self.net = net; self.sharing = sharing; self.topHistory = topHistory; bluetoothScanner = bluetooth; self.around = around
+        self.ai = ai; self.net = net; self.sharing = sharing; self.topHistory = topHistory; bluetoothScanner = bluetooth; self.around = around; self.apps = apps
         self.engine = engine
         self.networkInfo = networkInfo
         self.history = history
@@ -183,6 +183,7 @@ final class MenuBarController: NSObject {
                 openAlert: { [weak self] incident in self?.open(.alerts) { $0.alert = incident.signature } },
                 openQuiet: { [weak self] in self?.open(.alerts) { $0.alert = AlertsPage.quiet } },
                 openAround: { [weak self] goal in self?.open(goal.page) { $0.around = AroundWhere(goal) } },
+                openApp: { [weak self] id in self?.open(.appCheck) { $0.apps = AppWhere(app: id) } },
                 openTest: { [weak self] in self?.open(.network) { $0.overview.tab = .test } },
                 performance: { [weak self] kind in self?.open(.performance) { $0.metric = kind } },
                 topProcesses: { [weak self] in self?.open(.processes) },
@@ -330,7 +331,7 @@ final class MenuBarController: NSObject {
         NotificationCenter.default.publisher(for: .pulseAppCheck)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
-                self?.open(.appCheck) { $0.checkURL = note.object as? URL }
+                self?.open(.appCheck) { $0.apps = AppWhere(tab: .file); $0.checkURL = note.object as? URL }
             }
             .store(in: &cancellables)
     }
@@ -544,7 +545,7 @@ final class MenuBarController: NSObject {
         let s = PulseServices(engine: engine, networkInfo: networkInfo, history: history, metricHistory: metricHistory, loginItem: loginItem,
                               wifi: wifi, system: system, security: security, processes: processes, arp: arp, settings: settings, updater: updater,
                               database: database, notifications: notifications, networkTrust: networkTrust, networkSafety: networkSafety, location: locationAuth,
-                              peripherals: peripherals, speedTest: speedTest, sentinel: sentinel, bluetooth: bluetoothScanner, disk: diskModel, ai: ai, net: net, sharing: sharing, topHistory: topHistory, around: around)
+                              peripherals: peripherals, speedTest: speedTest, sentinel: sentinel, bluetooth: bluetoothScanner, disk: diskModel, ai: ai, net: net, sharing: sharing, topHistory: topHistory, around: around, apps: apps)
         s.openAbout = { [weak self] in self?.showAboutWindow() }
         s.pins.openPage = { [weak self] in self?.open($0, $1) }
         s.openIgnoredItems = { [weak self] in self?.showMutedItemsWindow() }

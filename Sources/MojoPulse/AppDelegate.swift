@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var metricHistory: MetricHistoryStore?
     private var topHistory: TopHistory?
     private var aroundWatch: AroundWatch?
+    private var appWatch: AppWatch?
     private var loginItem: LoginItem?
     private var settings: Settings?
     private var notifications: NotificationManager?
@@ -163,6 +164,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let around = AroundWatch(settings: settings, file: .standard(), scanner: bluetooth, arp: arp, wifi: wifi, system: system)
         around.readChecks = { MacChecks.read(since: $0) }
         self.aroundWatch = around
+        // Who made each app, and what its updates change. Reads files on this Mac, sends nothing.
+        let apps = AppWatch(file: .standard())
+        self.appWatch = apps
         self.connectionWatcher = connectionWatch
         // Speed Test engine: on-demand path diagnostic (never runs by itself).
         // App-side rather than window-side so a finished test always persists
@@ -246,7 +250,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NewDeviceDetector(settings: settings),
             RiskyNetworkDetector(trust: networkTrust),
             AIDetector(),
-            AroundDetector(around)
+            AroundDetector(around),
+            AppDetector(apps)
         ]
 
         // Engine and aggregator. Persistence flows straight into SQLite when
@@ -355,7 +360,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.netMonitor = net
         net.onTraffic = { [weak around] t in around?.take(minutes: t.minutes, apps: t.apps.mapValues { ($0.id.name, $0.path) }, now: Date()) }
         around.onChange = { [weak aggregator] in aggregator?.forceTick() }
-        engine.onAllowed = { [weak ai, weak around] signature, yes in ai?.allowed(signature, yes); around?.allowed(signature, yes) }
+        apps.onChange = { [weak aggregator] in aggregator?.forceTick() }
+        engine.onAllowed = { [weak ai, weak around, weak apps] signature, yes in ai?.allowed(signature, yes); around?.allowed(signature, yes); apps?.allowed(signature, yes) }
         // What the network test wants to know about everything else on this Mac.
         speedTest.appUse = { [weak net] in net?.others() ?? [] }
         speedTest.watchApps = { [weak net] on in on ? net?.pageOpened() : net?.pageClosed() }
@@ -385,7 +391,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             networkSafety: networkSafety,
             networkTrust: networkTrust,
             notifications: notifications,
-            ai: ai, net: net, sharing: sharing, topHistory: topHistory, bluetooth: bluetooth, around: around, welcome: welcome
+            ai: ai, net: net, sharing: sharing, topHistory: topHistory, bluetooth: bluetooth, around: around, apps: apps, welcome: welcome
         )
 
         // Single composite reachability handler. ReachabilityMonitor has
@@ -430,6 +436,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // ordering rationale as security/events above.
         arp.start()
         around.start()
+        apps.start()
         // Connection watcher last, same rationale. Idles unless enabled.
         connectionWatch.start()
         // Wi-Fi Safety background cadence: first evaluation ~30 s in (wifi
@@ -484,6 +491,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         systemEventsCollector?.stop()
         arpCollector?.stop()
         aroundWatch?.stop()
+        appWatch?.stop()
         connectionWatcher?.stop()
         networkSentinel?.stop()
         downloadsWatch?.stop()

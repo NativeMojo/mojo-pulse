@@ -73,6 +73,8 @@ import Foundation
             let b = PreviewFakes.charger(state == "charger" ? "losing" : state == "chargerbad" ? "almostempty" : "blind")!, f = b.fall!
             let i = make(f.isAlmostEmpty ? "battery.chargerCritical" : "battery.charger", .battery, f.isAlmostEmpty ? .issue : .watch, ChargerDetector.context(b, f, p, Date()), f.since)
             s.engine.resume(board.filter { $0.templateKey != "event.crash" } + [i]); router.alert = i.signature
+        case "apps", "appmaker", "apphidden", "appperson":
+            s.engine.resume(AppSamples.incidents); router.alert = s.engine.activeIncidents.first { $0.templateKey == "apps." + (state == "apps" ? "maker" : state.dropFirst(3)) }?.signature
         case "around":
             let (_, id) = AroundSamples.airMemory(tracker: true, added: true); var st = AroundSamples.strangers(AroundSamples.home(stranger: true))[0]; st.reach.until = Date()
             let f: [AroundFinding] = [.tracker(.init(id: id, places: ["Corner Cafe", "Office", "Library Guest"], from: AroundSamples.today(9, 20), until: AroundSamples.now)), .stranger(st), .input(.init(address: "02-05", name: "BT Keyboard K380", types: true, at: AroundSamples.today(13, 12))),

@@ -187,6 +187,65 @@ enum TrustEvaluator {
         ("TeamViewer", "H7UGFBUGV6")
     ]
 
+    /// AI apps are copied a lot, and many honest small tools carry their names
+    /// too ("Claude Usage", "Ollama Menu"). So only the app's own name counts,
+    /// never a name that starts with it. Read from the apps themselves and from
+    /// the Installomator project, December 2026. Left out on purpose: names
+    /// another app has as well (Gemini, Comet, Warp), and makers whose team is
+    /// not confirmed (Perplexity).
+    struct AIApp: Sendable {
+        let brand: String, teams: Set<String>
+        /// Only where the signature itself carries this name.
+        var maker: String?
+        /// An ordinary word. Another known developer may use it for something else.
+        var ordinary = false
+    }
+    static let aiApps: [AIApp] = {
+        // Grok Build is the renamed Cursor and still carries Cursor's team.
+        let grok: Set = ["5Y6N3AJ54S", "VDXQ22DGB9"]
+        return [
+            AIApp(brand: "Claude", teams: ["Q6L2SF6YDW"], maker: "Anthropic"), AIApp(brand: "Claude Code", teams: ["Q6L2SF6YDW"], maker: "Anthropic"),
+            AIApp(brand: "ChatGPT", teams: ["2DC432GLL2"], maker: "OpenAI"), AIApp(brand: "ChatGPT Classic", teams: ["2DC432GLL2"], maker: "OpenAI"),
+            AIApp(brand: "Codex", teams: ["2DC432GLL2"], maker: "OpenAI", ordinary: true),
+            AIApp(brand: "Grok", teams: grok), AIApp(brand: "Grok Build", teams: grok), AIApp(brand: "Cursor", teams: grok, ordinary: true),
+            AIApp(brand: "Ollama", teams: ["3MU9H2V9Y9"]), AIApp(brand: "LM Studio", teams: ["D65G88RHWN"]),
+            AIApp(brand: "Windsurf", teams: ["83Z2LHX6XW"], ordinary: true), AIApp(brand: "Antigravity", teams: ["EQHXZ8M8AV"], maker: "Google", ordinary: true),
+            AIApp(brand: "Kiro", teams: ["94KV3E626L"], ordinary: true),
+        ]
+    }()
+    /// What a download page adds to the name. Counts only when nobody known signed it.
+    static let aiExtras = [" Installer", " Setup", " Desktop", " for Mac"]
+
+    /// The AI app this one pretends to be.
+    static func fakeAI(_ name: String, info: TrustInfo, path: String?) -> String? {
+        let known = switch info.label { case .developerID: true; default: false }
+        let bare = known ? name : aiExtras.first { name.hasSuffix($0) }.map { String(name.dropLast($0.count)) } ?? name
+        guard let app = aiApps.first(where: { $0.brand == bare }) else { return nil }
+        if let team = info.teamID, app.teams.contains(team) { return nil }
+        switch info.label {
+        case .macAppStore: return nil                                   // Apple checked who sells it
+        case .developerID where app.ordinary: return nil
+        // These apps replace themselves often. No file means no answer, not a fake.
+        case .unknown where path.map { !FileManager.default.fileExists(atPath: $0) } ?? false: return nil
+        default: return app.brand
+        }
+    }
+
+    /// A website kept as an app by Chrome, Edge, Brave or Safari. It carries the
+    /// site's name and no maker. Believed only where browsers put them, and
+    /// never when it was downloaded.
+    static func isWebApp(_ path: String, home: String = NSHomeDirectory()) -> Bool {
+        guard path.hasPrefix(home + "/Applications/"), let end = path.range(of: ".app/") ?? (path.hasSuffix(".app") ? path.range(of: ".app", options: .backwards) : nil) else { return false }
+        let app = String(path[..<end.lowerBound]) + ".app"
+        guard getxattr(app, "com.apple.quarantine", nil, 0, 0, XATTR_NOFOLLOW) < 0,
+              let id = (NSDictionary(contentsOfFile: app + "/Contents/Info.plist")?["CFBundleIdentifier"]) as? String else { return false }
+        // "com.google.Chrome.app.…", or with a test version's name before "app".
+        return id.hasPrefix("com.apple.Safari.WebApp.") || ["com.google.Chrome.", "com.microsoft.edgemac.", "com.brave.Browser.", "org.chromium.Chromium.", "com.vivaldi.Vivaldi."].contains { b in
+            guard id.hasPrefix(b) else { return false }
+            let p = id.dropFirst(b.count).split(separator: ".", omittingEmptySubsequences: false); return p.first == "app" && p.count > 1 || p.count > 2 && p[1] == "app" && ["beta", "dev", "canary", "nightly", "snapshot"].contains(p[0].lowercased())
+        }
+    }
+
     /// Apple-branded app names that must be signed by Apple itself
     /// (`TrustLabel.apple`) or the Mac App Store. A GUI app wearing one of
     /// these names with any other signature is impersonating it.
@@ -370,6 +429,9 @@ enum TrustEvaluator {
             default: return trimmed
             }
         }
+
+        if let path, isWebApp(path) { return nil }
+        if let ai = fakeAI(trimmed, info: info, path: path) { return ai }
 
         // Third-party brands: exact name (or "Brand …" prefix) with a Team ID
         // that isn't the brand's. No Team ID at all (unsigned/ad-hoc) is the

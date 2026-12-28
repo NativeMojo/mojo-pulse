@@ -115,7 +115,7 @@ private struct SecurityContent: View {
         let layer = p.isFirst ? nil : layer, viz = min(510, max(370, width - 338))
         return PKPage("Security", checked) {
             PKTool("Check again", "arrow.clockwise", action: checkAgain).disabled(scanning)
-            PKTool("Check an app", "checkmark.square") { router.open(.appCheck) }
+            PKTool("Check an app", "checkmark.square") { router.open(.appCheck) { $0.apps.tab = .file } }
             PKTool("Open ports", "powerplug") { router.open(.ports) }
         } content: {
             HStack(alignment: .center, spacing: 10) {
@@ -257,7 +257,7 @@ private struct SecurityContent: View {
         case .settings(let url): SystemPane.open(url)
         case .malware: s.openMalwareInfo()
         case .network: router.open(.network)
-        case .checkApp: router.open(.appCheck)
+        case .checkApp: router.open(.appCheck) { $0.apps.tab = .file }
         case .noDeveloper: router.open(.processes) { $0.processTab = .unverified }
         case .again: checkAgain()
         case .finder(let path): AlertMenu.reveal(path)
@@ -499,6 +499,9 @@ struct SecurityReport: Equatable {
         case "around.flag": return ("flag", AroundText.flagRow(c), c["key"] == "air" ? "It is near this Mac" : "On \(network)")
         case "around.tracker": return ("location.circle", "A tracker has stayed with you", "At \(c["places"] ?? "2") places, and its owner is not near it")
         case "around.input": return ("keyboard", "A new \(c["types"] == "no" ? "mouse" : "keyboard") was added", "\u{201C}\(name)\u{201D} can control this Mac")
+        case let k where k.hasPrefix("apps."):
+            let t = AppText.alert(AlertGroup(id: i.signature, incidents: [i]), now: Date(), calendar: .current)
+            return (AlertWords.icon(i.category, k), t?.row ?? "\(name) changed", t?.sub ?? "")
         case "network.lan.gatewayMAC": return ("wifi.router", upper("the router on \(network) changed"), "Expected if you replaced it. If not, someone may be posing as it")
         default: return ("exclamationmark.triangle", i.copyTitle, "")
         }
@@ -540,6 +543,12 @@ struct SecurityReport: Equatable {
             return make(.wifi, "A tracker is with you", "Look for it close to you", "It tells its owner where it is, and so where you are.")
         case "around.input":
             return make(.fake, "A new keyboard was added", "Say whether you added it", "\(text). If you did not add it, remove it in Bluetooth settings.")
+        case "apps.maker":
+            return make(.fake, "An app has a new maker", "Say whether you know about it", "\(text). Apps get sold, but a copy can also take the place of an app.")
+        case "apps.hidden":
+            return make(.fake, "An app hides something", "Look at what \(name) brought", "\(text). Often this is protection against fraud.")
+        case "apps.person":
+            return make(.fake, "A new app needs a look", "Say whether you know this app", "\(text). Be sure you know where it came from.")
         case let k where k.hasPrefix("ai."):
             return make(.fake, "An AI app needs a look", "Look at what \(name) did", "\(title). Allow it if that is what you want.")
         default: return make(.fake, "1 alert to review", title, text.isEmpty ? "The alert explains what happened and what you can do." : text)
@@ -983,6 +992,7 @@ struct SecurityRecord: Equatable, Sendable {
         case "security.insecureWifi", "network.lan.gatewayMAC": Kind(one: "network warning", many: "network warnings")
         case let k where k.hasPrefix("around."): Kind(one: "stranger or tracker", many: "strangers or trackers")
         case "security.suspectProcess", "security.unsignedApp": Kind(one: "unusual app", many: "unusual apps")
+        case let k where k.hasPrefix("apps."): Kind(one: "app to look at", many: "apps to look at")
         case "security.connFlagged": Kind(one: "flagged connection", many: "flagged connections")
         case let k where k.hasPrefix("ai."): Kind(one: "AI alert", many: "AI alerts")
         default: Kind(one: "other alert", many: "other alerts")

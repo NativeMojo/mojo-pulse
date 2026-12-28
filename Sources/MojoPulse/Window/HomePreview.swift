@@ -21,6 +21,7 @@ import SwiftUI
         case "many", "manyall": AlertPreviews.alerts("many", router, s); reading = sample(s); model.listsAll = state == "manyall"
         case "serious": AlertPreviews.alerts("serious", router, s); reading = sample(s)
         case "flags", "flagsall": AlertPreviews.alerts("flags", router, s); reading = sample(s); model.listsAll = state == "flagsall"
+        case "apps", "appsall": AlertPreviews.alerts("apps", router, s); reading = sample(s); model.listsAll = state == "appsall"
         case "around", "aroundall": AlertPreviews.alerts("around", router, s); reading = sample(s); model.listsAll = state == "aroundall"
         case "clear", "checking", "plansnear", "plansout", "plansnone", "noai", "vpn", "vpnweb", "extras", "desktop", "tight", "wired", "long", "lost", "slow", "busy", "vpnsome", "vpnoff": AlertPreviews.alerts("empty", router, s); reading = sample(s)
         case "aiodd":

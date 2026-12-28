@@ -11,6 +11,7 @@ import SwiftUI
     var openAlert: (Incident) -> Void = { _ in }
     var openQuiet: () -> Void = {}
     var openAround: (AroundWhere.Goal) -> Void = { _ in }
+    var openApp: (String) -> Void = { _ in }
     var openTest: () -> Void = {}
     var performance: (MetricKind) -> Void = { _ in }
     var topProcesses: () -> Void = {}
@@ -269,7 +270,7 @@ struct HomeMenu: View {
     }
 
     @ViewBuilder private func alerts(_ r: HomeReading) -> some View {
-        let (found, all) = r.rows(), update = r.homeUpdate(), near = found.compactMap(\.group).filter { AroundText.picture($0) != nil }, rows = found.filter { a in !near.contains { $0.id == a.group?.id } }
+        let (found, all) = r.rows(), update = r.homeUpdate(), near = found.compactMap(\.group).filter(Self.hasPicture), rows = found.filter { a in !near.contains { $0.id == a.group?.id } }
         ForEach(near) { g in aroundCard(HomeListItem.make(g, scene: r.scene)) }
         if !rows.isEmpty || update != nil || r.showsMore || all != nil || r.quiet > 0 && !near.isEmpty {
             PKCard {
@@ -368,6 +369,7 @@ struct HomeMenu: View {
         case .ai: actions.open(.ai)
         case .speedTest: actions.openTest()
         case .around(let goal): actions.openAround(goal)
+        case .app(let id): actions.openApp(id)
         case .allow, .dismiss, .remind, .tomorrow, .normal, .quitApp, .reports, .open: AlertDo.run(act, g, engine)
         default: actions.openAlert(g.lead)
         }
@@ -378,7 +380,7 @@ struct HomeMenu: View {
     @ViewBuilder private func list(_ r: HomeReading) -> some View {
         if case .card(let t) = r.homeUpdate(), r.waiting > r.groups.count { PKCard { UpdateBox(text: t, open: { actions.update(.see) }, act: actions.update) } }
         ForEach(r.groups.map { HomeListItem.make($0, scene: r.scene) }) { i in
-            if AroundText.picture(i.group) != nil { aroundCard(i) } else { PKCard {
+            if Self.hasPicture(i.group) { aroundCard(i) } else { PKCard {
                 HStack(spacing: 11) {
                     PKTile(i.group.icon, i.group.tone, size: 28)
                     VStack(alignment: .leading, spacing: 0) {
@@ -415,11 +417,12 @@ struct HomeMenu: View {
         }
     }
 
-    /// Something near this Mac, with its picture.
+    private static func hasPicture(_ g: AlertGroup) -> Bool { AroundText.picture(g) != nil || AppText.card(g) != nil }
+    /// Something near this Mac, with its picture, or an app with its icon.
     private func aroundCard(_ i: HomeListItem) -> some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         return HStack(alignment: .top, spacing: 12) {
-            DeviceWell(picture: AroundText.picture(i.group) ?? "unknown_w", size: 56, warm: true)
+            if let app = AppText.card(i.group) { AppFace(path: app.path, name: app.name, size: 56) } else { DeviceWell(picture: AroundText.picture(i.group) ?? "unknown_w", size: 56, warm: true) }
             VStack(alignment: .leading, spacing: 0) {
                 Text(i.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(PK.ink).lineLimit(2)
                 Text(i.text).font(.system(size: 12)).foregroundStyle(PK.ink2).lineLimit(3)
@@ -441,6 +444,7 @@ struct HomeMenu: View {
         case .dismiss: g.incidents.forEach { engine.recordFeedback(.dismissed, for: $0) }
         case .page(let p): actions.open(p)
         case .around(let goal): actions.openAround(goal)
+        case .app(let id): actions.openApp(id)
         case .alert: actions.openAlert(g.lead)
         case .open(let url): NSWorkspace.shared.open(url)
         }

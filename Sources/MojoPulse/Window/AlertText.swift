@@ -390,8 +390,8 @@ struct AlertText: Equatable {
             return t("\(ai) added a tool", tool, "\(ai) added a tool, \(tool)", what: screen ? "\(ai) can now see and control the screen with it." : "\(ai) can use it from now on.",
                      matters: "Not if you added it. A tool can read or change whatever it is connected to.", step: "Did you add \(tool)?", "If you did, allow it. If not, remove it in the settings of \(ai).")
 
-        case let k where k.hasPrefix("around."):
-            if let a = AroundText.alert(g, now: now, calendar: calendar) { return a }
+        case let k where k.hasPrefix("around.") || k.hasPrefix("apps."):
+            if let a = AroundText.alert(g, now: now, calendar: calendar) ?? AppText.alert(g, now: now, calendar: calendar) { return a }
             fallthrough
         default:
             let copy = IncidentTemplates.render(lead)
@@ -466,6 +466,8 @@ struct AlertText: Equatable {
             return [f("Address", v("ip")), f("Place", v("place")), f("Listed as", v("tags"))].compactMap { $0 }
         case "around.stranger":
             return [f("Address", v("ip")), f("Hardware address", v("mac")), f("What it opened", v("service").map { AlertWords.upperFirst(AroundText.to($0)) })].compactMap { $0 }
+        case "apps.maker", "apps.hidden", "apps.person":
+            return [f("Signed by", c["nobody"] == "yes" ? "Nobody" : v("maker")), f("Before", v("before")), f("Version", v("version")), f("Location", path.map(AlertWords.folder), full: path)].compactMap { $0 }
         case "around.flag":
             return [f("Address", v("ip")), f("Hardware address", v("key") == "air" ? nil : v("id"))].compactMap { $0 }
         case "network.lan.newDevice":
@@ -502,8 +504,8 @@ struct AlertText: Equatable {
 
 /// What a button under an alert does. The page carries it out.
 enum AlertAct: Equatable {
-    /// `flag` keeps a closer eye on a device.
-    case around(AroundWhere.Goal), flag(String), quit, quitApp(String), allow, dismiss, remind, tomorrow, normal(String), quiet, ignoreMenu, showProcess, processes, memory, battery, disk, finder, report, reports, speedTest, networkSafety, ai, open(URL)
+    /// `flag` keeps a closer eye on a device, `app` opens the page of an app.
+    case around(AroundWhere.Goal), flag(String), app(String), quit, quitApp(String), allow, dismiss, remind, tomorrow, normal(String), quiet, ignoreMenu, showProcess, processes, memory, battery, disk, finder, report, reports, speedTest, networkSafety, ai, open(URL)
 }
 
 struct AlertButton: Equatable, Identifiable {
@@ -545,6 +547,7 @@ struct AlertButton: Equatable, Identifiable {
         case "security.insecureWifi": out = settings(IncidentTemplates.wifiSettingsURL)
         case "network.lan.gatewayMAC": out = g.isSerious ? settings(IncidentTemplates.wifiSettingsURL) : [AlertButton(.networkSafety, "Check this network", .main)]
         case let k where k.hasPrefix("around."): out = AroundText.buttons(g)
+        case let k where k.hasPrefix("apps."): out = AppText.buttons(g)
         case "network.lan.newDevice": out = [AlertButton(.allow, "I know it", .main)]
         case "network.offline": out = settings(IncidentTemplates.wifiSettingsURL) + [AlertButton(.speedTest, "Test my network")]
         case let k where k == "network.degraded" || k.hasPrefix("network.degrade."): out = [test]
@@ -588,6 +591,7 @@ struct AlertButton: Equatable, Identifiable {
         case "security.filevaultOff", "security.sipOff", "security.gatekeeperOff", "security.autoLoginOn", "security.guestOn", "security.exposedService", "battery.serviceNeeded", "battery.health", "disk.low", "disk.critical": [day, dismiss, ignore]
         case "around.camera": [AlertButton(.allow, "Hide this for \(AlertWords.clip(c["ssid"] ?? "this network"))"), dismiss]
         case "around.stranger", "around.tracker", "around.input", "around.flag": [hour, dismiss]
+        case "apps.maker", "apps.hidden", "apps.person": [dismiss]
         case "around.copy", "around.popups": [dismiss]
         case "network.lan.newDevice", "network.lan.gatewayMAC", "security.xprotectDetection", "network.guestsApart", "event.diskFailing": [dismiss]
         case "cpu.runaway": [hour, dismiss, AlertButton(.allow, "This is normal for \(AlertWords.clip(c["name"] ?? "it"))")]
@@ -649,9 +653,11 @@ enum AlertWords {
         case "network.lan.newDevice", "network.lan.gatewayMAC": return "laptopcomputer.and.iphone"
         case "around.stranger", "around.copy": return "laptopcomputer.and.iphone"
         case "around.camera": return "web.camera"
+        case "apps.maker": return "person.crop.circle.badge.questionmark"
+        case "apps.hidden": return "qrcode"
         case "around.flag": return "flag"
         case "around.tracker": return "location.circle"
-        case "around.input": return "keyboard"
+        case "around.input", "apps.person": return "keyboard"
         case "around.popups": return "wave.3.right"
         case "event.panic": return "arrow.triangle.2.circlepath"
         case "network.guestsApart": return "person"
@@ -766,6 +772,7 @@ enum AlertWords {
     static func maker(of brand: String) -> String {
         if TrustEvaluator.appleBrands.contains(brand) { return "Apple" }
         if brand.hasPrefix("Microsoft") || brand == "OneDrive" { return "Microsoft" }
+        if let ai = TrustEvaluator.aiApps.first(where: { $0.brand == brand }) { return ai.maker ?? "its own developer" }
         return ["Google Chrome": "Google", "Firefox": "Mozilla", "zoom.us": "Zoom", "Zoom": "Zoom", "Slack": "Slack", "Dropbox": "Dropbox", "1Password": "1Password", "Spotify": "Spotify", "TeamViewer": "TeamViewer"][brand] ?? "its own developer"
     }
     /// The Trust Engine's reasons, as the second half of a sentence.

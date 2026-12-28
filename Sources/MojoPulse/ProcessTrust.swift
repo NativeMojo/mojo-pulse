@@ -64,12 +64,13 @@ enum ProcessTrust {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cache: [String: (stamp: String, info: TrustInfo)] = [:]
 
-    static func evaluate(path: String) -> TrustInfo {
+    /// `again` asks macOS even when the file looks the same: a folder does when only what is in it was signed anew.
+    static func evaluate(path: String, again: Bool = false) -> TrustInfo {
         guard path.hasPrefix("/") else { return .unknown }
         let stamp = fileStamp(path)
 
         lock.lock()
-        if let hit = cache[path], hit.stamp == stamp {
+        if !again, let hit = cache[path], hit.stamp == stamp {
             lock.unlock()
             return hit.info
         }

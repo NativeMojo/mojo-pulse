@@ -2,9 +2,9 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Check an app, installer or file before opening it.
-struct AppCheckPage: View {
-    let s: PulseServices
+/// Check an app, installer or file before opening it. The third view of App Check.
+struct AppCheckFile: View {
+    let tabs: PKBar<AppWhere.Tab>
     @EnvironmentObject var router: PulseRouter
     @StateObject private var model = AppCheckModel()
     /// What was dropped or picked. For a disk image this is the image, while the
@@ -51,7 +51,7 @@ struct AppCheckPage: View {
     // MARK: Nothing checked yet
 
     private func start(_ icon: String, _ title: String, _ text: String) -> some View {
-        PKPage("App Check", "Check an app before you open it", flush: true) {
+        PKPage("App Check", "Check an app before you open it", flush: true, tabs: tabs) {
             VStack(alignment: .leading, spacing: 18) {
                 PKEmpty(icon, title, text) {
                     HStack(spacing: 7) {
@@ -78,7 +78,7 @@ struct AppCheckPage: View {
 
     private var result: some View {
         let facts = facts, banner = AppCheckSummary.banner(facts)
-        return PKPage(facts.target?.displayName ?? file?.lastPathComponent ?? "App Check", AppCheckSummary.subtitle(facts)) {
+        return PKPage(facts.target?.displayName ?? file?.lastPathComponent ?? "App Check", AppCheckSummary.subtitle(facts), tabs: tabs) {
             PKTool("Check another", "checkmark.square") { model.reset(); file = nil }
             PKTool("Show in Finder", "folder") { if let file { NSWorkspace.shared.activateFileViewerSelecting([file]) } }.disabled(file == nil)
         } content: {

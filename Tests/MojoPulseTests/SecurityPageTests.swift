@@ -337,7 +337,7 @@ private func fake(_ path: String = "/tmp/Google Chrome.app/Contents/MacOS/Google
     @Test("Plain words everywhere")
     func plain() {
         var s = good(); s.firewall = .problem; s.sip = .problem; s.gatekeeper = .problem; s.fileVault = .problem; s.autoLogin = .problem; s.guestAccount = .problem; s.xprotect.automaticScans = false
-        let all = ["around.stranger", "around.copy", "around.camera", "around.tracker", "around.input", "around.popups", "security.riskyNetwork.arp", "security.insecureWifi", "security.suspectProcess", "security.unsignedApp", "security.connFlagged", "security.xprotectDetection", "network.lan.gatewayMAC", "ai.newPlace", "ai.newTool", "security.persistenceNew", "security.devServerExposed"]
+        let all = ["around.stranger", "around.copy", "around.camera", "around.tracker", "around.input", "around.popups", "apps.maker", "apps.hidden", "apps.person", "security.riskyNetwork.arp", "security.insecureWifi", "security.suspectProcess", "security.unsignedApp", "security.connFlagged", "security.xprotectDetection", "network.lan.gatewayMAC", "ai.newPlace", "ai.newTool", "security.persistenceNew", "security.devServerExposed"]
         for level in [IncidentSeverity.watch, .issue] {
             let p = picture(s, sharing: SharingState(on: ["Screen sharing": [5900]]), all.map { alert($0, $0, ["ssid": "Cafe", "name": "thing", "tool": "x"], level) } + [fake()], wifi: .open(name: nil, how: "Open", signature: "w"), updates: .waiting(1))
             let words = p.fixes.flatMap { [$0.title, $0.card.todo, $0.card.why, $0.card.label, $0.card.headline, $0.card.lead] } + SecurityLayer.allCases.flatMap { l in [p.summary(l), p.status(l)] + p.rows(l).flatMap { [$0.title, $0.text] } } + [p.answer.title, p.answer.text]
