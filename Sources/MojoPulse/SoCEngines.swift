@@ -134,11 +134,51 @@ final class EnergySampler {
     private var previous: CFDictionary?
     private var previousAt: Date?
 
-    /// Per-rail joule accumulators for one delta pass.
+    /// The last good reading, for the moments the counters have not moved yet.
+    private var last: Watts?
+    /// The processor always uses something. When its counter does not move for
+    /// this long, macOS has stopped counting (seen on macOS 27.3 with an M5 Max),
+    /// and a zero would be a lie.
+    static let patience: TimeInterval = 5
+    /// True while macOS does not count.
+    private(set) var stands = false
+
+    struct Watts: Equatable {
+        var cpu = 0.0, gpu = 0.0, ane = 0.0, media = 0.0, dram = 0.0, display = 0.0, other = 0.0
+    }
+
+    /// Joules per rail in one pass.
     struct Rails {
-        var cpu = 0.0, gpu = 0.0, gpuEnergy = 0.0, ane = 0.0, media = 0.0
-        var dram = 0.0, display = 0.0, other = 0.0
-        var sawGPUEnergy = false
+        private var cpuAll = 0.0, cpuDies = 0.0, gpuAll = 0.0, gpuParts = 0.0, sawCPU = false, sawGPU = false
+        private(set) var ane = 0.0, media = 0.0, dram = 0.0, display = 0.0, other = 0.0
+        var cpu: Double { sawCPU ? cpuAll : cpuDies }
+        var gpu: Double { sawGPU ? gpuAll : gpuParts }
+
+        /// Puts a counter into exactly one rail. Cluster sub-channels
+        /// (MCPU*/PCPU*/PACC*, *_SRAM, *DTL*) are parts of "CPU Energy" and are
+        /// skipped, as are AMCC/DCS (they overlap the DRAM measurement point, so
+        /// adding them would count twice). Newer Macs number some names (DRAM0),
+        /// and Ultra chips give the CPU per die (DIE_0_CPU Energy).
+        mutating func add(_ name: String, _ joules: Double) {
+            guard joules >= 0 else { return }
+            if name == "CPU Energy" { cpuAll += joules; sawCPU = true }
+            else if name.hasPrefix("DIE_"), name.hasSuffix("_CPU Energy") { cpuDies += joules }
+            else if name == "GPU Energy" { gpuAll += joules; sawGPU = true }
+            else if name == "GPU" { gpuParts += joules }
+            else if name.hasPrefix("ANE") { ane += joules }
+            else if name.hasPrefix("AVE") || name.hasPrefix("AVD") || name.hasPrefix("VDEC") { media += joules }
+            else if name.hasPrefix("DISP") { display += joules }
+            else {
+                var bare = Substring(name); while bare.last?.isNumber == true { bare.removeLast() }
+                if bare == "DRAM" { dram += joules } else if ["ISP", "MSR", "AFR", "FAB"].contains(bare) { other += joules }
+            }
+        }
+
+        /// nil when the processor's counter stood still.
+        func watts(over seconds: TimeInterval) -> Watts? {
+            guard cpu > 0, seconds > 0 else { return nil }
+            return Watts(cpu: cpu / seconds, gpu: gpu / seconds, ane: ane / seconds, media: media / seconds, dram: dram / seconds, display: display / seconds, other: other / seconds)
+        }
     }
 
     /// nil when IOReport or the Energy Model group is unavailable (Intel,
@@ -179,17 +219,18 @@ final class EnergySampler {
         subscribedChannels = subbedChannels
     }
 
-    /// Watts per rail since the last call. First call = baseline, all nil.
-    func sample() -> (cpu: Double, gpu: Double, ane: Double, media: Double,
-                      dram: Double, display: Double, other: Double)? {
+    /// Watts per rail since the last call. nil on the first call, and while
+    /// macOS does not count.
+    func sample() -> Watts? {
         guard let current = createSamples(subscription, subscribedChannels, nil)?.takeRetainedValue()
         else { return nil }
         let now = Date()
-        defer { previous = current; previousAt = now }
-        guard let prev = previous, let prevAt = previousAt else { return nil }
+        guard let prev = previous, let prevAt = previousAt else { previous = current; previousAt = now; return nil }
         let dt = now.timeIntervalSince(prevAt)
+        // The clock was set back: start over, or the old number would stay until it has caught up.
+        if dt < 0 { previous = current; previousAt = now; return last }
         guard dt > 0.2,
-              let delta = createDelta(prev, current, nil)?.takeRetainedValue() else { return nil }
+              let delta = createDelta(prev, current, nil)?.takeRetainedValue() else { return last }
 
         var rails = Rails()
         withUnsafeMutablePointer(to: &rails) { railsPtr in
@@ -207,33 +248,17 @@ final class EnergySampler {
                 case "J": break
                 default: joules /= 1e3   // unknown → assume mJ (observed default)
                 }
-                guard joules >= 0 else { return 0 }
-
-                // Classify into exactly one rail. Cluster sub-channels
-                // (MCPU*/PCPU*/PACC*, *_SRAM, *DTL*) are subsets of "CPU
-                // Energy" and are skipped, as are AMCC/DCS (they overlap the
-                // DRAM measurement point — summing them would double-count).
-                let r = railsPtr
-                if name == "CPU Energy" { r.pointee.cpu += joules }
-                else if name == "GPU Energy" { r.pointee.gpuEnergy += joules; r.pointee.sawGPUEnergy = true }
-                else if name == "GPU" { r.pointee.gpu += joules }
-                else if name.hasPrefix("ANE") { r.pointee.ane += joules }
-                else if name.hasPrefix("AVE") || name.hasPrefix("AVD") || name.hasPrefix("VDEC") { r.pointee.media += joules }
-                else if name == "DRAM" { r.pointee.dram += joules }
-                else if name.hasPrefix("DISP") { r.pointee.display += joules }
-                else if ["ISP", "MSR", "AFR", "FAB"].contains(name) { r.pointee.other += joules }
+                railsPtr.pointee.add(name, joules)
                 return 0
             }
         }
 
-        let gpuJ = rails.sawGPUEnergy ? rails.gpuEnergy : rails.gpu
-        return (cpu: rails.cpu / dt,
-                gpu: gpuJ / dt,
-                ane: rails.ane / dt,
-                media: rails.media / dt,
-                dram: rails.dram / dt,
-                display: rails.display / dt,
-                other: rails.other / dt)
+        let watts = rails.watts(over: dt)
+        // Not moved yet: keep the start of this reading, so the next one covers
+        // the whole time.
+        if watts == nil, dt < Self.patience { return last }
+        previous = current; previousAt = now; last = watts; stands = watts == nil
+        return watts
     }
 }
 
@@ -268,9 +293,10 @@ final class EngineSampler {
         let util = GPUStatistics.utilization()
         let power = energy?.sample()
 
-        if let power {
-            step(watts: power.ane, hot: &aneHotTicks, cool: &aneCoolTicks, active: &neuralActive)
-            step(watts: power.media, hot: &mediaHotTicks, cool: &mediaCoolTicks, active: &mediaActive)
+        // Without counts nothing is known to be busy, so an activity ends.
+        if power != nil || energy?.stands == true {
+            step(watts: power?.ane ?? 0, hot: &aneHotTicks, cool: &aneCoolTicks, active: &neuralActive)
+            step(watts: power?.media ?? 0, hot: &mediaHotTicks, cool: &mediaCoolTicks, active: &mediaActive)
         }
         // Track activation edges for "busy N min" phrasing.
         if neuralActive { if neuralSince == nil { neuralSince = Date() } } else { neuralSince = nil }
