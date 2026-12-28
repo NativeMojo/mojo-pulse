@@ -57,6 +57,7 @@ struct NetStage<Popup: View, Over: View>: View {
     /// The last lines are still fading.
     @State private var ending = true
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.isSeen) private var seen
     private typealias S = AIStage
     private var stopped: Bool { still || PageDrawing.on }
     private struct Row: Equatable { let id: NetPick, y: CGFloat, half: CGFloat, on: Bool }
@@ -66,7 +67,7 @@ struct NetStage<Popup: View, Over: View>: View {
         let rows = (flow.apps + flow.places).map { Row(id: $0.id, y: $0.y, half: 0, on: $0.on) } + flow.gates.map { Row(id: $0.id, y: $0.y, half: $0.half, on: true) }
         ZStack(alignment: .topLeading) {
             HStack(spacing: 0) { S.mac; S.out }
-            TimelineView(.animation(minimumInterval: 1 / PageDrawing.rate, paused: !runs)) { t in
+            TimelineView(.animation(minimumInterval: 1 / PageDrawing.rate, paused: !runs || !seen)) { t in
                 let time = stopped ? 7.3 : t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 100_000)
                 Canvas { c, size in draw(&c, lit, time, runs: runs) }
             }
@@ -77,7 +78,7 @@ struct NetStage<Popup: View, Over: View>: View {
                 ForEach(flow.apps) { n in card(n, lit, x).offset(x: x.left, y: n.y - 24) }
                 ForEach(flow.places) { n in card(n, lit, x).offset(x: x.right, y: n.y - 24) }
             }
-            .animation(stopped ? nil : NetMotion.curve, value: rows)
+            .animation(stopped || !seen ? nil : NetMotion.curve, value: rows)
             over()
             if let p = picked, exists(p) { open(p, x) }
         }

@@ -52,6 +52,7 @@ struct NearPage: View {
 private struct NearStage: View {
     let story: NearStory; var small = false
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.isSeen) private var seen
     @State private var up = false
 
     var body: some View {
@@ -60,7 +61,7 @@ private struct NearStage: View {
             let w = g.size.width, h = g.size.height, k = small ? 0.41 : 0.44, at = CGPoint(x: w / 2, y: (h * k).rounded()), r = min(w * 0.47, at.y - 12), side: CGFloat = small ? 108 : story.picture.hasPrefix("tracker") ? 196 : story.picture.hasPrefix("buds") ? 186 : 176
             ZStack {
                 RadialGradient(stops: [.init(color: PK.hex(warm ? 0x4b3323 : story.tone == .ok ? 0x14384a : 0x173150), location: 0), .init(color: PK.hex(0x0d1a26), location: 0.46), .init(color: PK.hex(0x060e17), location: 0.80)], center: UnitPoint(x: 0.5, y: k), startRadius: 0, endRadius: hypot(w, h) * 0.62)
-                TimelineView(.animation(minimumInterval: 1 / PageDrawing.rate, paused: !moves || story.level == 0)) { t in
+                TimelineView(.animation(minimumInterval: 1 / PageDrawing.rate, paused: !moves || !seen || story.level == 0)) { t in
                     Canvas { c, s in
                         for q in [62.0, 96, 134] { c.stroke(Path(ellipseIn: CGRect(x: s.width / 2 - q, y: s.height * 0.86 - q * 0.2, width: 2 * q, height: q * 0.4)), with: .color(light.opacity(0.42 - q / 480)), lineWidth: 1) }
                         func ring(_ q: CGFloat) -> Path { Path(ellipseIn: CGRect(x: at.x - q, y: at.y - q, width: 2 * q, height: 2 * q)) }
@@ -84,7 +85,7 @@ private struct NearStage: View {
             }
         }
         .background(PK.hex(0x060e17)).clipShape(shape).overlay(shape.strokeBorder(light.opacity(0.24)))
-        .onAppear { if moves { withAnimation(.easeInOut(duration: 2.5).repeatForever(autoreverses: true)) { up = true } } }
+        .floats($up, moves: moves)
         .accessibilityElement(children: .ignore).accessibilityLabel(story.pill.text)
     }
 }
@@ -233,10 +234,11 @@ private struct HeatGauge: View, Animatable {
     var value: Double, before: Double?, at: CGPoint, radius: CGFloat, moves: Bool
     nonisolated var animatableData: Double { get { value } set { value = newValue } }
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.isSeen) private var seen
 
     var body: some View {
         let v = min(1, max(0, value)), paused = still || PageDrawing.on || !moves, ice = PK.hex(0x8abfff), aqua = PK.hex(0x5df0d8)
-        TimelineView(.animation(minimumInterval: 1 / PageDrawing.rate, paused: paused)) { t in
+        TimelineView(.animation(minimumInterval: 1 / PageDrawing.rate, paused: paused || !seen)) { t in
             Canvas { c, _ in
                 func ring(_ q: CGFloat) -> Path { Path(ellipseIn: CGRect(x: at.x - q, y: at.y - q, width: 2 * q, height: 2 * q)) }
                 func spot(_ a: Double, _ q: CGFloat) -> CGPoint { let r = (-130 + 260 * a) * .pi / 180; return CGPoint(x: at.x + sin(r) * q, y: at.y - cos(r) * q) }

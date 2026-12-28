@@ -148,9 +148,10 @@ struct HuntPage: View {
 private struct Radar: View {
     let at: CGPoint, radius: CGFloat, light: Color, good: Bool, moves: Bool
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.isSeen) private var seen
     var body: some View {
         let paused = still || PageDrawing.on || !moves
-        TimelineView(.animation(minimumInterval: 1 / PageDrawing.rate, paused: paused)) { t in
+        TimelineView(.animation(minimumInterval: 1 / PageDrawing.rate, paused: paused || !seen)) { t in
             Canvas { c, _ in
                 func ring(_ r: CGFloat) -> Path { Path(ellipseIn: CGRect(x: at.x - r, y: at.y - r, width: 2 * r, height: 2 * r)) }
                 c.fill(ring(radius * 1.5), with: .radialGradient(Gradient(colors: [PK.hex(good ? 0x1b5a5f : 0x1c3f66).opacity(0.95), PK.hex(0x0b1a27).opacity(0)]), center: at, startRadius: 0, endRadius: radius * 1.5))
@@ -170,9 +171,10 @@ private struct Radar: View {
 struct HeartTrace: View {
     let hunt: Hunt, count: Int
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.isSeen) private var seen
     var body: some View {
         let paused = still || PageDrawing.sampled || ![.here, .slow, .gone, .waits].contains(hunt.step)
-        TimelineView(.animation(minimumInterval: 1 / PageDrawing.rate, paused: paused)) { t in
+        TimelineView(.animation(minimumInterval: 1 / PageDrawing.rate, paused: paused || !seen)) { t in
             Canvas { c, s in draw(&c, s, paused ? hunt.beats.last?.at ?? Date() : t.date) }
         }
         .clipped()

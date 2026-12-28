@@ -135,7 +135,7 @@ private struct TurningRing: View {
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
         ZStack { Circle().stroke(PK.blue.opacity(0.25), lineWidth: 2); Circle().trim(from: 0, to: 0.28).stroke(PK.blue, style: StrokeStyle(lineWidth: 2, lineCap: .round)).rotationEffect(.degrees(on ? 360 : 0)) }
-            .frame(width: 12, height: 12).onAppear { guard !still, !PageDrawing.on else { return }; withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { on = true } }
+            .frame(width: 12, height: 12).endless(.linear(duration: 0.9).repeatForever(autoreverses: false), $on, moves: !still && !PageDrawing.on)
     }
 }
 

@@ -201,6 +201,7 @@ struct AIMapView<Popup: View>: View {
     @ViewBuilder var popup: (AIPick) -> Popup
     @State private var popupSize = CGSize.zero
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.isSeen) private var seen
     private typealias S = AIStage
 
     private var k: CGFloat { map.size.width / S.size.width }
@@ -208,7 +209,7 @@ struct AIMapView<Popup: View>: View {
     var body: some View {
         let lit = picked.map(map.related)
         ZStack(alignment: .topLeading) {
-            TimelineView(.animation(minimumInterval: 1 / PageDrawing.rate, paused: still || mode == .looking)) { t in
+            TimelineView(.animation(minimumInterval: 1 / PageDrawing.rate, paused: still || !seen || mode == .looking)) { t in
                 let time = t.date.timeIntervalSinceReferenceDate
                 Canvas { c, size in draw(&c, size, lit?.flows, lit?.nodes, time: still ? 0 : time) }
             }

@@ -100,11 +100,12 @@ struct NetGlobe: View {
     var says: (NetSpot) -> String
     @Binding var picked: String?; var turns = true, busy = true
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.isSeen) private var seen
 
     var body: some View {
         let stopped = still || PageDrawing.on, arcs = self.arcs, _ = nudge
         // Turned by hand it has to keep up, even for someone who wants no motion.
-        TimelineView(.animation(minimumInterval: 1 / PageDrawing.rate, paused: stopped)) { t in
+        TimelineView(.animation(minimumInterval: 1 / PageDrawing.rate, paused: stopped || !seen)) { t in
             let time = stopped ? 7.3 : t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 100_000)
             Canvas { c, size in draw(&c, size, time, arcs, stopped) }
         }
@@ -196,13 +197,14 @@ struct NetFlat: View {
     var says: (NetSpot) -> String
     @Binding var picked: String?; var busy = true
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.isSeen) private var seen
     static let height: CGFloat = 432
 
     var body: some View {
         let stopped = still || PageDrawing.on
         GeometryReader { g in
             let m = Model(spots, home, width: g.size.width, busy: busy)
-            TimelineView(.animation(minimumInterval: 1 / PageDrawing.rate, paused: stopped)) { t in
+            TimelineView(.animation(minimumInterval: 1 / PageDrawing.rate, paused: stopped || !seen)) { t in
                 let time = stopped ? 7.3 : t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 100_000)
                 Canvas { c, size in draw(&c, size, time, m) }
             }

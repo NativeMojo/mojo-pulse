@@ -171,7 +171,7 @@ private struct ChartWait: View {
         .overlay(alignment: .bottom) {
             if waits {
                 LinearGradient(colors: [.clear, PK.ink3.opacity(0.45)], startPoint: .leading, endPoint: .trailing).frame(height: 2).padding(.bottom, 20).opacity(dim ? 0.35 : 1)
-                    .onAppear { if !still, !PageDrawing.on { withAnimation(.easeInOut(duration: 1.1).repeatForever()) { dim = true } } }
+                    .endless(.easeInOut(duration: 1.1).repeatForever(), $dim, moves: !still && !PageDrawing.on)
             }
         }
     }

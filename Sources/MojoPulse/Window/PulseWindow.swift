@@ -32,7 +32,7 @@ enum PulsePage: String, CaseIterable, Identifiable {
 /// Somewhere the window has been, with what was open there.
 struct PulsePlace {
     var page: PulsePage
-    var inspect: ProcInfo?, pastEvent: IncidentRecord?, aiEngine: String?, aiTab = AITab.live, aiFocus = AIFocus(), net = NetWhere(), overview = OverviewWhere(), top = TopWhere(), around = AroundWhere()
+    var inspect: ProcInfo?, pastEvent: IncidentRecord?, aiEngine: String?, aiTab = AITab.live, aiFocus = AIFocus(), net = NetWhere(), overview = OverviewWhere(), top = TopWhere(), around = AroundWhere(), apps = AppWhere()
     /// Settings: what this Mac shares.
     var sharing = false
     var kept: [String: AnyHashable] = [:], scroll: CGFloat = 0
@@ -67,9 +67,11 @@ struct PulsePlace {
     @Published var overview = OverviewWhere()
     /// On your network and Near you: which view, and which device is open.
     @Published var around = AroundWhere()
+    /// App Check: which view, and which app is open.
+    @Published var apps = AppWhere()
     /// App Check: the file to check. Lookup: start with this Mac's own address,
     /// or with this one.
-    @Published var checkURL: URL?
+    @Published var checkURL: URL? { didSet { if checkURL != nil { apps = AppWhere(tab: .file) } } }
     @Published var lookUpMine = false
     @Published var lookUp: String?
     /// Settings: what this Mac shares, instead of the settings themselves.
@@ -94,13 +96,13 @@ struct PulsePlace {
         show(PulsePlace(page: p, around: .last())); setup(self)
     }
 
-    var here: PulsePlace { PulsePlace(page: page, inspect: inspect, pastEvent: pastEvent, aiEngine: aiEngine, aiTab: aiTab, aiFocus: aiFocus, net: net, overview: overview, top: top, around: around, sharing: sharing, kept: kept, scroll: scroll) }
+    var here: PulsePlace { PulsePlace(page: page, inspect: inspect, pastEvent: pastEvent, aiEngine: aiEngine, aiTab: aiTab, aiFocus: aiFocus, net: net, overview: overview, top: top, around: around, apps: apps, sharing: sharing, kept: kept, scroll: scroll) }
     /// Where Back goes. Something opened straight from the menu bar sits inside a page, so that page comes next.
-    var cameFrom: PulsePlace? { trail.last ?? (inspect != nil || pastEvent != nil || aiEngine != nil || net.isInside || around.isInside || sharing ? PulsePlace(page: page) : nil) }
+    var cameFrom: PulsePlace? { trail.last ?? (inspect != nil || pastEvent != nil || aiEngine != nil || net.isInside || around.isInside || apps.isInside || sharing ? PulsePlace(page: page) : nil) }
     func back() { guard let to = cameFrom else { return }; _ = trail.popLast(); show(to) }
 
     private func show(_ p: PulsePlace) {
-        inspect = p.inspect; pastEvent = p.pastEvent; aiEngine = p.aiEngine; aiTab = p.aiTab; aiFocus = p.aiFocus; net = p.net; overview = p.overview; top = p.top; around = p.around
+        inspect = p.inspect; pastEvent = p.pastEvent; aiEngine = p.aiEngine; aiTab = p.aiTab; aiFocus = p.aiFocus; net = p.net; overview = p.overview; top = p.top; around = p.around; apps = p.apps
         sharing = p.sharing; question = nil; kept = p.kept; scroll = 0; returnTo = p.scroll > 0 ? p.scroll : nil
         page = p.page
     }
@@ -112,17 +114,17 @@ struct PulsePlace {
     let wifi: WiFiCollector, system: SystemCollector, security: SecurityCollector, processes: ProcessCollector, arp: ARPCollector
     let settings: Settings, updater: Updater, database: Database?, notifications: NotificationManager, networkTrust: NetworkTrustStore
     let networkSafety: NetworkSafetyModel, location: LocationAuthorizer, peripherals: PeripheralBatteryCollector, speedTest: SpeedTestEngine
-    let sentinel: NetworkSentinel, bluetooth: BluetoothScanManager, disk: DiskUsageModel, ai: AIMonitor, net: NetMonitor, sharing: OtherMacs, top: TopModel, topHistory: TopHistory, pins: PinCenter, around: AroundWatch
+    let sentinel: NetworkSentinel, bluetooth: BluetoothScanManager, disk: DiskUsageModel, ai: AIMonitor, net: NetMonitor, sharing: OtherMacs, top: TopModel, topHistory: TopHistory, pins: PinCenter, around: AroundWatch, apps: AppWatch
     /// Screens that keep their own window: About, and the ones
     /// not drawn in the new design yet.
     var openAbout: () -> Void = {}, openIgnoredItems: () -> Void = {}, openNetworkSafety: () -> Void = {}, openMalwareInfo: () -> Void = {}
 
-    init(engine: DetectorEngine, networkInfo: NetworkInfo, history: HistoryStore, metricHistory: MetricHistoryStore, loginItem: LoginItem, wifi: WiFiCollector, system: SystemCollector, security: SecurityCollector, processes: ProcessCollector, arp: ARPCollector, settings: Settings, updater: Updater, database: Database?, notifications: NotificationManager, networkTrust: NetworkTrustStore, networkSafety: NetworkSafetyModel, location: LocationAuthorizer, peripherals: PeripheralBatteryCollector, speedTest: SpeedTestEngine, sentinel: NetworkSentinel, bluetooth: BluetoothScanManager, disk: DiskUsageModel, ai: AIMonitor, net: NetMonitor, sharing: OtherMacs, topHistory: TopHistory, around: AroundWatch, saves: Bool = true) {
+    init(engine: DetectorEngine, networkInfo: NetworkInfo, history: HistoryStore, metricHistory: MetricHistoryStore, loginItem: LoginItem, wifi: WiFiCollector, system: SystemCollector, security: SecurityCollector, processes: ProcessCollector, arp: ARPCollector, settings: Settings, updater: Updater, database: Database?, notifications: NotificationManager, networkTrust: NetworkTrustStore, networkSafety: NetworkSafetyModel, location: LocationAuthorizer, peripherals: PeripheralBatteryCollector, speedTest: SpeedTestEngine, sentinel: NetworkSentinel, bluetooth: BluetoothScanManager, disk: DiskUsageModel, ai: AIMonitor, net: NetMonitor, sharing: OtherMacs, topHistory: TopHistory, around: AroundWatch, apps: AppWatch, saves: Bool = true) {
         self.engine = engine; self.networkInfo = networkInfo; self.history = history; self.metricHistory = metricHistory; self.loginItem = loginItem
         self.wifi = wifi; self.system = system; self.security = security; self.processes = processes; self.arp = arp; self.settings = settings; self.updater = updater
         self.database = database; self.notifications = notifications; self.networkTrust = networkTrust; self.networkSafety = networkSafety; self.location = location
         self.peripherals = peripherals; self.speedTest = speedTest; self.sentinel = sentinel; self.bluetooth = bluetooth; self.disk = disk; self.ai = ai; self.net = net; self.sharing = sharing
-        self.topHistory = topHistory; self.around = around
+        self.topHistory = topHistory; self.around = around; self.apps = apps
         top = TopModel(processes: processes, system: system, engine: engine, net: net, defaults: saves ? .standard : nil)
         pins = PinCenter(processes: processes, net: net, speed: speedTest, network: NetPinModel(net: net, wifi: wifi, info: networkInfo, sentinel: sentinel, engine: engine, top: top), top: top, defaults: saves ? .standard : nil)
     }
@@ -132,6 +134,7 @@ struct PulseWindowView: View {
     let services: PulseServices
     @ObservedObject var router: PulseRouter
     @ObservedObject var engine: DetectorEngine
+    @State private var seen = true
 
     var body: some View {
         HStack(spacing: 0) {
@@ -141,7 +144,7 @@ struct PulseWindowView: View {
         .accessibilityHidden(router.question != nil)
         .background(HaloField())
         .overlay { if let q = router.question { ShareAsk(question: q, sharing: services.sharing) } }
-        .ignoresSafeArea().environmentObject(router)
+        .ignoresSafeArea().environmentObject(router).environment(\.isSeen, seen).background(WindowSeen { if seen != $0 { seen = $0 } })
     }
 
     @ViewBuilder private var page: some View {

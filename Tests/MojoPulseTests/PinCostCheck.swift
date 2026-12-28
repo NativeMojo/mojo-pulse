@@ -34,6 +34,38 @@ import Testing
         print(String(format: "COST network: as always %.2f%% of a core, pinned %.2f%%, live %d uses", (b - a) / 18 * 100, (d - c) / 18 * 100, net.live?.minutes.count ?? 0))
     }
 
+    /// Top now in a big window, with new numbers for every app each time.
+    @Test(arguments: [1120.0, 1500]) func topNow(_ wide: Double) async throws {
+        let s = await PagePreview.services(folder: NSTemporaryDirectory(), database: FileManager.default.temporaryDirectory.appendingPathComponent("cost-\(UUID()).sqlite3").path), router = PulseRouter()
+        TopSamples.apply("now", router, s); try await Task.sleep(for: .seconds(6))
+        let view = TopCost(top: s.top, size: CGSize(width: wide - 218, height: wide * 0.6))
+        let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark)), w = FilmWindow(contentRect: NSRect(x: -30000, y: -30000, width: view.size.width, height: view.size.height), styleMask: .borderless, backing: .buffered, defer: false)
+        w.contentView = host; w.hideAway(); try await Task.sleep(for: .seconds(1)); var n = 0, idle: [Double] = [], cost: [Double] = []
+        for _ in 0..<5 {
+            idle.append(await ms(12) { try? await Task.sleep(for: .milliseconds(100)) })
+            cost.append(await ms(12) { n += 1; s.processes.preview(TopSamples.snapshot(TopSamples.apps.map { var a = $0; a.cpu *= 1 + Double((n * 7 + a.slot * 3) % 5) / 9; return a })); try? await Task.sleep(for: .milliseconds(100)) })
+        }
+        print(String(format: "COST Top now at %.0f: %.1f ms for each reading", wide, cost.sorted()[2] - idle.sorted()[2])); w.orderOut(nil)
+    }
+
+    /// The window's own thread, in a window that was put away: nothing may move there.
+    /// PULSE_PUT_AWAY names the pages.
+    @Test func putAway() async throws {
+        func busy() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e6 }
+        let s = await PagePreview.services(folder: NSTemporaryDirectory(), database: FileManager.default.temporaryDirectory.appendingPathComponent("cost-\(UUID()).sqlite3").path), router = PulseRouter()
+        let w = AwayWindow(contentRect: NSRect(x: -30000, y: -30000, width: 1120, height: 780), styleMask: [.titled, .fullSizeContentView, .resizable], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false; let host = NSHostingView(rootView: PulseWindowView(services: s, router: router, engine: s.engine)); host.sizingOptions = []; w.contentView = host; w.alphaValue = 0; w.orderFrontRegardless()
+        w.setFrameOrigin(NSPoint(x: -30000, y: -30000)); defer { w.orderOut(nil) }
+        for name in (ProcessInfo.processInfo.environment["PULSE_PUT_AWAY"] ?? "settings").split(separator: " ") {
+            let p = name.split(separator: ":").map(String.init), page = PulsePage(rawValue: p[0])!
+            router.go(page == .settings ? .alerts : .settings); try await Task.sleep(for: .milliseconds(100)); router.go(page); await PreviewStates.apply(p.count > 1 ? p[1] : "", page, router, s)
+            var part: [Double] = []
+            for seen in [true, false] { w.show(seen); try await Task.sleep(for: .seconds(1.5));
+                let a = busy(); try await Task.sleep(for: .seconds(2)); part.append((busy() - a) / 20) }
+            w.show(true); print(String(format: "AWAY %@: %.1f%% of a core in view, %.1f%% put away", String(name), part[0], part[1]))
+        }
+    }
+
     @Test func drawing() async throws {
         let s = await PagePreview.services(folder: NSTemporaryDirectory(), database: FileManager.default.temporaryDirectory.appendingPathComponent("cost-\(UUID()).sqlite3").path), router = PulseRouter()
         _ = PinPreview.view("processes", s, router); try await Task.sleep(for: .seconds(8))
@@ -52,4 +84,17 @@ import Testing
             print(String(format: "COST drawing %@: %.1f ms each time", kind.rawValue, cost.sorted()[2] - idle.sorted()[2])); w.orderOut(nil)
         }
     }
+}
+
+private struct TopCost: View {
+    @ObservedObject var top: TopModel; let size: CGSize
+    @State private var picked: String?
+    var body: some View { if let f = top.facts { TopStage(facts: f, width: size.width, space: size.height - 122, picked: $picked).frame(width: size.width, height: size.height, alignment: .top) } }
+}
+
+/// Says it can be seen or not, as a test wants it.
+final class AwayWindow: NSWindow {
+    private var seen = true
+    override var occlusionState: NSWindow.OcclusionState { seen ? .visible : [] }
+    func show(_ on: Bool) { seen = on; NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: self) }
 }

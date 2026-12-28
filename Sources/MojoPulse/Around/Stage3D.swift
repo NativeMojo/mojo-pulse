@@ -231,6 +231,28 @@ extension Stage3D where Menu == EmptyView {
     init(scene: S, label: String, moving: Bool = true, pick: ((String) -> Void)? = nil) { self.init(scene: scene, label: label, moving: moving, pick: pick) { _ in EmptyView() } }
 }
 
+extension EnvironmentValues {
+    /// Whether any of the window can be seen. What moves stands still while nobody can.
+    @Entry var isSeen = true
+}
+
+/// Goes to and fro, or round, for as long as someone can see it.
+struct Endless: ViewModifier {
+    let animation: Animation, moves: Bool; @Binding var on: Bool
+    @Environment(\.isSeen) private var seen
+    func body(content: Content) -> some View {
+        content.onChange(of: moves && seen, initial: true) { _, go in
+            if go { withAnimation(animation) { on = true } } else if on { withAnimation(.linear(duration: 0.1)) { on = false } }
+        }
+    }
+}
+
+extension View {
+    func endless(_ a: Animation, _ on: Binding<Bool>, moves: Bool) -> some View { modifier(Endless(animation: a, moves: moves, on: on)) }
+    /// Up and down, the way pictures float.
+    func floats(_ on: Binding<Bool>, moves: Bool) -> some View { endless(.easeInOut(duration: 2.5).repeatForever(autoreverses: true), on, moves: moves) }
+}
+
 /// Says when the window is covered or put away, so nothing is drawn for nobody.
 struct WindowSeen: NSViewRepresentable {
     let change: (Bool) -> Void

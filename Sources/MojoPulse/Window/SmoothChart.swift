@@ -324,7 +324,7 @@ private struct ChartTip: View {
             Circle().fill(color.opacity(wide ? 0.12 : 0.3)).frame(width: 10, height: 10).scaleEffect(wide ? 1.4 : 1)
             Circle().fill(color).frame(width: 5.6, height: 5.6)
         }
-        .onAppear { if !still { withAnimation(.easeInOut(duration: 1.2).repeatForever()) { wide = true } } }
+        .endless(.easeInOut(duration: 1.2).repeatForever(), $wide, moves: !still)
         .accessibilityHidden(true)
     }
 }

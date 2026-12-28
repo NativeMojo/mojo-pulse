@@ -83,10 +83,12 @@ struct DevicePage: View {
 }
 
 extension AroundTone {
-    var ink: Color { switch self { case .ok: PKTone.ok.ink; case .say: PK.pair(0x2670c0, 0x8abfff); case .none: PK.ink3; case .warm: PKTone.watch.ink } }
-    var back: Color { switch self { case .ok: PKTone.ok.bg; case .say: PK.pair(0xe0ecf9, 0x182b44); case .none: PK.btn; case .warm: PKTone.watch.bg } }
+    var ink: Color { switch self { case .ok: PKTone.ok.ink; case .say: PK.pair(0x2670c0, 0x8abfff); case .none: PK.ink3; case .warm: PKTone.watch.ink; case .bad: PKTone.serious.ink } }
+    var back: Color { switch self { case .ok: PKTone.ok.bg; case .say: PK.pair(0xe0ecf9, 0x182b44); case .none: PK.btn; case .warm: PKTone.watch.bg; case .bad: PKTone.serious.bg } }
+    /// A dot on a line, in both looks.
+    var dot: Color { switch self { case .ok: PK.pair(0x00958c, 0x5df0d8); case .say, .none: PK.pair(0x2670c0, 0x8abfff); case .warm: PK.pair(0xc25e12, 0xffb072); case .bad: PK.pair(0xc23a50, 0xff9aa6) } }
     /// On the dark plate around a device.
-    var light: Color { switch self { case .ok: PK.hex(0x5df0d8); case .say, .none: PK.hex(0x8abfff); case .warm: PK.hex(0xffb072) } }
+    var light: Color { switch self { case .ok: PK.hex(0x5df0d8); case .say, .none: PK.hex(0x8abfff); case .warm: PK.hex(0xffb072); case .bad: PK.hex(0xff9aa6) } }
 }
 
 /// Something that tells who a device is, or that a scan found, and what it is worth.
@@ -116,7 +118,8 @@ struct DeviceStage: View {
     let story: DeviceStory; var small = false
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var up = false
-    @State private var turn = 0.0
+    @State private var turns = false
+    private var turn: Double { turns ? 360 : 0 }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous), warm = story.tone == .warm, light = story.tone.light, moves = !still && !PageDrawing.on
@@ -141,7 +144,7 @@ struct DeviceStage: View {
             }
         }
         .background(PK.hex(0x060e17)).clipShape(shape).overlay(shape.strokeBorder(light.opacity(0.24)))
-        .onAppear { if moves { withAnimation(.easeInOut(duration: 2.5).repeatForever(autoreverses: true)) { up = true }; withAnimation(.linear(duration: 60).repeatForever(autoreverses: false)) { turn = 360 } } }
+        .floats($up, moves: moves).endless(.linear(duration: 60).repeatForever(autoreverses: false), $turns, moves: moves)
         .accessibilityElement(children: .ignore).accessibilityLabel(story.pill.text)
     }
 
@@ -193,7 +196,8 @@ struct DeviceStage: View {
     /// Goes around while the scan runs.
     private struct Sweep: View {
         let radius: Double, moves: Bool
-        @State private var turn = 0.0
+        @State private var turns = false
+        private var turn: Double { turns ? 360 : 0 }
         var body: some View {
             let r = radius + 17
             Canvas { c, s in
@@ -203,7 +207,7 @@ struct DeviceStage: View {
                 var l = Path(); l.move(to: m); l.addLine(to: CGPoint(x: m.x + cos(wide) * r, y: m.y + sin(wide) * r)); c.stroke(l, with: .color(PK.hex(0x83f6e0)), lineWidth: 1.6)
             }
             .frame(width: 2 * r + 4, height: 2 * r + 4).rotationEffect(.degrees(PageDrawing.on ? 20 : turn))
-            .onAppear { if moves { withAnimation(.linear(duration: 2.4).repeatForever(autoreverses: false)) { turn = 360 } } }
+            .endless(.linear(duration: 2.4).repeatForever(autoreverses: false), $turns, moves: moves)
         }
     }
 }

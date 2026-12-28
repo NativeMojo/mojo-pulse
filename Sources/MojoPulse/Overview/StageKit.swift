@@ -40,13 +40,14 @@ struct StageBand<Content: View>: View {
     @ViewBuilder var content: (CGFloat) -> Content
     @State private var width: CGFloat = 902
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.isSeen) private var seen
     private var stopped: Bool { still || PageDrawing.on || !moving }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             AIStage.out
             GeometryReader { g in RadialGradient(colors: [glow, AIStage.out], center: center, startRadius: 0, endRadius: g.size.width * 0.52) }
-            TimelineView(.animation(minimumInterval: 1 / rate, paused: stopped)) { t in
+            TimelineView(.animation(minimumInterval: 1 / rate, paused: stopped || !seen)) { t in
                 let time = stopped ? 7.3 : t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 100_000)
                 Canvas { c, size in draw(&c, size, time) }
             }

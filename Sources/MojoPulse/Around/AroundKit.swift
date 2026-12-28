@@ -33,7 +33,7 @@ struct DeviceHolo: View {
             }
         }
         .clipShape(shape).overlay(shape.strokeBorder(light.opacity(warm ? 0.27 : 0.2)))
-        .onAppear { if !still, !PageDrawing.on { withAnimation(.easeInOut(duration: 2.5).repeatForever(autoreverses: true)) { up = true } } }
+        .floats($up, moves: !still && !PageDrawing.on)
         .accessibilityHidden(true)
     }
 }
