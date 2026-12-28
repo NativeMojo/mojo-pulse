@@ -18,7 +18,7 @@
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="/pulse.css?v=2.4.0">
+<link rel="stylesheet" href="/pulse.css?v=2.4.0-2">
 </head>
 <body>
 <div class="site stuck" id="top">
@@ -34,27 +34,46 @@
     <a href="/#questions" class="wide">Questions</a>
     <a class="get" href="#download">Download</a>
   </nav>
-  <span class="status" aria-hidden="true"><i class="dot"></i><time id="clock"></time></span>
+  <span class="status" aria-hidden="true"><i class="dot green"></i><time id="clock"></time></span>
 </header>
 
 <main>
 <section class="toolhead">
   <h1>Who is on your Wi‑Fi?</h1>
-  <p class="lead">Every device on your network, with its name, its maker and since when it has been there.</p>
+  <p class="lead">Every device on your network: what it is, whose it is, and whether it has reached your Mac.</p>
 </section>
 
 <section class="part">
-  <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/devices-phone.webp" width="900" height="843"><img src="/assets/m/devices.webp" width="1680" height="1170" alt="The Devices page: six devices on Home Wi-Fi. An unknown one joined today at 11:02 AM."></picture></div>
+  <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/devices-phone.webp" width="900" height="1494"><img src="/assets/m/devices.webp" width="1680" height="1170" alt="On your network: all is quiet here. Nine devices share Home Wi-Fi with this Mac, among them a printer, a doorbell and a phone."></picture></div>
   <p class="under">This is the real app. The data is made up.</p>
 </section>
 
 <section class="part">
   <h2>What Pulse tells you</h2>
   <table class="answers"><tbody>
+    <tr><td>A stranger was in your files</td><td>When an unknown device opens your shared files or your screen, you see which one, when, and how to stop it.</td></tr>
     <tr><td>A new device joined</td><td>With the time and what is known about it. Say whose it is, and Pulse remembers.</td></tr>
     <tr><td>Your router was swapped</td><td>If another device starts to pose as your router, it could read your traffic. That is a red alert.</td></tr>
     <tr><td>The maker is hidden</td><td>Phones use a private address on purpose. Pulse says so instead of guessing.</td></tr>
   </tbody></table>
+</section>
+
+<section class="part" id="what">
+  <div class="intro">
+    <h2>What is this thing?</h2>
+    <div><p>Some devices only say who made their chip. Click “What is it?”, then unplug things one by one. When the unknown device goes away, you know which one it was.</p><p>If you still don’t trust it, flag it. Pulse tells you right away when it opens something on your Mac, and when it changes its name, leaves or comes back.</p></div>
+  </div>
+  <div class="pair even">
+    <figure>
+      <picture><source media="(max-width: 820px)" srcset="/assets/m/gadget-phone.webp" width="900" height="1435"><img src="/assets/m/gadget.webp" width="1680" height="1170" loading="lazy" alt="What is it? The unknown device just went away, 14 seconds ago. Pulse asks what you unplugged: a smart plug, a lamp, a camera, a speaker or something else."></picture>
+      <figcaption><h3>Find out what it is</h3><p>Pulse asks it every two seconds, and sees when the answers stop.</p></figcaption>
+    </figure>
+    <figure>
+      <picture><source media="(max-width: 820px)" srcset="/assets/m/device-flag-phone.webp" width="900" height="966"><img src="/assets/m/device-flag.webp" width="1680" height="1170" loading="lazy" alt="The page of a flagged device. It was in your shared files at 2:40 PM. Buttons open Sharing settings, tell you how to block it, or remove the flag."></picture>
+      <figcaption><h3>Keep an eye on it</h3><p>Everything it did since you flagged it, in one list.</p></figcaption>
+    </figure>
+  </div>
+  <p class="under">Pulse sees what reaches your Mac. What a device sends to the internet, only your router can see.</p>
 </section>
 
 <section class="part">
@@ -81,6 +100,6 @@
   <p>© 2026 NativeMojo LLC</p>
 </footer>
 </div>
-<script src="/pulse.js?v=2.4.0" defer></script>
+<script src="/pulse.js?v=2.4.0-2" defer></script>
 </body>
 </html>

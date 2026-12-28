@@ -69,7 +69,7 @@ h1{font-size:clamp(44px,calc(60*var(--s)),92px);line-height:1.02;letter-spacing:
 .pause{position:absolute;right:auto;left:12px;bottom:12px;z-index:3;border:0;border-radius:99px;background:rgba(6,10,19,.72);color:#fff;font-family:inherit;font-weight:600;font-size:13px;line-height:1;padding:9px 14px;cursor:pointer;opacity:0;transition:opacity .2s}
 .frame:hover .pause,.screen:hover .pause,.pause:focus-visible,.pause.on{opacity:1}
 .pair{display:grid;gap:clamp(24px,3.4cqw,48px);margin-top:clamp(36px,4.6cqw,64px);align-items:start}
-.wideleft{grid-template-columns:1.45fr 1fr}.wideright{grid-template-columns:1fr 1.45fr}
+.wideleft{grid-template-columns:1.45fr 1fr}.wideright{grid-template-columns:1fr 1.45fr}.even{grid-template-columns:1fr 1fr}
 .pair figure{margin:0}
 figcaption h3{margin-top:18px}
 figcaption p{color:var(--ink2);margin-top:4px;max-width:34em}
@@ -86,7 +86,7 @@ figcaption p{color:var(--ink2);margin-top:4px;max-width:34em}
 
 .causes{display:grid;grid-template-columns:auto 1fr;gap:12px clamp(28px,4cqw,56px);margin-top:clamp(30px,3.6cqw,48px)}
 .causes ul{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:6px 26px;color:var(--ink2)}
-.more{margin-top:26px;font-weight:600}
+.more{margin-top:26px;font-weight:600}.more a+a{margin-left:28px}
 .watch{display:grid;grid-template-columns:1.35fr 1fr;gap:clamp(28px,4cqw,56px);align-items:start}
 .watch .frame{position:sticky;top:80px}
 .watch.pinned{grid-template-columns:1fr 1.35fr}.pinned h2{margin-bottom:clamp(24px,3cqw,40px)}

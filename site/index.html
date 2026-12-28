@@ -18,9 +18,9 @@
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="/pulse.css?v=2.4.0">
+<link rel="stylesheet" href="/pulse.css?v=2.4.0-2">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Mojo Pulse", "operatingSystem": "macOS 15.0 or later", "applicationCategory": "UtilitiesApplication", "url": "https://mojopulse.io", "downloadUrl": "https://github.com/NativeMojo/mojo-pulse/releases/latest", "image": "https://mojopulse.io/assets/share.jpg", "description": "A free Mac monitor you don’t have to watch. One quiet dot in the menu bar that speaks up when your Mac, your network or your AI tools need you.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "publisher": {"@type": "Organization", "name": "NativeMojo LLC", "url": "https://mojopulse.io"}}</script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How is this different from iStat Menus or Activity Monitor?", "acceptedAnswer": {"@type": "Answer", "text": "Those show you numbers and leave it to you to notice. Pulse notices for you. It tells you what is wrong, whether it matters and what to do, and keeps the numbers one click away. It also watches things they don’t, such as your AI tools, the safety of your Wi‑Fi and apps that pretend to be others."}}, {"@type": "Question", "name": "Will it nag me?", "acceptedAnswer": {"@type": "Answer", "text": "No. Pulse learns what is normal for your Mac and stays quiet about it. You choose in Settings which alerts send a notification. If something else is fine with you, allow it once and it won’t come back."}}, {"@type": "Question", "name": "What about my chats with AI?", "acceptedAnswer": {"@type": "Answer", "text": "Pulse looks at the programs AI tools start and the servers they reach. If you turn it on, it also counts commands and lists files from the record Claude and Codex keep on your Mac. It doesn’t keep your conversations, and nothing is sent anywhere."}}, {"@type": "Question", "name": "Will it slow my Mac down?", "acceptedAnswer": {"@type": "Answer", "text": "It is a native Mac app and does very little until you open it. When a page is open it updates more often, and calms down again when you close it. A widget you pin keeps it a little busier, about 2% of one core on our test Mac."}}, {"@type": "Question", "name": "What does it ask permission for?", "acceptedAnswer": {"@type": "Answer", "text": "Only to send you notifications. Later, macOS asks when a feature needs more: Location to read the name of your Wi‑Fi, Bluetooth for your AirPods battery, Local Network to name devices. Say no and everything else still works."}}, {"@type": "Question", "name": "How do I update it?", "acceptedAnswer": {"@type": "Answer", "text": "Pulse tells you in its menu when there is a new version, and installs it when you say so. If you like, it can update itself while you are away. With Homebrew, brew upgrade --cask mojo-pulse works too."}}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How is this different from iStat Menus or Activity Monitor?", "acceptedAnswer": {"@type": "Answer", "text": "Those show you numbers and leave it to you to notice. Pulse notices for you. It tells you what is wrong, whether it matters and what to do, and keeps the numbers one click away. It also watches things they don’t, such as your AI tools, the safety of your Wi‑Fi and apps that pretend to be others."}}, {"@type": "Question", "name": "Will it nag me?", "acceptedAnswer": {"@type": "Answer", "text": "No. Pulse learns what is normal for your Mac and stays quiet about it. You choose in Settings which alerts send a notification. If something else is fine with you, allow it once and it won’t come back."}}, {"@type": "Question", "name": "What about my chats with AI?", "acceptedAnswer": {"@type": "Answer", "text": "Pulse looks at the programs AI tools start and the servers they reach. If you turn it on, it also counts commands and lists files from the record Claude and Codex keep on your Mac. It doesn’t keep your conversations, and nothing is sent anywhere."}}, {"@type": "Question", "name": "Will it slow my Mac down?", "acceptedAnswer": {"@type": "Answer", "text": "It is a native Mac app and does very little until you open it. When a page is open it updates more often, and calms down again when you close it. A widget you pin keeps it a little busier, about 2% of one core on our test Mac."}}, {"@type": "Question", "name": "What does it ask permission for?", "acceptedAnswer": {"@type": "Answer", "text": "Only to send you notifications. Later, macOS asks when a feature needs more: Location to read the name of your Wi‑Fi, Bluetooth for your AirPods battery and for what is near you, Local Network to name devices. Say no and everything else still works."}}, {"@type": "Question", "name": "How do I update it?", "acceptedAnswer": {"@type": "Answer", "text": "Pulse tells you in its menu when there is a new version, and installs it when you say so. If you like, it can update itself while you are away. With Homebrew, brew upgrade --cask mojo-pulse works too."}}]}</script>
 </head>
 <body>
 <div class="site" id="top">
@@ -36,13 +36,13 @@
     <a href="/#questions" class="wide">Questions</a>
     <a class="get" href="#download">Download</a>
   </nav>
-  <span class="status" aria-hidden="true"><i class="dot"></i><time id="clock"></time></span>
+  <span class="status" aria-hidden="true"><i class="dot green"></i><time id="clock"></time></span>
 </header>
 
 <main>
 <section class="hero" aria-label="Mojo Pulse">
   <div class="screen wide">
-    <video class="film big" src="/assets/m/day.mp4" poster="/assets/m/day.webp" data-still="/assets/m/day-open.webp" muted loop playsinline preload="none" aria-label="A Mac through one day. The dot in the menu bar stays white from morning until 2:12 PM, turns yellow, and shows that Claude is sending a lot of data to a new address. After one click it goes quiet for the rest of the day."></video>
+    <video class="film big" src="/assets/m/day.mp4" poster="/assets/m/day.webp" data-still="/assets/m/day-open.webp" muted loop playsinline preload="none" aria-label="A Mac through one day. The dot in the menu bar stays green from morning until 2:12 PM, turns yellow, and shows that Claude is sending a lot of data to a new address. After one click it goes quiet for the rest of the day."></video>
   </div>
   <div class="pitch">
     <h1>The Mac monitor you don’t have to watch.</h1>
@@ -53,9 +53,9 @@
     </p>
     <p class="fine">Free. No account, no ads. macOS 15 or later.</p>
   </div>
-  <p class="now" aria-hidden="true"><i class="dot" id="nowdot"></i><b id="nowtime">9:00 AM</b> <span id="nowtext">Nothing to see.</span></p>
+  <p class="now" aria-hidden="true"><i class="dot green" id="nowdot"></i><b id="nowtime">9:00 AM</b> <span id="nowtext">Nothing to see.</span></p>
   <div class="screen small">
-    <video class="film" src="/assets/m/dayphone.mp4" poster="/assets/m/dayphone.webp" data-still="/assets/m/dayphone-open.webp" muted loop playsinline preload="none" aria-label="The same day, up close: the dot turns yellow, the menu opens, and the dot goes quiet again."></video>
+    <video class="film" src="/assets/m/dayphone.mp4" poster="/assets/m/dayphone.webp" data-still="/assets/m/dayphone-open.webp" muted loop playsinline preload="none" aria-label="The same day, up close: the dot turns yellow, the menu opens, and the dot is green again."></video>
   </div>
 </section>
 
@@ -64,15 +64,15 @@
   <div class="menus">
     <figure>
       <figcaption><h3><i class="dot green"></i>Green</h3><p>Nothing needs you. This is most days. With a ring around it, your web pages go through a VPN.</p></figcaption>
-      <div class="menu"><img src="/assets/m/menu-clear.webp" width="720" height="1168" alt="The Mojo Pulse menu. Your Mac is fine, nothing needs you."></div>
+      <div class="menu"><img src="/assets/m/menu-clear.webp" width="720" height="1540" alt="The Mojo Pulse menu. Your Mac is fine, nothing needs you."></div>
     </figure>
     <figure>
       <figcaption><h3><i class="dot amber"></i>Yellow</h3><p>Something is worth a look when you have a minute.</p></figcaption>
-      <div class="menu"><img src="/assets/m/menu-aiodd.webp" width="720" height="1762" alt="The Mojo Pulse menu. One thing to do: Claude is sending a lot of data, over 240 MB to a new address in 10 minutes."></div>
+      <div class="menu"><img src="/assets/m/menu-aiodd.webp" width="720" height="1802" alt="The Mojo Pulse menu. One thing to do: Claude is sending a lot of data, over 240 MB to a new address in 10 minutes."></div>
     </figure>
     <figure>
       <figcaption><h3><i class="dot red"></i>Red</h3><p>Look now. Pulse tells you what is wrong and what to do.</p></figcaption>
-      <div class="menu"><img src="/assets/m/menu-serious.webp" width="720" height="1612" alt="The Mojo Pulse menu. A fake app is running: an app called Google Chrome is running from Downloads, but Google did not sign it."></div>
+      <div class="menu"><img src="/assets/m/menu-serious.webp" width="720" height="1752" alt="The Mojo Pulse menu. A fake app is running: an app called Google Chrome is running from Downloads, but Google did not sign it."></div>
     </figure>
   </div>
 </section>
@@ -131,7 +131,7 @@
     <p class="under">Go back to any hour. What stood out is already marked, so you don’t have to hunt for it.</p>
   </div>
   <div class="panel" role="tabpanel" id="p-apps" aria-labelledby="t-apps" hidden>
-    <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/net-helper-phone.webp" width="900" height="1037"><img src="/assets/m/net-helper.webp" width="1680" height="1170" loading="lazy" alt="An app's own page. PDF Tools Helper sent 240 MB at 3:12 AM to a server no other app uses."></picture></div>
+    <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/net-helper-phone.webp" width="894" height="1030"><img src="/assets/m/net-helper.webp" width="1680" height="1170" loading="lazy" alt="An app's own page. PDF Tools Helper sent 240 MB at 3:12 AM to a server no other app uses."></picture></div>
     <p class="under">Each app has its own page. This one had never used the internet until it sent 240 MB in the middle of the night.</p>
   </div>
   <p class="more"><a href="/tools/network-activity/">How network activity works</a></p>
@@ -162,6 +162,33 @@
       <figcaption><h3>Find the good spot</h3><p>Walk around with your Mac. Pulse shows the signal as you move and remembers each room.</p></figcaption>
     </figure>
   </div>
+</section>
+
+<section class="part" id="around">
+  <div class="intro">
+    <h2>Know who is around you.</h2>
+    <div>
+      <p>See who shares your Wi‑Fi and which Bluetooth devices are close. Pulse only listens, and scans a device when you ask for it.</p>
+      <p>Both are off until you turn them on. Then the dot turns yellow if a stranger opens your shared files, or if a tracker travels with you.</p>
+    </div>
+  </div>
+  <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/around-phone.webp" width="900" height="1494"><img src="/assets/m/around.webp" width="1680" height="1170" loading="lazy" alt="On your network: an unknown device was in your shared files. It joined Home Wi-Fi at 2:02 PM and connected to File Sharing at 2:14 PM."></picture></div>
+  <div class="pair even">
+    <figure>
+      <picture><source media="(max-width: 820px)" srcset="/assets/m/tracker-phone.webp" width="900" height="892"><img src="/assets/m/tracker.webp" width="1680" height="1170" loading="lazy" alt="A tracker that isn’t yours has been with you since Corner Cafe. A line joins the places you went: Home Wi-Fi, Corner Cafe, Office, Library Guest."></picture>
+      <figcaption><h3>Is something travelling with you?</h3><p>If a tracker that isn’t yours is there at each place you go, Pulse shows where it joined you and how to find it.</p></figcaption>
+    </figure>
+    <figure>
+      <picture><source media="(max-width: 820px)" srcset="/assets/m/find-buds-phone.webp" width="900" height="937"><img src="/assets/m/find-buds.webp" width="1680" height="1170" loading="lazy" alt="Find AirPods Pro: getting closer, at arm’s reach. A ring fills up from cold to hot."></picture>
+      <figcaption><h3>Lost your headphones?</h3><p>Walk around with your Mac. The ring fills up as you come closer.</p></figcaption>
+    </figure>
+  </div>
+  <div class="facts">
+    <p><b>What is this thing?</b> Unplug things one by one while Pulse watches. When the unknown device goes away, you know which one it was.</p>
+    <p><b>Whose is it?</b> Say it once, and Pulse remembers.</p>
+    <p><b>Not sure about one?</b> Flag it, and Pulse keeps an eye on it.</p>
+  </div>
+  <p class="more"><a href="/tools/devices-on-network/">Who is on your Wi‑Fi</a> <a href="/tools/bluetooth-sonar/">What is near you</a></p>
 </section>
 
 <section class="part" id="mac">
@@ -199,6 +226,7 @@
       <div><dt>AI</dt><dd>An AI sends a lot to a new address</dd><dd>An AI gets a new tool, or control of your screen</dd></div>
       <div><dt>Security</dt><dd>An app pretends to be another app</dd><dd>macOS finds malware</dd><dd>Something new starts when you log in</dd><dd>An app opens your Mac to the network</dd><dd>Disk encryption, firewall or another protection is off</dd></div>
       <div><dt>Network</dt><dd>The Wi‑Fi you joined isn’t safe</dd><dd>Another device poses as your router</dd><dd>An unknown device joins your network</dd><dd>Your internet drops or gets worse than usual</dd></div>
+      <div><dt>Around you</dt><dd>A stranger opens your shared files or your screen</dd><dd>A tracker travels with you</dd><dd>A new keyboard is paired with your Mac</dd><dd>A device you flagged comes back</dd></div>
       <div><dt>This Mac</dt><dd>An app keeps crashing or runs away with your CPU</dd><dd>Memory or disk space runs out</dd><dd>The battery drains while plugged in</dd><dd>The Mac slows down because it is hot</dd><dd>A disk starts to fail</dd></div>
     </dl>
   </div>
@@ -207,7 +235,7 @@
 <section class="part" id="more">
   <div class="intro">
     <h2>There when you do want to look.</h2>
-    <div><p>Everything Pulse checks has its own page, with the answer at the top and the numbers below it.</p></div>
+    <div><p>Everything Pulse checks has its own page, with the answer at the top and the numbers below it. In light, in dark, or the same as your Mac.</p></div>
   </div>
   <div class="reel" tabindex="0" aria-label="More pages of Pulse">
     <figure><a href="/tools/battery-health/"><picture><source media="(max-width: 820px)" srcset="/assets/m/battery-phone.webp" width="900" height="930"><img src="/assets/m/battery.webp" width="1680" height="1170" loading="lazy" alt="Battery page"></picture><figcaption><h3>Battery</h3><p>Is the charger keeping up? See what comes in and what gets used.</p></figcaption></a></figure>
@@ -219,8 +247,8 @@
   <ul class="tools">
     <li><a href="/tools/processes/">Processes</a><span>Everything running, and who made it</span></li>
     <li><a href="/tools/performance/">Performance</a><span>A week of CPU, memory and network</span></li>
-    <li><a href="/tools/devices-on-network/">Devices</a><span>Who else is on your network</span></li>
-    <li><a href="/tools/bluetooth-sonar/">Bluetooth</a><span>What is near you, trackers too</span></li>
+    <li><a href="/tools/devices-on-network/">On your network</a><span>Who shares your Wi‑Fi</span></li>
+    <li><a href="/tools/bluetooth-sonar/">Near you</a><span>Bluetooth devices, trackers too</span></li>
     <li><a href="/tools/open-ports/">Open ports</a><span>What others can connect to</span></li>
     <li><a href="/tools/domain-lookup/">Lookup</a><span>Who is behind a website or address</span></li>
     <li><a href="/tools/what-you-broadcast/">What you broadcast</a><span>Your Mac as strangers see it</span></li>
@@ -244,7 +272,7 @@
     <details><summary>Will it nag me?</summary><p>No. Pulse learns what is normal for your Mac and stays quiet about it. You choose in Settings which alerts send a notification. If something else is fine with you, allow it once and it won’t come back.</p></details>
     <details><summary>What about my chats with AI?</summary><p>Pulse looks at the programs AI tools start and the servers they reach. If you turn it on, it also counts commands and lists files from the record Claude and Codex keep on your Mac. It doesn’t keep your conversations, and nothing is sent anywhere.</p></details>
     <details><summary>Will it slow my Mac down?</summary><p>It is a native Mac app and does very little until you open it. When a page is open it updates more often, and calms down again when you close it. A widget you pin keeps it a little busier, about 2% of one core on our test Mac.</p></details>
-    <details><summary>What does it ask permission for?</summary><p>Only to send you notifications. Later, macOS asks when a feature needs more: Location to read the name of your Wi‑Fi, Bluetooth for your AirPods battery, Local Network to name devices. Say no and everything else still works.</p></details>
+    <details><summary>What does it ask permission for?</summary><p>Only to send you notifications. Later, macOS asks when a feature needs more: Location to read the name of your Wi‑Fi, Bluetooth for your AirPods battery and for what is near you, Local Network to name devices. Say no and everything else still works.</p></details>
     <details><summary>How do I update it?</summary><p>Pulse tells you in its menu when there is a new version, and installs it when you say so. If you like, it can update itself while you are away. With Homebrew, <code>brew upgrade --cask mojo-pulse</code> works too.</p></details>
   </div>
 </section>
@@ -266,6 +294,6 @@
   <p>© 2026 NativeMojo LLC</p>
 </footer>
 </div>
-<script src="/pulse.js?v=2.4.0" defer></script>
+<script src="/pulse.js?v=2.4.0-2" defer></script>
 </body>
 </html>

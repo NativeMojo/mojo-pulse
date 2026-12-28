@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bluetooth scanner for Mac: what is near you · Mojo Pulse</title>
-<meta name="description" content="See every Bluetooth device around you by distance, your own and unknown ones, including trackers. Pulse only listens. Free for Mac.">
+<meta name="description" content="See the Bluetooth devices around you, find lost headphones, and know when a tracker travels with you. Pulse only listens. Free for Mac.">
 <link rel="canonical" href="https://mojopulse.io/tools/bluetooth-sonar/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/icon-512.png">
@@ -13,12 +13,12 @@
 <meta property="og:site_name" content="Mojo Pulse">
 <meta property="og:url" content="https://mojopulse.io/tools/bluetooth-sonar/">
 <meta property="og:title" content="Bluetooth scanner for Mac: what is near you · Mojo Pulse">
-<meta property="og:description" content="See every Bluetooth device around you by distance, your own and unknown ones, including trackers. Pulse only listens. Free for Mac.">
+<meta property="og:description" content="See the Bluetooth devices around you, find lost headphones, and know when a tracker travels with you. Pulse only listens. Free for Mac.">
 <meta property="og:image" content="https://mojopulse.io/assets/share.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="/pulse.css?v=2.4.0">
+<link rel="stylesheet" href="/pulse.css?v=2.4.0-2">
 </head>
 <body>
 <div class="site stuck" id="top">
@@ -34,7 +34,7 @@
     <a href="/#questions" class="wide">Questions</a>
     <a class="get" href="#download">Download</a>
   </nav>
-  <span class="status" aria-hidden="true"><i class="dot"></i><time id="clock"></time></span>
+  <span class="status" aria-hidden="true"><i class="dot green"></i><time id="clock"></time></span>
 </header>
 
 <main>
@@ -44,17 +44,33 @@
 </section>
 
 <section class="part">
-  <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/bluetooth-phone.webp" width="860" height="1070"><img src="/assets/m/bluetooth.webp" width="1680" height="1170" alt="The Bluetooth page: five devices on four rings from arm’s reach to far. An unnamed tracker is nearby."></picture></div>
+  <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/bluetooth-phone.webp" width="900" height="1494"><img src="/assets/m/bluetooth.webp" width="1680" height="1170" alt="Near you: nothing is following you. Five things around the Mac are yours or known, and 23 others are passing by."></picture></div>
   <p class="under">This is the real app. The data is made up.</p>
 </section>
 
 <section class="part">
   <h2>How to read it</h2>
   <ol class="steps">
-    <li><h3>The rings are distance</h3><p>Arm’s reach, same room, nearby, far. It is based on the signal, so a wall can make something look further away.</p></li>
-    <li><h3>Orange is a tracker</h3><p>An AirTag or something like it that isn’t near its owner. It could be a lost bag. If it keeps moving with you, look for it.</p></li>
-    <li><h3>Gray is unknown</h3><p>Most devices don’t say who they are. That is normal, and changes when you move.</p></li>
+    <li><h3>High and close is near you</h3><p>The rings go from arm’s reach to the same room and beyond. It is based on the signal, so a wall can make something look further away.</p></li>
+    <li><h3>Yours have a name</h3><p>What you paired with your Mac is known at once. For anything else, say that it is yours, and Pulse remembers.</p></li>
+    <li><h3>Small dots pass by</h3><p>Most devices don’t say who they are. That is normal, and changes when you move.</p></li>
   </ol>
+</section>
+
+<section class="part" id="trackers">
+  <div class="intro">
+    <h2>Is something travelling with you?</h2>
+    <div><p>A tracker near you is usually somebody’s bag. But if one that isn’t yours is there at each place you go, the dot turns yellow. Pulse shows where it joined you and how to find it.</p><p>Your Mac has to be awake to notice, so it can miss one. Your phone looks for trackers too. Keep that on.</p></div>
+  </div>
+  <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/tracker-phone.webp" width="900" height="892"><img src="/assets/m/tracker.webp" width="1680" height="1170" loading="lazy" alt="A tracker that isn’t yours has been with you since Corner Cafe. A line joins the places you went: Home Wi-Fi, Corner Cafe, Office, Library Guest."></picture></div>
+</section>
+
+<section class="part" id="find">
+  <div class="intro">
+    <h2>Lost your headphones?</h2>
+    <div><p>Open their page, click “Find it” and walk around with your Mac. The ring fills up as you come closer.</p><p>Take them out of their case first if you can. In a closed case they send nothing.</p></div>
+  </div>
+  <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/find-buds-phone.webp" width="900" height="937"><img src="/assets/m/find-buds.webp" width="1680" height="1170" loading="lazy" alt="Find AirPods Pro: getting closer, at arm’s reach. A ring fills up from cold to hot."></picture></div>
 </section>
 
 <section class="part">
@@ -81,6 +97,6 @@
   <p>© 2026 NativeMojo LLC</p>
 </footer>
 </div>
-<script src="/pulse.js?v=2.4.0" defer></script>
+<script src="/pulse.js?v=2.4.0-2" defer></script>
 </body>
 </html>

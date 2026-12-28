@@ -33,7 +33,7 @@
 
   // The line under the headline follows the film.
   const dot = document.getElementById('nowdot'), time = document.getElementById('nowtime'), text = document.getElementById('nowtext');
-  const steps = [[0, '9:00 AM', 'Nothing to see.', ''], [1.3, 'All morning', 'Nothing to see.', ''], [6.6, '2:12 PM', 'An AI is sending a lot of data to a new address.', 'amber'], [9.3, '2:12 PM', 'One click tells you what it is.', 'amber'], [13.7, '2:13 PM', 'Sorted. Back to work.', ''], [15, 'All afternoon', 'Nothing to see.', ''], [17, '9:00 PM', 'Nothing else today.', ''], [20.5, '9:00 AM', 'Nothing to see.', '']];
+  const steps = [[0, '9:00 AM', 'Nothing to see.', 'green'], [1.3, 'All morning', 'Nothing to see.', 'green'], [6.6, '2:12 PM', 'An AI is sending a lot of data to a new address.', 'amber'], [9.3, '2:12 PM', 'One click tells you what it is.', 'amber'], [13.7, '2:13 PM', 'Sorted. Back to work.', 'green'], [15, 'All afternoon', 'Nothing to see.', 'green'], [17, '9:00 PM', 'Nothing else today.', 'green'], [20.5, '9:00 AM', 'Nothing to see.', 'green']];
   let shown = 0;
   $('.hero video').forEach(v => v.addEventListener('timeupdate', () => {
     if (!v.offsetParent) return;
