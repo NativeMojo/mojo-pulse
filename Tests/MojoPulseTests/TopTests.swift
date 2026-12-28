@@ -1,11 +1,13 @@
 import AIModel
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import MojoPulse
 
 private func use(_ n: String, _ cpu: Double, _ mb: Double = 100, roots: [Int] = [1]) -> AppUse { AppUse(id: n, name: n, path: "/Applications/\(n).app/Contents/MacOS/\(n)", cpu: cpu, memory: UInt64(mb * 1_048_576), count: 1, roots: roots) }
 private func info(_ pid: Int, _ path: String, _ cpu: Double = 1, _ mem: UInt64 = 10) -> ProcInfo { ProcInfo(pid: pid, name: (path as NSString).lastPathComponent, path: path, cpuPercent: cpu, memoryBytes: mem) }
+private func many(_ n: Int) -> [AppUse] { (0..<n).map { (i: Int) -> AppUse in let c = Double((n - i) * 6), m = Double(100 + i * 40); return use("a\(i)", c, m) } }
 private let gb: UInt64 = 1_073_741_824
 private struct Seeded: RandomNumberGenerator { var seed: UInt64; mutating func next() -> UInt64 { seed &+= 0x9E3779B97F4A7C15; var z = seed; z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9; z = (z ^ (z >> 27)) &* 0x94D049BB133111EB; return z ^ (z >> 31) } }
 
@@ -20,17 +22,41 @@ private struct Seeded: RandomNumberGenerator { var seed: UInt64; mutating func n
         #expect(a.reduce(0) { $0 + $1.cpu } == all.reduce(0) { $0 + $1.cpuPercent })
     }
 
-    @Test func theListHasTheFiveBiggestOfBoth() {
-        var o = TopOrder(); let apps = (1...8).map { use("a\($0)", Double(90 - $0 * 10), Double($0 * 100)) }, p = o.take(apps)
-        #expect(p.filter(\.inCPU).map(\.app.id) == ["a1", "a2", "a3", "a4", "a5"]); #expect(Set(p.filter(\.inMemory).map(\.app.id)) == ["a4", "a5", "a6", "a7", "a8"]); #expect(p.count == 8)
-        #expect(p.map(\.app.cpu) == p.map(\.app.cpu).sorted(by: >))
+    @Test func everyListHasItsOwnOrder() {
+        var o = TopOrder(); let apps = (1...8).map { use("a\($0)", Double(90 - $0 * 10), Double($0 * 100)) }.shuffled(), l = o.take(apps)
+        #expect(l.cpu.map(\.id) == (1...8).map { "a\($0)" }); #expect(l.memory.map(\.id) == (1...8).reversed().map { "a\($0)" })
+        // The widget has the top five of both in one list.
+        #expect(l.both.filter(\.inCPU).map(\.app.id) == ["a1", "a2", "a3", "a4", "a5"]); #expect(Set(l.both.filter(\.inMemory).map(\.app.id)) == ["a4", "a5", "a6", "a7", "a8"]); #expect(l.both.count == 8)
+        #expect(l.both.map(\.app.cpu) == l.both.map(\.app.cpu).sorted(by: >))
+        // One that uses nothing is not in the list, and nothing breaks without apps.
+        #expect(o.take([use("a", 0, 5), use("b", 3, 0)]).cpu.map(\.id) == ["b"]); #expect(o.take([]).cpu.isEmpty)
+        #expect(o.take((0..<300).map { use("p\($0)", Double($0 + 1)) }).cpu.count == TopOrder.many)
     }
 
     @Test func rowsDoNotJump() {
-        var o = TopOrder(); _ = o.take([use("a", 50), use("b", 45), use("c", 5)])
-        #expect(o.take([use("a", 45), use("b", 49), use("c", 5)]).map(\.app.id) == ["a", "b", "c"])
-        #expect(o.take([use("a", 45), use("b", 80), use("c", 5)]).map(\.app.id) == ["b", "a", "c"])
-        #expect(o.take([use("a", 45), use("c", 5)]).map(\.app.id) == ["a", "c"])
+        var o = TopOrder(); func ids(_ a: Double, _ b: Double) -> [[String]] { let l = o.take([use("a", a, a * 10), use("b", b, b * 10), use("c", 5, 50)]); return [l.both.map(\.app.id), l.cpu.map(\.id), l.memory.map(\.id)] }
+        #expect(ids(50, 45) == Array(repeating: ["a", "b", "c"], count: 3))
+        #expect(ids(45, 49) == [["a", "b", "c"], ["a", "b", "c"], ["b", "a", "c"]])
+        #expect(ids(45, 80) == Array(repeating: ["b", "a", "c"], count: 3))
+        #expect(o.take([use("a", 45), use("c", 5)]).cpu.map(\.id) == ["a", "c"])
+    }
+
+    @Test func noOneIsFarFromItsPlace() {
+        // Many small steps never add up to a list in the wrong order.
+        var g = Seeded(seed: 7), o = TopOrder(), v = (0..<60).map { _ in Double.random(in: 0...90, using: &g) }
+        for _ in 0..<200 {
+            v = v.map { max(0, $0 * Double.random(in: 0.88...1.13, using: &g) + Double.random(in: -0.4...0.4, using: &g)) }
+            let c = o.take(v.enumerated().map { use("n\($0)", $1) }).cpu.map(\.cpu)
+            for i in c.indices { for j in c.indices where j > i { #expect(c[j] <= c[i] * 1.1 + 0.5) } }
+        }
+    }
+
+    @Test func nothingMovesUnderThePointer() {
+        var o = TopOrder(), c = TopColors()
+        func read(_ a: [AppUse]) -> TopFacts { var s = ProcessSnapshot.empty; s.sampled = true; s.apps = a; s.totalCPUPercent = 500; return TopFacts.make(s, mac: .init(used: 8 * gb, total: 16 * gb, cores: 8), alerts: [], order: &o, colors: &c, net: { _ in nil }, now: Date()) }
+        let old = read([use("a", 90, 100), use("b", 50, 300), use("c", 20, 200)]), new = read([use("a", 10, 500), use("b", 70, 300), use("d", 95, 900)]), h = new.holding(old)
+        #expect(h.byCPU.map(\.id) == ["a", "b", "c", "d"], "one that uses nothing now keeps its place"); #expect(h.byCPU.map(\.cpu) == [10, 70, 0, 95]); #expect(h.byMemory.map(\.id) == ["b", "c", "a", "d"]); #expect(new.byCPU.map(\.id) == ["d", "b", "a"])
+        for a in h.byCPU { #expect(h.row(a.id)?.slot != nil) }
     }
 
     @Test func colorsStayAndNeverMeet() {
@@ -50,18 +76,30 @@ private struct Seeded: RandomNumberGenerator { var seed: UInt64; mutating func n
 
     @Test func ringsAreWhole() {
         let f = facts([use("a", 100, 1024), use("b", 50, 2048)], cpu: 200)
-        for r in [f.cpuRing, f.memoryRing] { #expect(r.first?.from == 0); #expect(abs((r.last?.to ?? 0) - 1) < 1e-9); #expect(zip(r, r.dropFirst()).allSatisfy { $0.to == $1.from }) }
+        for r in [f.cpuRing, f.memoryRing, f.ring(.cpu), f.ring(.memory)] { #expect(r.first?.from == 0); #expect(abs((r.last?.to ?? 0) - 1) < 1e-9); #expect(zip(r, r.dropFirst()).allSatisfy { $0.to == $1.from }) }
         #expect(f.cpuRing.map(\.kind) == [.app("a"), .app("b"), .other]); #expect(f.memoryRing.last?.kind == .free)
-        #expect(f.share == 0.2); #expect(f.otherCPU == 50); #expect(f.otherMemory == 29 * gb)
+        // The page's memory ring goes by memory.
+        #expect(f.ring(.cpu).map(\.kind) == [.app("a"), .app("b"), .other]); #expect(f.ring(.memory).map(\.kind) == [.app("b"), .app("a"), .other, .free])
+        #expect(f.share == 0.2); #expect(f.other(.cpu, after: 5) == 50); #expect(f.other(.cpu, after: 1) == 100); #expect(f.other(.memory, after: 9) == Double(29 * gb))
         // More counted per app than macOS says is in use: nothing below zero.
-        #expect(facts([use("a", 1, 99_000)], cpu: 1, used: gb).otherMemory == 0)
+        #expect(facts([use("a", 1, 99_000)], cpu: 1, used: gb).other(.memory, after: 5) == 0)
     }
 
-    @Test func wordsSayHowMuchAndHowItIs() {
-        #expect(TopWords.verdict(facts([use("Zoom", 142)], cpu: 200)) == .init(title: "Zoom uses the most right now", text: "1.4 of your 10 cores. Your Mac has plenty to spare."))
-        #expect(TopWords.verdict(facts([use("Zoom", 42)], cpu: 50)).text.hasPrefix("40% of one core."))
-        #expect(TopWords.verdict(facts([use("Zoom", 2)], cpu: 4)).title == "Nothing is working hard right now")
-        #expect(TopWords.verdict(facts([use("Xcode", 900)], cpu: 950)).text == "9 of your 10 cores. Your Mac is working as hard as it can.")
+    @Test func wordsSayHowItIsAndWhoUsesTheMost() {
+        func words(_ a: [AppUse], cpu: Double, _ p: MemoryPressure = .normal) -> TopWords.Verdict { var f = facts(a, cpu: cpu); f.mac.pressure = p; return TopWords.verdict(f) }
+        let two = [use("Zoom", 142, 100), use("Xcode", 40, 6000)]
+        #expect(words(two, cpu: 200) == .init(title: "Your Mac has plenty to spare", text: "Zoom uses the most CPU, Xcode the most memory."))
+        #expect(words([use("Zoom", 42)], cpu: 50).text == "Zoom uses the most CPU and the most memory.")
+        #expect(words([use("Zoom", 2)], cpu: 4) == .init(title: "Nothing is working hard right now", text: "Zoom uses the most memory."))
+        #expect(words(two, cpu: 700).title == "Your Mac is busy, but has some room")
+        #expect(words([use("Xcode", 900)], cpu: 950) == .init(title: "Your Mac is working as hard as it can", text: "Xcode uses 9 of your 10 cores."))
+        // Many small ones together.
+        #expect(words([use("a", 40, 1), use("b", 30, 2)], cpu: 950).text == "a uses the most CPU, b the most memory.")
+        #expect(words(two, cpu: 200, .warn) == .init(title: "Memory is getting tight", text: "Xcode uses the most of it: 5.9 GB.", warns: true)); #expect(words(two, cpu: 950, .critical).title == "Your Mac is short of memory")
+        #expect(words([], cpu: 0).text == "")
+        var f = facts(two, cpu: 200); #expect(TopWords.shown(f) == "The ring shows the 20% in use"); #expect(TopWords.shown(facts([], cpu: 1)) == "Almost nothing is in use")
+        #expect(TopWords.memory(f, short: false) == ["No memory pressure", "No swap in use"]); #expect(TopWords.memory(f, short: true) == ["No memory pressure"])
+        f.mac.swap = 6 * gb; #expect(TopWords.memory(f, short: false).last == "6.0 GB of swap in use"); #expect(TopWords.memory(f, short: true) == ["No memory pressure, 6.0 GB of swap"])
     }
 
     @Test func onlyAnAlertThatLooksStuckIsStuck() {
@@ -80,28 +118,79 @@ private struct Seeded: RandomNumberGenerator { var seed: UInt64; mutating func n
 }
 
 @Suite struct TopLayoutTests {
-    @Test(arguments: [642.0, 902, 1300]) func linesStayOnTheStage(_ w: Double) {
-        for rows in 3...12 {
-            let l = TopLayout(width: w, rows: rows)
-            #expect(l.y(0) >= 16); #expect(l.y(rows - 1) + 16 <= l.height); #expect(l.width <= w)
-            // Many different mixes of apps, in the order of the list.
-            var g = Seeded(seed: UInt64(rows))
-            for _ in 0..<60 {
-                var w = (0..<rows - 1).map { _ in pow(Double.random(in: 0.02...1, using: &g), 3) }; let all = w.reduce(0, +) * Double.random(in: 1...3, using: &g); w = w.map { $0 / all }
-                var from = 0.0, around = 0
-                for r in w.indices {
-                    let m = from + w[r] / 2, p = l.lane(mid: m, row: r, around: around), c = CGPoint(x: l.ring, y: l.middle); from += w[r]
-                    if !TopLayout.faces(TopLayout.facing(m)) { around += 1 }
-                    #expect(p.count == 56); #expect(abs(p.last!.y - l.y(r)) < 0.5); #expect(abs(p.last!.x - (l.list - 3)) < 0.5)
-                    #expect(p.allSatisfy { $0.x > -8 && $0.x <= l.list && $0.y > -14 && $0.y < l.height + 14 }, "row \(r) of \(rows), \(m)")
-                    let near = p.dropFirst().map { hypot($0.x - c.x, $0.y - c.y) }.min()!
-                    #expect(near > l.radius + l.wide / 2 - 1, "row \(r) of \(rows), slice at \(m), \(near)")
-                }
+    private typealias Side = TopFacts.Side
+    @Test(arguments: [542.0, 640, 799, 800, 850, 902, 1000, 1193, 1700, 2400]) func everythingHasRoom(_ w: Double) {
+        for space in stride(from: 200.0, through: 1600, by: 50) {
+            let l = TopLayout(width: w, space: space), out = l.radius + l.wide / 2
+            #expect(l.width <= w); #expect(l.more >= TopLayout.fewest); #expect(l.shown(.cpu) <= TopOrder.many)
+            // It uses the height there is, and is never higher when it does not have to be.
+            #expect(l.more == TopLayout.fewest || l.height <= space); #expect(l.more == TopLayout.most || l.height > space - l.low)
+            for s in Side.allCases {
+                let c = l.center(s), x = l.listX(s); #expect(c.x - out - 8 >= 0 && c.x + out + 8 <= l.width); #expect(x >= 0 && x + l.listWide <= l.width); #expect(l.listWide >= 215, "\(w)")
+                #expect(c.y - out - 8 >= 0)
+                // The ring is next to its list or above it, with room for the words under it.
+                if l.small { #expect(c.y + out + 13 + 19 < l.top) } else { #expect(s == .cpu ? c.x + out + 8 <= x + 4 : c.x - out - 8 >= x + l.listWide - 4); #expect(c.y + out + 16 + 38 < l.height) }
+                #expect(l.rowY(l.shown(s) + (s == .cpu ? 0 : 1)) + l.low <= l.height); #expect(l.bar(4, s).maxY < l.rowY(5))
             }
+            #expect(l.listX(.cpu) + l.listWide < l.width / 2); #expect(l.listX(.memory) > l.width / 2)
         }
     }
-    @Test(arguments: [0.40, 0.43, 0.46, 0.49, 0.52]) func aLowRowIsNotReachedFromAbove(_ mid: Double) {
-        for (rows, row) in [(9, 5), (9, 6), (10, 7), (12, 8)] { for n in 0...2 { let l = TopLayout(width: 902, rows: rows), p = l.lane(mid: mid, row: row, around: n); #expect(p.map(\.y).min()! >= l.y(row) - 8, "\(rows) \(row) \(n)") } }
+
+    @Test func theAppWhosePartsAreOpenStaysInSight() {
+        let all = TopLayout(width: 1193, space: 760), parts = TopLayout(width: 1193, space: 760, kept: 292), seen = TopLayout(width: 1193, space: 760, kept: 292, seen: [12, 3]), out = TopLayout(width: 1193, space: 760, kept: 292, seen: [30])
+        #expect(parts.more < all.more); #expect(parts.row == all.row); #expect(Side.allCases.allSatisfy { seen.shown($0) > 12 }); #expect(seen.more <= all.more); #expect(out.more == parts.more)
+        #expect((0..<parts.shown(.cpu)).allSatisfy { parts.rowY($0) == all.rowY($0) })
+    }
+
+    @Test(arguments: [542.0, 902, 1193, 1700]) func aPointFindsItsApp(_ w: Double) {
+        var o = TopOrder(), c = TopColors(), s = ProcessSnapshot.empty; s.sampled = true; s.apps = many(30); s.totalCPUPercent = 5000
+        let f = TopFacts.make(s, mac: .init(used: 40 * gb, total: 64 * gb, cores: 80), alerts: [], order: &o, colors: &c, net: { _ in nil }, now: Date()), l = TopLayout(width: w, space: 700)
+        for side in Side.allCases {
+            for (k, a) in f.list(side).prefix(l.shown(side)).enumerated() { for y in [1, l.rowHigh(k) - 1] { #expect(l.hit(CGPoint(x: l.listX(side) + 20, y: l.rowY(k) + y), f) == a.id) } }
+            // The rows of Other apps and Free are nobody's.
+            #expect(l.hit(CGPoint(x: l.listX(side) + 20, y: l.rowY(l.shown(side)) + 5), f) == nil)
+            for part in f.ring(side) {
+                let t = TopLayout.angle(part.mid, side), m = l.center(side), p = CGPoint(x: m.x + l.radius * cos(t), y: m.y + l.radius * sin(t))
+                if case .app(let id) = part.kind { #expect(l.hit(p, f) == id) } else { #expect(l.hit(p, f) == nil) }
+            }
+            #expect(l.hit(l.center(side), f) == nil)
+        }
+        #expect(l.hit(CGPoint(x: l.width / 2, y: 200), f) == nil)
+        // The first slice starts at the top: to the right for CPU, to the left for memory.
+        #expect(cos(TopLayout.angle(0.1, .cpu)) > 0); #expect(cos(TopLayout.angle(0.1, .memory)) < 0)
+    }
+
+    @Test func thePictureHasASliceAndABarForEachOfTheFive() {
+        var o = TopOrder(), c = TopColors(), s = ProcessSnapshot.empty; s.sampled = true; s.apps = many(9); s.totalCPUPercent = 500
+        let f = TopFacts.make(s, mac: .init(used: 8 * gb, total: 16 * gb, cores: 8), alerts: [], order: &o, colors: &c, net: { _ in nil }, now: Date()), p = TopPicture(f, layout: TopLayout(width: 902), lit: nil)
+        for side in Side.allCases {
+            let h = p.halves[side]!, five = f.list(side).prefix(5).map(\.id); #expect(h.bars.map(\.id) == five); #expect(h.arcs.compactMap(\.face?.id) == five); #expect(h.bars.map(\.part).max() == 1)
+            // A slice and its bar have the same color, and no two apps share one.
+            #expect(h.bars.map(\.color) == h.arcs.filter { $0.face != nil }.map(\.color)); #expect(Set(h.bars.map(\.color)).count == 5)
+        }
+    }
+}
+
+/// Clicks in a window nobody sees. Only buttons work there: a click on a slice
+/// is checked by `aPointFindsItsApp`.
+@MainActor @Suite struct TopClickTests {
+    private final class Box: ObservableObject { @Published var picked: String? }
+    private struct Stage: View { @ObservedObject var box: Box; let f: TopFacts; var body: some View { TopStage(facts: f, width: 902, space: 480, picked: $box.picked).frame(width: 902, height: 640, alignment: .top) } }
+
+    @Test func aRowOpensItsAppAndClosesIt() async throws {
+        var o = TopOrder(), c = TopColors(), s = ProcessSnapshot.empty; s.sampled = true; s.apps = many(9); s.totalCPUPercent = 500
+        let f = TopFacts.make(s, mac: .init(used: 8 * gb, total: 16 * gb, cores: 8), alerts: [], order: &o, colors: &c, net: { _ in nil }, now: Date()), box = Box(), host = NSHostingView(rootView: Stage(box: box, f: f))
+        let w = FilmWindow(contentRect: NSRect(x: -30000, y: -30000, width: 902, height: 640), styleMask: .borderless, backing: .buffered, defer: false); w.contentView = host; w.hideAway(); defer { w.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(300))
+        // The stage starts under the answer.
+        let l = TopLayout(width: 902, space: 480), down = 640 - (640 - 63.0)
+        func click(_ p: CGPoint) async throws {
+            for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { w.sendEvent(NSEvent.mouseEvent(with: t, location: NSPoint(x: p.x, y: 640 - down - p.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
+            try await Task.sleep(for: .milliseconds(120))
+        }
+        try await click(CGPoint(x: l.listX(.cpu) + 90, y: l.rowY(1) + 20)); #expect(box.picked == "a1")
+        try await click(CGPoint(x: l.listX(.memory) + 90, y: l.rowY(2) + 20)); #expect(box.picked == "a6")
+        try await click(CGPoint(x: l.listX(.memory) + 90, y: l.rowY(2) + 20)); #expect(box.picked == nil)
     }
 }
 

@@ -42,23 +42,23 @@ struct AppUse: Sendable, Equatable, Identifiable {
     }
 }
 
-/// Which apps to show, and in what order. Both change as little as they can, so
-/// nothing jumps under the pointer.
+/// Which apps to show, and in what order: one list by CPU, one by memory, and
+/// one of both for the widget. They change as little as they can, so nothing
+/// jumps from one reading to the next.
 struct TopOrder: Equatable, Sendable {
+    /// So many have a slice of a ring and a color.
     static let top = 5
-    private var rows: [String] = [], byCPU: Set<String> = [], byMemory: Set<String> = []
+    /// More than the highest window has room for.
+    static let many = 40
+    private var rows: [String] = [], cpu: [String] = [], memory: [String] = []
 
     struct Pick: Equatable, Sendable { var app: AppUse, inCPU: Bool, inMemory: Bool }
+    struct Lists: Equatable, Sendable { var both: [Pick], cpu: [AppUse], memory: [AppUse] }
 
-    /// The five that use the most of each, in one list.
-    mutating func take(_ apps: [AppUse]) -> [Pick] {
-        func five(_ last: Set<String>, _ v: (AppUse) -> Double, extra: Double) -> Set<String> {
-            // One that is shown stays until another is clearly bigger.
-            func score(_ a: AppUse) -> Double { v(a) * (last.contains(a.id) ? 1.15 : 1) + (last.contains(a.id) ? extra : 0) }
-            return Set(apps.filter { v($0) > 0 }.map { ($0.id, score($0)) }.sorted { ($0.1, $1.0) > ($1.1, $0.0) }.prefix(Self.top).map(\.0))
-        }
-        byCPU = five(byCPU, { $0.cpu }, extra: 1); byMemory = five(byMemory, { Double($0.memory) }, extra: 0)
-        let shown = byCPU.union(byMemory), by = Dictionary(uniqueKeysWithValues: apps.filter { shown.contains($0.id) }.map { ($0.id, $0) })
+    mutating func take(_ apps: [AppUse]) -> Lists {
+        let c = Self.settle(apps, after: cpu, by: 1.1, extra: 0.5) { $0.cpu }, m = Self.settle(apps, after: memory, by: 1.02, extra: 0) { Double($0.memory) }
+        cpu = c.map(\.id); memory = m.map(\.id)
+        let byCPU = Set(cpu.prefix(Self.top)), byMemory = Set(memory.prefix(Self.top)), shown = byCPU.union(byMemory), by = Dictionary(uniqueKeysWithValues: apps.filter { shown.contains($0.id) }.map { ($0.id, $0) })
         var list = rows.filter { by[$0] != nil }
         for id in shown.subtracting(list).sorted(by: { (by[$0]!.cpu, $1) > (by[$1]!.cpu, $0) }) {
             list.insert(id, at: list.firstIndex { by[$0]!.cpu < by[id]!.cpu } ?? list.count)
@@ -66,7 +66,17 @@ struct TopOrder: Equatable, Sendable {
         // Two neighbors trade places only when the difference is easy to see.
         for _ in list.indices { for i in list.indices.dropLast() where by[list[i + 1]]!.cpu > by[list[i]]!.cpu * 1.15 + 3 { list.swapAt(i, i + 1) } }
         rows = list
-        return list.map { Pick(app: by[$0]!, inCPU: byCPU.contains($0), inMemory: byMemory.contains($0)) }
+        return Lists(both: list.map { Pick(app: by[$0]!, inCPU: byCPU.contains($0), inMemory: byMemory.contains($0)) }, cpu: c, memory: m)
+    }
+
+    /// The biggest first. One that was above another stays there until the other
+    /// is clearly bigger: CPU goes up and down all the time, memory hardly does.
+    static func settle(_ apps: [AppUse], after last: [String], by much: Double, extra: Double, _ v: (AppUse) -> Double) -> [AppUse] {
+        let big = apps.map { (app: $0, v: v($0)) }.filter { $0.v > 0 }.sorted { ($0.v, $1.app.id) > ($1.v, $0.app.id) }.prefix(many + 20), place = Dictionary(uniqueKeysWithValues: last.enumerated().map { ($1, $0) })
+        var list = big.filter { place[$0.app.id] != nil }.sorted { place[$0.app.id]! < place[$1.app.id]! }
+        for n in big where place[n.app.id] == nil { list.insert(n, at: list.firstIndex { $0.v < n.v } ?? list.count) }
+        for j in list.indices.dropFirst() { let n = list[j]; if let i = list[..<j].firstIndex(where: { n.v > $0.v * much + extra }) { list.remove(at: j); list.insert(n, at: i) } }
+        return list.prefix(many).map(\.app)
     }
 }
 
@@ -108,7 +118,10 @@ struct TopFacts: Equatable, Sendable {
     struct Stuck: Equatable, Sendable { var app: String, name: String, since: Date, signature: String }
     struct Mac: Equatable, Sendable { var used: UInt64 = 0, total: UInt64 = 0, pressure = MemoryPressure.normal, swap: UInt64 = 0, cores = 1, apps = 0 }
 
+    /// The top five of CPU and of memory in one list, for the widget, with the color of each.
     var rows: [Row] = [], mac = Mac(), processes = 0
+    /// Everything that uses some, the most first.
+    var byCPU: [AppUse] = [], byMemory: [AppUse] = []
     /// Of everything running, in percent of one core.
     var cpu = 0.0
     var stuck: Stuck?
@@ -116,9 +129,32 @@ struct TopFacts: Equatable, Sendable {
 
     var share: Double { min(1, cpu / 100 / Double(max(1, mac.cores))) }
     var free: UInt64 { mac.total > mac.used ? mac.total - mac.used : 0 }
-    /// What the apps in the list leave over.
-    var otherCPU: Double { max(0, cpu - rows.reduce(0) { $0 + $1.app.cpu }) }
-    var otherMemory: UInt64 { let s = rows.reduce(UInt64(0)) { $0 + $1.app.memory }; return mac.used > s ? mac.used - s : 0 }
+
+    /// The page's two halves: a ring with its list.
+    enum Side: CaseIterable, Sendable { case cpu, memory }
+    func list(_ s: Side) -> [AppUse] { s == .cpu ? byCPU : byMemory }
+    static func amount(_ a: AppUse, _ s: Side) -> Double { s == .cpu ? a.cpu : Double(a.memory) }
+    /// What the first `n` of a list leave over.
+    func other(_ s: Side, after n: Int) -> Double { max(0, (s == .cpu ? cpu : Double(mac.used)) - list(s).prefix(n).reduce(0) { $0 + Self.amount($1, s) }) }
+    /// The top five of a list, everything else, and for memory what is free.
+    func ring(_ s: Side) -> [Slice] {
+        Self.slices(list(s).prefix(TopOrder.top).map { (.app($0.id), Self.amount($0, s)) } + [(.other, other(s, after: TopOrder.top))] + (s == .memory ? [(.free, Double(free))] : []))
+    }
+    func row(_ id: String) -> Row? { rows.first { $0.id == id } }
+
+    /// The new numbers in the order of `old`: while someone points at an app,
+    /// nothing moves away from the pointer.
+    func holding(_ old: TopFacts) -> TopFacts {
+        // One that uses nothing now keeps its place too, or all below it would move up.
+        func keep(_ new: [AppUse], _ last: [AppUse], _ rest: (AppUse) -> AppUse) -> [AppUse] {
+            let by = Dictionary(uniqueKeysWithValues: new.map { ($0.id, $0) }), had = Set(last.map(\.id)); return last.map { by[$0.id] ?? rest($0) } + new.filter { !had.contains($0.id) }
+        }
+        let cpu = Dictionary(uniqueKeysWithValues: byCPU.map { ($0.id, $0) }), memory = Dictionary(uniqueKeysWithValues: byMemory.map { ($0.id, $0) })
+        var f = self
+        f.byCPU = keep(byCPU, old.byCPU) { a in var a = memory[a.id] ?? a; if memory[a.id] == nil { a.cpu = 0 }; return a }
+        f.byMemory = keep(byMemory, old.byMemory) { cpu[$0.id] ?? $0 }
+        f.rows += old.rows.filter { row($0.id) == nil }; return f
+    }
 
     /// The five with the most CPU, for the widget. A stuck one is always there.
     var busiest: [Row] { Array((rows.filter(\.stuck) + rows.filter { $0.inCPU && !$0.stuck } + rows.filter { !$0.inCPU && !$0.stuck }).prefix(TopOrder.top)) }
@@ -154,8 +190,8 @@ struct TopFacts: Equatable, Sendable {
     }
 
     static func make(_ s: ProcessSnapshot, mac: Mac, alerts: [Incident], order: inout TopOrder, colors: inout TopColors, net: (String) -> Int?, now: Date) -> TopFacts {
-        let picks = order.take(s.apps), stuck = stuck(alerts, apps: picks.map(\.app), now: now), slot = colors.pick(picks.map(\.app.id), net: net)
-        return TopFacts(rows: picks.map { Row(app: $0.app, inCPU: $0.inCPU, inMemory: $0.inMemory, slot: slot[$0.app.id], stuck: stuck?.app == $0.app.id) }, mac: mac, processes: s.count ?? 0, cpu: s.totalCPUPercent, stuck: stuck, at: s.sampledAt ?? now)
+        let lists = order.take(s.apps), picks = lists.both, stuck = stuck(alerts, apps: picks.map(\.app), now: now), slot = colors.pick(picks.map(\.app.id), net: net)
+        return TopFacts(rows: picks.map { Row(app: $0.app, inCPU: $0.inCPU, inMemory: $0.inMemory, slot: slot[$0.app.id], stuck: stuck?.app == $0.app.id) }, mac: mac, processes: s.count ?? 0, byCPU: lists.cpu, byMemory: lists.memory, cpu: s.totalCPUPercent, stuck: stuck, at: s.sampledAt ?? now)
     }
 }
 
@@ -176,18 +212,23 @@ enum TopWords {
 
     static func verdict(_ f: TopFacts) -> Verdict {
         if let s = f.stuck { return Verdict(title: "\(s.name) seems stuck", text: "It has kept one core busy for \(AlertWords.span(f.at.timeIntervalSince(s.since))).", warns: true) }
-        let cores = f.mac.cores
-        let room = f.mac.pressure == .critical ? "Your Mac is short of memory." : f.share >= 0.85 ? "Your Mac is working as hard as it can."
-            : f.mac.pressure == .warn ? "Memory is getting tight." : f.share >= 0.6 ? "Your Mac is busy, but has some room." : "Your Mac has plenty to spare."
-        guard let top = f.rows.max(by: { $0.app.cpu < $1.app.cpu }), top.app.cpu >= 5 else { return Verdict(title: "Nothing is working hard right now", text: room) }
-        let v = top.app.cpu / 100
-        return Verdict(title: "\(top.app.name) uses the most right now", text: "\(v < 0.95 ? "\(max(1, Int((v * 10).rounded())) * 10)% of one" : "\(TopWords.cores(v)) of your \(cores)") \(v < 0.95 || cores == 1 ? "core" : "cores"). \(room)")
+        let c = f.byCPU.first, m = f.byMemory.first, most = m.map { "\($0.name) uses the most memory." } ?? "", tight = m.map { "\($0.name) uses the most of it: \(size($0.memory))." } ?? ""
+        let both = c.map { c in m.map { c.id == $0.id ? "\(c.name) uses the most CPU and the most memory." : "\(c.name) uses the most CPU, \($0.name) the most memory." } ?? "\(c.name) uses the most CPU." } ?? most
+        if f.mac.pressure == .critical { return Verdict(title: "Your Mac is short of memory", text: tight, warns: true) }
+        if f.share >= 0.85 { return Verdict(title: "Your Mac is working as hard as it can", text: c.flatMap { $0.cpu >= 95 && f.mac.cores > 1 ? "\($0.name) uses \(cores($0.cpu / 100)) of your \(f.mac.cores) cores." : nil } ?? both) }
+        if f.mac.pressure == .warn { return Verdict(title: "Memory is getting tight", text: tight, warns: true) }
+        if f.share >= 0.6 { return Verdict(title: "Your Mac is busy, but has some room", text: both) }
+        return (f.byCPU.map(\.cpu).max() ?? 0) < 5 ? Verdict(title: "Nothing is working hard right now", text: most) : Verdict(title: "Your Mac has plenty to spare", text: both)
     }
 
-    static func facts(_ f: TopFacts) -> [String] {
-        [f.mac.pressure == .normal ? "No memory pressure" : f.mac.pressure == .warn ? "Some memory pressure" : "High memory pressure",
-         f.mac.swap < 1_048_576 ? "No swap in use" : "\(size(f.mac.swap)) of swap in use", "\(f.processes.formatted()) \(f.processes == 1 ? "process" : "processes")"]
+    /// Under the CPU ring, which shows only what is in use.
+    static func shown(_ f: TopFacts) -> String { let p = Int((f.share * 100).rounded()); return p == 0 ? "Almost nothing is in use" : "The ring shows the \(p)% in use" }
+    /// Under the memory ring. In a small window there is one line for both.
+    static func memory(_ f: TopFacts, short: Bool) -> [String] {
+        let p = f.mac.pressure == .normal ? "No memory pressure" : f.mac.pressure == .warn ? "Some memory pressure" : "High memory pressure", none = f.mac.swap < 1_048_576
+        return short ? [none ? p : "\(p), \(size(f.mac.swap)) of swap"] : [p, none ? "No swap in use" : "\(size(f.mac.swap)) of swap in use"]
     }
+    static func amount(_ v: Double, _ s: TopFacts.Side) -> String { s == .cpu ? (v < 0.5 ? "0%" : Fmt.cpu(v)) : size(UInt64(max(0, v))) }
 
     static let foot = "CPU is a share of one core, so a busy app can pass 100%. Click an app to see its parts."
 }

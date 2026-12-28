@@ -7,129 +7,108 @@ import SwiftUI
 enum TopPalette {
     static let values: [UInt32] = [0x3d8fe6, 0x17a98a, 0xa47bf0, 0x4c6fe0, 0xd4688a, 0x8f9b2e, 0xb845b0, 0x4a9e3f, 0x34a3c4, 0x8f4966]
     static let colors = values.map(PK.hex), other = PK.hex(0x5d7389), free = PK.hex(0x1d2a39), stuck = PK.hex(0xffb574)
+    static func value(_ r: TopFacts.Row?) -> UInt32 { r?.stuck == true ? 0xffb574 : r?.slot.flatMap { values.indices.contains($0) ? values[$0] : nil } ?? 0x5d7389 }
     static func color(_ slot: Int?, stuck s: Bool = false) -> Color { s ? stuck : slot.flatMap { colors.indices.contains($0) ? colors[$0] : nil } ?? other }
 }
 
-/// Where everything on the stage goes. Plain numbers, so they can be tested.
+/// Where everything on the stage goes: each ring with its list next to it, or
+/// above it in a small window. The right half is the left one in a mirror.
+/// Plain numbers, so they can be tested.
 struct TopLayout: Equatable, Sendable {
-    let width: CGFloat, rows: Int, height: CGFloat, small: Bool
-    static let row: CGFloat = 36
+    typealias Side = TopFacts.Side
+    let width: CGFloat, height: CGFloat, small: Bool
+    let radius: CGFloat, wide: CGFloat
+    /// The middle of the left ring, and the left list from its head down.
+    let ring: CGFloat, middle: CGFloat, list: CGFloat, listWide: CGFloat, top: CGFloat
+    /// How high a row of the top five is, and one of the rest.
+    let row: CGFloat, low: CGFloat
+    /// Rows below the top five, with Other apps and Free.
+    let more: Int
+    static let head: CGFloat = 25, gap: CGFloat = 9, fewest = 5, most = TopOrder.many - TopOrder.top + 1
 
-    /// `rows` counts Other apps and Free too. `tall` is how high the stage was
-    /// already: it does not get lower while someone is looking.
-    init(width room: CGFloat, rows: Int, tall: CGFloat = 0) {
-        small = room < 880; width = min(room, small ? 760 : 1020); self.rows = rows
-        height = max(330, CGFloat(rows) * Self.row + 30, tall)
-    }
-    var middle: CGFloat { height / 2 + 4 }
-    var radius: CGFloat { small ? 62 : 100 }
-    var wide: CGFloat { small ? 16 : 24 }
-    /// How far the middle of each ring is from its side, and the list from both.
-    var ring: CGFloat { small ? 106 : 164 }
-    var list: CGFloat { small ? 205 : 322 }
-    func y(_ row: Int) -> CGFloat { middle - CGFloat(rows - 1) * Self.row / 2 + CGFloat(row) * Self.row }
-
-    static func point(_ c: CGPoint, _ r: CGFloat, _ degrees: Double) -> CGPoint { CGPoint(x: c.x + r * cos(degrees * .pi / 180), y: c.y + r * sin(degrees * .pi / 180)) }
-
-    /// From a slice to its row, for the left ring: straight when the slice faces
-    /// the list, along the outside of the ring when it does not. `n` is how many
-    /// lines go around already. Always the same number of points, so a line can
-    /// glide from one place to the next.
-    func lane(mid: Double, row: Int, around n: Int) -> [CGPoint] {
-        let c = CGPoint(x: ring, y: middle), end = CGPoint(x: list - 3, y: y(row)), edge = radius + wide / 2 + 1
-        var a = Self.facing(mid), p: [CGPoint] = []
-        // Where the end comes in sight along the outside, coming from below.
-        let drop = end.y - c.y, away = hypot(end.x - c.x, drop)
-        func sight(_ far: CGFloat) -> Double { Double(atan2(drop, end.x - c.x) + acos(min(1, far / away))) * 180 / .pi }
-        if Self.faces(a) || (drop > 0 && a > 0 && a < sight(edge + 9) + 14) {
-            p = Self.curve(Self.point(c, edge, a), Self.point(c, edge + 26, a), CGPoint(x: end.x - 34, y: end.y), end)
-            // A row far above or below its slice: the straight way would cut
-            // through the ring, so follow the outside until the row is in sight.
-            if p.contains(where: { hypot($0.x - c.x, $0.y - c.y) < edge - 0.5 }) {
-                let down = Self.point(c, edge, a).y < end.y, far = edge + 4 + 9 * CGFloat(down ? 48 - a : a + 92) / 140
-                let to = Double(atan2(end.y - c.y, end.x - c.x)) * 180 / .pi, sight = Double(acos(min(1, far / hypot(end.x - c.x, end.y - c.y)))) * 180 / .pi
-                let out = down ? max(a + 4, to - sight) : min(a - 4, to + sight), steps = max(4, Int(abs(out - a) / 3)), turn = out * .pi / 180, way: CGFloat = down ? 1 : -1
-                p = (0...steps).map { k in let t = Double(k) / Double(steps); var e = min(1, t * Double(steps) / 4); e = e * e * (3 - 2 * e); return Self.point(c, edge + (far - edge) * e, a + (out - a) * t) }
-                let from = p.last!
-                p += Self.curve(from, CGPoint(x: from.x - sin(turn) * 20 * way, y: from.y + cos(turn) * 20 * way), CGPoint(x: end.x - 24, y: end.y), end).dropFirst()
-            }
+    /// `space` is the height there is, and `kept` how much of it the parts of an
+    /// app need. `seen` is the place of that app in the lists: it stays in sight.
+    init(width room: CGFloat, space: CGFloat = 0, kept: CGFloat = 0, seen: [Int] = []) {
+        small = room < 800; width = min(room, 1400); let half = width / 2, five = CGFloat(TopOrder.top)
+        if small {
+            radius = 52; wide = 16; let out = radius + wide / 2
+            list = 14; listWide = half - 22; ring = list + listWide / 2; middle = out + 18; top = middle + out + 44; row = 43; low = 28
         } else {
-            if a < 0 { a += 360 }
-            let far = edge + (small ? 8 + 4 * CGFloat(n) : 9 + 6 * CGFloat(n))
-            // A row lower than the ring's middle: leave the ring where the row
-            // comes in sight, not above it and back down.
-            let low = drop > 0 ? sight(far) : -8
-            let out = max(6 + 12 * Double(n), min(a - 14, low)), steps = max(4, Int((a - out) / 3))
-            for k in 0...steps { let t = Double(k) / Double(steps); var e = min(1, t * Double(steps) / 6); e = e * e * (3 - 2 * e); p.append(Self.point(c, edge + (far - edge) * e, a + (out - a) * t)) }
-            let from = p.last!, turn = out * .pi / 180
-            p += Self.curve(from, CGPoint(x: from.x + sin(turn) * 24, y: from.y - cos(turn) * 24), CGPoint(x: end.x - 30, y: end.y), end).dropFirst()
+            radius = min(120, width < 902 ? 78 - (902 - width) * 0.25 : 78 + (width - 902) * 0.117); wide = 24; let out = radius + wide / 2, side = max(5, 14 + (width - 902) * 0.09)
+            ring = side + out + 8; list = ring + out + (width < 1000 ? 18 : 34); listWide = half - 14 - list; top = 14
+            // Bigger rows only where they leave room for more apps as well.
+            let big = width >= 1000 && space >= top + 5 + Self.head + 52 * five + Self.gap + 32 * 7 + 2
+            row = big ? 52 : 43; low = big ? 32 : 28; middle = top + 34 + row * five / 2
         }
-        return Self.even(p, 56)
+        let start = top + 5 + Self.head + row * five + Self.gap + 2, low = low
+        func fit(_ h: CGFloat) -> Int { min(Self.most, max(Self.fewest, Int((h - start) / low))) }
+        let all = fit(space); var n = fit(space - kept)
+        for i in seen where i < TopOrder.top + all - 2 { n = max(n, i - TopOrder.top + 3) }
+        more = n; height = start + low * CGFloat(n)
     }
-    /// The angle of a part of the turn: -90 is the top, 0 faces the list.
-    static func facing(_ mid: Double) -> Double { var a = -90 + 360 * mid; while a > 180 { a -= 360 }; return a }
-    static func faces(_ a: Double) -> Bool { (-92...48).contains(a) }
 
-    private static func curve(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint, _ d: CGPoint) -> [CGPoint] {
-        (0...24).map { i in
-            let t = CGFloat(i) / 24, v = 1 - t, w = (v * v * v, 3 * v * v * t, 3 * v * t * t, t * t * t)
-            return CGPoint(x: w.0 * a.x + w.1 * b.x + w.2 * c.x + w.3 * d.x, y: w.0 * a.y + w.1 * b.y + w.2 * c.y + w.3 * d.y)
+    /// How many apps of a list have a row: Other apps needs one, and Free too.
+    func shown(_ s: Side) -> Int { TopOrder.top + more - (s == .cpu ? 1 : 2) }
+    func center(_ s: Side) -> CGPoint { CGPoint(x: s == .cpu ? ring : width - ring, y: middle) }
+    /// Where a list starts. Rows are a little wider than what is in them.
+    func listX(_ s: Side) -> CGFloat { s == .cpu ? list : width - list - listWide }
+    func rowY(_ k: Int) -> CGFloat { top + Self.head + (k < TopOrder.top ? CGFloat(k) * row : CGFloat(TopOrder.top) * row + Self.gap + CGFloat(k - TopOrder.top) * low) }
+    func rowHigh(_ k: Int) -> CGFloat { k < TopOrder.top ? row : low }
+    /// The bar of one of the top five: next to the icon, under the name.
+    func bar(_ k: Int, _ s: Side) -> CGRect { CGRect(x: listX(s) + 46, y: rowY(k) + (row - 29) / 2 + 22, width: listWide - 54, height: 7) }
+
+    /// The angle of a part of a turn, from the top: to the right for CPU, to the left for memory.
+    static func angle(_ part: Double, _ s: Side) -> Double { -.pi / 2 + (s == .cpu ? 2 : -2) * .pi * part }
+
+    /// The app at a point: its slice or its row.
+    func hit(_ p: CGPoint, _ f: TopFacts) -> String? {
+        for s in Side.allCases {
+            let c = center(s), d = hypot(p.x - c.x, p.y - c.y), x = p.x - listX(s), apps = f.list(s)
+            if abs(d - radius) <= wide / 2 + 3 {
+                var part = Double(atan2(p.y - c.y, p.x - c.x) + .pi / 2) / (2 * .pi) * (s == .cpu ? 1 : -1); part -= part.rounded(.down)
+                if case .app(let id)? = f.ring(s).first(where: { part >= $0.from && part < $0.to })?.kind { return id }
+                return nil
+            }
+            if x >= 0, x <= listWide { return (0..<min(shown(s), apps.count)).first { p.y >= rowY($0) && p.y < rowY($0) + rowHigh($0) }.map { apps[$0].id } }
         }
-    }
-    /// The same line with `n` points at equal distances.
-    static func even(_ p: [CGPoint], _ n: Int) -> [CGPoint] {
-        var at: [CGFloat] = [0]; for i in 1..<p.count { at.append(at[i - 1] + hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y)) }
-        var out: [CGPoint] = [], j = 1
-        for k in 0..<n {
-            let want = at.last! * CGFloat(k) / CGFloat(n - 1)
-            while j < p.count - 1, at[j] < want { j += 1 }
-            let step = at[j] - at[j - 1], t = step > 0 ? min(1, (want - at[j - 1]) / step) : 1
-            out.append(CGPoint(x: p[j - 1].x + (p[j].x - p[j - 1].x) * t, y: p[j - 1].y + (p[j].y - p[j - 1].y) * t))
-        }
-        return out
+        return nil
     }
 }
 
 /// What the stage shows at one moment.
 struct TopPicture: Equatable {
-    struct Arc: Equatable { var id: String, from: Double, to: Double, color: UInt32, plain: Bool }
-    struct Lane: Equatable { var id: String, points: [CGPoint], color: UInt32 }
-    struct Side: Equatable { var arcs: [Arc] = [], lanes: [Lane] = [] }
-    var layout: TopLayout, cpu = Side(), memory = Side(), lit: String?
+    /// What an app's icon is made of.
+    struct Face: Equatable { var id: String, name: String, path: String, color: UInt32 }
+    struct Arc: Equatable { var id: String, from: Double, to: Double, color: UInt32, face: Face? = nil }
+    /// `part` of the biggest one's bar.
+    struct Bar: Equatable { var id: String, row: Int, part: Double, color: UInt32 }
+    struct Half: Equatable { var arcs: [Arc] = [], bars: [Bar] = [] }
+    var layout: TopLayout, halves: [TopFacts.Side: Half] = [:], lit: String?
     /// Nothing is known yet: two grey rings with a turning light.
     var waits = false
 
     init(waiting layout: TopLayout) { self.layout = layout; waits = true }
     init(_ f: TopFacts, layout: TopLayout, lit: String?) {
-        self.layout = layout; self.lit = lit.flatMap { l in f.rows.contains { $0.id == l } ? l : nil }
-        let index = Dictionary(uniqueKeysWithValues: f.rows.enumerated().map { ($1.id, $0) })
-        func color(_ r: TopFacts.Row) -> UInt32 { r.stuck ? 0xffb574 : r.slot.map { TopPalette.values[$0 % TopPalette.values.count] } ?? 0x5d7389 }
-        func side(_ s: [TopFacts.Slice]) -> Side {
-            var out = Side()
-            out.arcs = s.map { a in
-                switch a.kind { case .app(let id): Arc(id: id, from: a.from, to: a.to, color: color(f.rows[index[id]!]), plain: false)
-                case .other: Arc(id: "other", from: a.from, to: a.to, color: 0x5d7389, plain: true); case .free: Arc(id: "free", from: a.from, to: a.to, color: 0x1d2a39, plain: true) }
-            }
-            // The lines in the order of the list, so the ones around the ring do not cross.
-            var around = 0
-            for (k, r) in f.rows.enumerated() {
-                guard let a = s.first(where: { $0.kind == .app(r.id) }), a.to - a.from > 0.0008 else { continue }
-                out.lanes.append(Lane(id: r.id, points: layout.lane(mid: a.mid, row: k, around: around), color: color(r)))
-                if !TopLayout.faces(TopLayout.facing(a.mid)) { around += 1 }
-            }
-            return out
+        self.layout = layout; self.lit = lit
+        for s in TopFacts.Side.allCases {
+            let five = f.list(s).prefix(TopOrder.top), most = five.map { TopFacts.amount($0, s) }.max() ?? 0, by = Dictionary(uniqueKeysWithValues: five.map { ($0.id, $0) })
+            halves[s] = Half(arcs: f.ring(s).map { a in
+                switch a.kind {
+                case .app(let id): let c = TopPalette.value(f.row(id)); return Arc(id: id, from: a.from, to: a.to, color: c, face: by[id].map { Face(id: id, name: $0.name, path: $0.path, color: c) })
+                case .other: return Arc(id: "other", from: a.from, to: a.to, color: 0x5d7389); case .free: return Arc(id: "free", from: a.from, to: a.to, color: 0x1d2a39)
+                }
+            }, bars: five.enumerated().map { k, a in Bar(id: a.id, row: k, part: most > 0 ? TopFacts.amount(a, s) / most : 0, color: TopPalette.value(f.row(a.id))) })
         }
-        cpu = side(f.cpuRing); memory = side(f.memoryRing)
     }
 }
 
-/// The rings, the lines and the light. Drawn into layers once per reading; the
-/// window server moves the rest.
+/// The rings, the icons on them, the bars and the light. Drawn into layers once
+/// per reading; the window server moves the rest.
 final class TopStageLayers: HaloStage {
     var picture: TopPicture?
     private var placed: TopPicture?
-    private let base = CALayer(), dots = CALayer(), back = CALayer(), turning = [CAShapeLayer(), CAShapeLayer()]
-    private var arcs: [String: ArcLayer] = [:], lanes: [String: LaneLayer] = [:]
+    private let base = CALayer(), front = CALayer(), back = CALayer(), turning = [CAShapeLayer(), CAShapeLayer()]
+    private var arcs: [String: ArcLayer] = [:], bars: [String: BarLayer] = [:]
     private static let curve = CAMediaTimingFunction(controlPoints: 1 / 3, 0, 2 / 3, 1)
 
     override var key: String { picture.map { "\($0.layout) \($0.waits)" } ?? "" }
@@ -138,18 +117,17 @@ final class TopStageLayers: HaloStage {
     func show(_ p: TopPicture) { let again = picture != p; picture = p; refresh(); if again, placed != p { place(p, glide: true) } }
 
     override func render(dark: Bool, scale: CGFloat) {
-        stage.sublayers = nil; arcs = [:]; lanes = [:]; back.sublayers = nil; base.sublayers = nil; dots.sublayers = nil; placed = nil
+        stage.sublayers = nil; arcs = [:]; bars = [:]; back.sublayers = nil; base.sublayers = nil; front.sublayers = nil; placed = nil
         guard let p = picture else { return }
-        for l in [back, base, dots] { l.frame = bounds; stage.addSublayer(l) }
+        for l in [back, base, front] { l.frame = bounds; stage.addSublayer(l) }
         for l in [back, base] { l.shouldRasterize = true; l.rasterizationScale = scale }
-        drawStars(); for right in [false, true] { drawHalo(p.layout, right: right, waits: p.waits) }
+        drawStars(); if !p.waits { drawLines(p.layout) }; for s in TopFacts.Side.allCases { drawHalo(p.layout, s, waits: p.waits) }
         if p.waits { drawWaiting(p.layout) } else { place(p, glide: false) }
     }
 
     override func animate() {
         guard let p = picture else { return }
         for (i, t) in turning.enumerated() { spin(t, p.waits ? 2.4 : i == 0 ? 60 : 75, back: i == 1 && !p.waits) }
-        for l in lanes.values { l.run() }
     }
     private func spin(_ l: CALayer, _ time: Double, back: Bool) {
         let a = CABasicAnimation(keyPath: "transform.rotation.z"); a.fromValue = 0; a.toValue = (back ? -2 : 2) * Double.pi; a.duration = time; a.repeatCount = .infinity
@@ -164,23 +142,28 @@ final class TopStageLayers: HaloStage {
             let l = CAShapeLayer(); l.frame = bounds; l.path = p; l.fillColor = Self.cg(0x9fc4dd, 0.18 + Double(k) * 0.1); back.addSublayer(l)
         }
     }
-    private func center(_ l: TopLayout, right: Bool) -> CGPoint { let x = (bounds.width - l.width) / 2; return CGPoint(x: right ? x + l.width - l.ring : x + l.ring, y: l.middle) }
+    private func center(_ l: TopLayout, _ s: TopFacts.Side) -> CGPoint { let c = l.center(s); return CGPoint(x: c.x + (bounds.width - l.width) / 2, y: c.y) }
+    /// Between the two halves, and under the top five of each.
+    private func drawLines(_ l: TopLayout) {
+        let a = CALayer(); a.frame = CGRect(x: (bounds.width / 2).rounded(), y: 12, width: 1, height: max(0, l.height - 14)); a.backgroundColor = Self.cg(0x75ffe4, 0.14); back.addSublayer(a)
+        for s in TopFacts.Side.allCases { let b = CALayer(); b.frame = CGRect(x: l.listX(s) + 8 + (bounds.width - l.width) / 2, y: l.rowY(TopOrder.top) - 4, width: l.listWide - 16, height: 1); b.backgroundColor = Self.cg(0x75ffe4, 0.15); back.addSublayer(b) }
+    }
 
-    private func drawHalo(_ l: TopLayout, right: Bool, waits: Bool) {
-        let c = center(l, right: right), t = turning[right ? 1 : 0]; t.removeAllAnimations()
+    private func drawHalo(_ l: TopLayout, _ s: TopFacts.Side, waits: Bool) {
+        let c = center(l, s), t = turning[s == .cpu ? 0 : 1]; t.removeAllAnimations()
         func round(_ r: CGFloat, in box: CGFloat) -> CGPath { CGPath(ellipseIn: CGRect(x: box / 2 - r, y: box / 2 - r, width: 2 * r, height: 2 * r), transform: nil) }
         let j = l.radius + l.wide / 2 + 7, box = 2 * j + 4
         t.fillColor = nil; t.bounds = CGRect(x: 0, y: 0, width: box, height: box); t.position = c
         if waits {
             let p = CGMutablePath(); p.addArc(center: CGPoint(x: box / 2, y: box / 2), radius: l.radius, startAngle: -.pi / 2, endAngle: -.pi / 18, clockwise: false)
-            t.path = p; t.strokeColor = Self.cg(0x75ffe4, 0.28); t.lineWidth = l.wide; t.lineDashPattern = nil; dots.addSublayer(t); return
+            t.path = p; t.strokeColor = Self.cg(0x75ffe4, 0.28); t.lineWidth = l.wide; t.lineDashPattern = nil; front.addSublayer(t); return
         }
-        t.path = round(j, in: box); t.strokeColor = Self.cg(0x75ffe4, 0.5); t.lineWidth = 1; t.lineDashPattern = [0.5, 0.35, 0.12, 0.6].map { NSNumber(value: Double(j) * $0) }; dots.addSublayer(t)
+        t.path = round(j, in: box); t.strokeColor = Self.cg(0x75ffe4, 0.5); t.lineWidth = 1; t.lineDashPattern = [0.5, 0.35, 0.12, 0.6].map { NSNumber(value: Double(j) * $0) }; front.addSublayer(t)
         let i = CAShapeLayer(), r = l.radius - l.wide / 2 - 7; i.frame = bounds; i.fillColor = nil; i.strokeColor = Self.cg(0x75ffe4, 0.35); i.lineWidth = 3; i.lineDashPattern = [1, 5.4]
         i.path = CGPath(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r), transform: nil); back.addSublayer(i)
     }
     private func drawWaiting(_ l: TopLayout) {
-        for right in [false, true] { let c = center(l, right: right), s = CAShapeLayer(); s.frame = bounds; s.fillColor = nil; s.strokeColor = Self.cg(0x1d2a39); s.lineWidth = l.wide; s.path = CGPath(ellipseIn: CGRect(x: c.x - l.radius, y: c.y - l.radius, width: 2 * l.radius, height: 2 * l.radius), transform: nil); base.addSublayer(s) }
+        for side in TopFacts.Side.allCases { let c = center(l, side), s = CAShapeLayer(); s.frame = bounds; s.fillColor = nil; s.strokeColor = Self.cg(0x1d2a39); s.lineWidth = l.wide; s.path = CGPath(ellipseIn: CGRect(x: c.x - l.radius, y: c.y - l.radius, width: 2 * l.radius, height: 2 * l.radius), transform: nil); base.addSublayer(s) }
     }
 
     // MARK: What changes
@@ -189,20 +172,20 @@ final class TopStageLayers: HaloStage {
         placed = p; guard !p.waits, base.superlayer != nil else { return }
         let glide = glide && running
         CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
-        for (side, right) in [(p.cpu, false), (p.memory, true)] {
-            let c = center(p.layout, right: right), mark = right ? "m " : "c "
-            for old in arcs.keys where old.hasPrefix(mark) && !side.arcs.contains(where: { mark + $0.id == old }) { let l = arcs.removeValue(forKey: old)!; l.leave(glide) }
-            for old in lanes.keys where old.hasPrefix(mark) && !side.lanes.contains(where: { mark + $0.id == old }) { let l = lanes.removeValue(forKey: old)!; l.leave(glide) }
-            for a in side.arcs {
-                let was = arcs[mark + a.id], l = was ?? ArcLayer(a, center: c, radius: p.layout.radius, wide: p.layout.wide, right: right, in: bounds)
-                if was == nil { base.addSublayer(l.layer); arcs[mark + a.id] = l }
-                l.set(a, dim: p.lit != nil && p.lit != a.id, glide: glide, fresh: was == nil)
+        for s in TopFacts.Side.allCases {
+            guard let half = p.halves[s] else { continue }
+            let c = center(p.layout, s), mark = s == .cpu ? "c " : "m ", shift = (bounds.width - p.layout.width) / 2
+            for old in arcs.keys where old.hasPrefix(mark) && !half.arcs.contains(where: { mark + $0.id == old }) { arcs.removeValue(forKey: old)!.leave(glide) }
+            for old in bars.keys where old.hasPrefix(mark) && !half.bars.contains(where: { mark + $0.id == old }) { bars.removeValue(forKey: old)!.leave(glide) }
+            for a in half.arcs {
+                let was = arcs[mark + a.id], l = was ?? ArcLayer(a, center: c, radius: p.layout.radius, wide: p.layout.wide, side: s, in: bounds)
+                if was == nil { base.addSublayer(l.layer); front.addSublayer(l.icon); arcs[mark + a.id] = l }
+                l.set(a, dim: p.lit != nil && p.lit != a.id, glide: glide, fresh: was == nil, scale: window?.backingScaleFactor ?? 2)
             }
-            let shift = (bounds.width - p.layout.width) / 2, whole = p.layout.width
-            for n in side.lanes {
-                let was = lanes[mark + n.id], l = was ?? LaneLayer(gap: right ? 34 : 26, time: right ? 5.5 : 4, in: bounds)
-                if was == nil { base.insertSublayer(l.layer, at: 0); dots.addSublayer(l.dots); lanes[mark + n.id] = l; if running { l.run() } }
-                l.set(n.points.map { CGPoint(x: shift + (right ? whole - $0.x : $0.x), y: $0.y) }, color: n.color, lit: p.lit.map { $0 == n.id }, glide: glide, fresh: was == nil)
+            for b in half.bars {
+                let was = bars[mark + b.id], l = was ?? BarLayer(p.layout.bar(0, s).size)
+                if was == nil { base.addSublayer(l.layer); bars[mark + b.id] = l }
+                l.set(b, at: p.layout.bar(b.row, s).offsetBy(dx: shift, dy: 0).origin, dim: p.lit != nil && p.lit != b.id, glide: glide, fresh: was == nil)
             }
         }
     }
@@ -221,53 +204,83 @@ final class TopStageLayers: HaloStage {
         go(l, "opacity", 0, glide: true, time: 0.5); DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { l.removeFromSuperlayer() }
     }
 
-    /// One slice: its color with a glow, a dark inner edge and a light outer one.
+    /// One slice: its color with a glow, a dark inner edge and a light outer one,
+    /// and the app's icon when there is room for it.
     @MainActor private final class ArcLayer {
-        let layer = CALayer()
-        private var parts: [CAShapeLayer] = []
-        init(_ a: TopPicture.Arc, center c: CGPoint, radius r: CGFloat, wide w: CGFloat, right: Bool, in frame: CGRect) {
-            layer.frame = frame
+        let layer = CALayer(), icon = CALayer()
+        private var parts: [CAShapeLayer] = [], pic = CALayer(), face: TopPicture.Face?, has = false
+        private let side: TopFacts.Side, radius: CGFloat, size: CGFloat
+        init(_ a: TopPicture.Arc, center c: CGPoint, radius r: CGFloat, wide w: CGFloat, side: TopFacts.Side, in frame: CGRect) {
+            self.side = side; radius = r; size = w - 3; layer.frame = frame
             func add(_ r: CGFloat, _ w: CGFloat, _ color: CGColor?) -> CAShapeLayer {
-                let l = CAShapeLayer(), p = CGMutablePath(); p.addArc(center: c, radius: r, startAngle: -.pi / 2, endAngle: right ? -.pi * 5 / 2 : .pi * 3 / 2, clockwise: right)
+                let l = CAShapeLayer(), p = CGMutablePath(); p.addArc(center: c, radius: r, startAngle: TopLayout.angle(0, side), endAngle: TopLayout.angle(1, side), clockwise: side == .memory)
                 l.frame = frame; l.path = p; l.fillColor = nil; l.strokeColor = color; l.lineWidth = w; layer.addSublayer(l); parts.append(l); return l
             }
             let main = add(r, w, nil)
-            if !a.plain { main.shadowRadius = 8; main.shadowOpacity = 0.62; main.shadowOffset = .zero; _ = add(r - w * 0.27, w * 0.46, cg(0x04101c, 0.26)); _ = add(r + w * 0.27, w * 0.13, cg(0xffffff, 0.5)) }
+            if a.face != nil { main.shadowRadius = 8; main.shadowOpacity = 0.62; main.shadowOffset = .zero; _ = add(r - w * 0.27, w * 0.46, cg(0x04101c, 0.26)); _ = add(r + w * 0.4, w * 0.1, cg(0xffffff, 0.45)) }
+            // The icon hangs on a hand that turns with the slice, and turns back itself.
+            icon.position = c; icon.opacity = 0; let b = size + 3
+            pic.bounds = CGRect(x: 0, y: 0, width: b, height: b); pic.position = CGPoint(x: r, y: 0); pic.backgroundColor = cg(0x04101c, 0.72); pic.cornerRadius = b * 0.28; pic.cornerCurve = .continuous
+            let i = CALayer(); i.frame = CGRect(x: 1.5, y: 1.5, width: size, height: size); i.contentsGravity = .resizeAspect; pic.addSublayer(i); icon.addSublayer(pic)
         }
-        func set(_ a: TopPicture.Arc, dim: Bool, glide: Bool, fresh: Bool) {
+        func set(_ a: TopPicture.Arc, dim: Bool, glide: Bool, fresh: Bool, scale: CGFloat) {
             // A hair between two slices, less for a thin one.
-            let gap = min(1.1 / 360, (a.to - a.from) * 0.2), from = a.from + gap, to = max(from, a.to - gap), c = cg(a.color)
+            let gap = min(1.4 / 360, (a.to - a.from) * 0.2), from = a.from + gap, to = max(from, a.to - gap), c = cg(a.color)
             for l in parts {
                 if fresh, glide { l.strokeStart = (from + to) / 2; l.strokeEnd = l.strokeStart }
                 go(l, "strokeStart", from, glide: glide); go(l, "strokeEnd", to, glide: glide)
             }
             parts[0].strokeColor = c; parts[0].shadowColor = c
-            go(layer, "opacity", Float(dim ? 0.22 : 1), glide: glide, time: 0.18)
+            go(layer, "opacity", Float(dim ? 0.24 : 1), glide: glide, time: 0.18)
+            guard let f = a.face else { return }
+            if f != face { face = f; if let l = pic.sublayers?.first { l.contents = TopFaces.image(f, size: size, scale: scale); l.contentsScale = scale } }
+            // One that has its icon keeps it until the slice is clearly too small.
+            let long = (a.to - a.from) * 2 * .pi * radius, was = has; has = long > size + (has ? -2 : 2)
+            turn(TopLayout.angle((a.from + a.to) / 2, side), glide: glide && was)
+            go(icon, "opacity", Float(has ? (dim ? 0.24 : 1) : 0), glide: glide, time: has == was ? 0.18 : 0.5)
+        }
+        private func turn(_ to: Double, glide: Bool) {
+            let key = "transform.rotation.z"
+            for (l, v) in [(icon, to), (pic, -to)] {
+                var from = (l.presentation()?.value(forKeyPath: key) ?? l.value(forKeyPath: key)) as? Double ?? v; from += 2 * .pi * ((v - from) / (2 * .pi)).rounded()
+                l.setValue(v, forKeyPath: key)
+                guard glide else { l.removeAnimation(forKey: key); continue }
+                let a = CABasicAnimation(keyPath: key); a.fromValue = from; a.toValue = v; a.duration = NetMotion.glide; a.timingFunction = curve; a.preferredFrameRateRange = pace; l.add(a, forKey: key)
+            }
+        }
+        func leave(_ glide: Bool) { goodbye(layer, glide); goodbye(icon, glide) }
+    }
+
+    /// How much one of the top five uses, next to the others.
+    @MainActor private final class BarLayer {
+        let layer = CALayer()
+        private let fill = CAShapeLayer(), shine = CAShapeLayer(), size: CGSize
+        init(_ s: CGSize) {
+            size = s; layer.anchorPoint = .zero; layer.bounds = CGRect(origin: .zero, size: s)
+            func line(_ l: CAShapeLayer, _ y: CGFloat, _ w: CGFloat, _ c: CGColor?) { let p = CGMutablePath(), e = w / 2; p.move(to: CGPoint(x: e, y: y)); p.addLine(to: CGPoint(x: s.width - e, y: y)); l.frame = layer.bounds; l.path = p; l.lineWidth = w; l.lineCap = .round; l.strokeColor = c; l.fillColor = nil; layer.addSublayer(l) }
+            line(CAShapeLayer(), s.height / 2, s.height, cg(0xffffff, 0.07)); line(fill, s.height / 2, s.height, nil); line(shine, s.height * 0.3, s.height * 0.3, cg(0xffffff, 0.24))
+            fill.shadowRadius = 5; fill.shadowOpacity = 0.55; fill.shadowOffset = .zero
+        }
+        func set(_ b: TopPicture.Bar, at: CGPoint, dim: Bool, glide: Bool, fresh: Bool) {
+            // The round ends stick out of the line, so a very small part is a dot.
+            let end = max(0.001, (b.part * size.width - size.height) / (size.width - size.height)), c = cg(b.color)
+            if fresh { layer.position = at; if glide { layer.opacity = 0; for l in [fill, shine] { l.strokeEnd = 0.001 } } } else { go(layer, "position", NSValue(point: at), glide: glide) }
+            for l in [fill, shine] { go(l, "strokeEnd", end, glide: glide) }
+            fill.strokeColor = c; fill.shadowColor = c
+            go(layer, "opacity", Float(dim ? 0.24 : 1), glide: glide, time: fresh ? 0.5 : 0.18)
         }
         func leave(_ glide: Bool) { goodbye(layer, glide) }
     }
+}
 
-    /// One line from a slice to its row, with lights running along it.
-    @MainActor private final class LaneLayer {
-        let layer = CALayer(), dots = CAShapeLayer(), line = CAShapeLayer(), end = CAShapeLayer(), step: Double, time: Double
-        init(gap: Double, time: Double, in frame: CGRect) {
-            step = gap + 1; self.time = time * (gap + 1) / 280; layer.frame = frame
-            for l in [line, end, dots] { l.frame = frame; l.fillColor = nil; l.lineJoin = .round }
-            line.shadowOffset = .zero; line.shadowRadius = 6; line.shadowOpacity = 0.7; layer.addSublayer(line)
-            end.path = CGPath(ellipseIn: CGRect(x: -3.2, y: -3.2, width: 6.4, height: 6.4), transform: nil); end.bounds = .zero; end.strokeColor = cg(0x04101c); end.lineWidth = 1; layer.addSublayer(end)
-            dots.strokeColor = cg(0xf1fbff, 0.9); dots.lineWidth = 2.4; dots.lineCap = .round; dots.lineDashPattern = [0.01, NSNumber(value: gap + 0.99)]
-        }
-        func run() {
-            let a = CABasicAnimation(keyPath: "lineDashPhase"); a.fromValue = 0; a.toValue = -step; a.duration = time; a.repeatCount = .infinity; a.isRemovedOnCompletion = false; a.preferredFrameRateRange = pace; dots.add(a, forKey: "run")
-        }
-        func set(_ p: [CGPoint], color: UInt32, lit: Bool?, glide: Bool, fresh: Bool) {
-            let path = CGMutablePath(); path.addLines(between: p)
-            for l in [line, dots] { if fresh { l.path = path } else { go(l, "path", path, glide: glide) } }
-            if fresh { end.position = p.last! } else { go(end, "position", NSValue(point: p.last!), glide: glide) }
-            let c = cg(color); line.strokeColor = cg(color, 0.85); line.shadowColor = c; end.fillColor = c; line.lineWidth = lit == true ? 2.2 : 1.5; line.shadowOpacity = lit == true ? 1 : 0.7
-            for l in [layer, dots] { if fresh, glide { l.opacity = 0 }; go(l, "opacity", Float(lit == false ? 0.14 : 1), glide: glide, time: fresh ? 0.5 : 0.18) }
-        }
-        func leave(_ glide: Bool) { goodbye(layer, glide); goodbye(dots, glide) }
+/// The icons on the rings as pictures, made once.
+@MainActor enum TopFaces {
+    private static var kept: [String: CGImage] = [:]
+    static func image(_ f: TopPicture.Face, size: CGFloat, scale: CGFloat) -> CGImage? {
+        let key = "\(f.id) \(f.color) \(size) \(scale)"; if let i = kept[key] { return i }
+        let r = ImageRenderer(content: TopIcon(id: f.id, name: f.name, path: f.path, color: PK.hex(f.color), size: size)); r.scale = scale
+        guard let i = r.cgImage else { return nil }
+        if kept.count > 200 { kept = [:] }; kept[key] = i; return i
     }
 }
 
@@ -293,98 +306,128 @@ struct TopIcon: View {
     }
 }
 
-/// The two rings with every app joined to both.
+/// The two rings, each with its own list: what uses the most CPU, and what uses
+/// the most memory. Pointing at an app shows it in all four.
 struct TopStage: View {
-    let facts: TopFacts, width: CGFloat; @Binding var picked: String?
+    let facts: TopFacts, width: CGFloat, space: CGFloat; @Binding var picked: String?
     var quit: () -> Void = {}
-    /// The stage does not get lower while someone is looking at it.
-    @State private var tall: CGFloat = 0
+    @State private var over: String?
+    /// The order from when the pointer came to an app.
+    @State private var held: TopFacts?
+    /// Where the open app stood in the lists when it was picked. The stage grows for that place once, and its parts below stay where they are.
+    @State private var places: [Int] = []
     @Environment(\.accessibilityReduceMotion) private var still
     private typealias S = AIStage
+    private typealias Side = TopFacts.Side
+    /// The parts of an app under the stage need about this much more than the line that is there otherwise.
+    static let parts: CGFloat = 292
 
     var body: some View {
-        let l = TopLayout(width: width, rows: facts.rows.count + 2, tall: tall), lit = picked.flatMap { p in facts.rows.contains { $0.id == p } ? p : nil }, v = TopWords.verdict(facts)
-        TopFrame(verdict: v) {
+        let f = held.map(facts.holding) ?? facts, open = picked.flatMap { p in Side.allCases.contains { s in f.list(s).contains { $0.id == p } } ? p : nil }
+        let l = TopLayout(width: width, space: space, kept: picked == nil ? 0 : Self.parts, seen: picked == nil ? [] : places)
+        let lit = over.flatMap { o in Side.allCases.contains { s in f.list(s).contains { $0.id == o } } ? o : nil } ?? open, app = lit.flatMap { i in f.byCPU.first { $0.id == i } ?? f.byMemory.first { $0.id == i } }
+        TopFrame(verdict: TopWords.verdict(facts)) {
             if let s = facts.stuck {
                 Button("Quit it", action: quit).buttonStyle(.pkMain); Button("Show its parts") { picked = s.app }.buttonStyle(.pk)
             }
         } content: {
             ZStack(alignment: .topLeading) {
-                TopStageDrawing(picture: TopPicture(facts, layout: l, lit: lit)).frame(width: width, height: l.height)
+                TopStageDrawing(picture: TopPicture(f, layout: l, lit: lit)).frame(width: width, height: l.height)
                 ZStack(alignment: .topLeading) {
-                    middle("\(Int((facts.share * 100).rounded()))%", "of \(facts.mac.cores) cores", "CPU", l, at: l.ring)
-                    middle(facts.mac.total > 0 ? TopWords.whole(facts.mac.used) : "Unknown", facts.mac.total > 0 ? "of \(TopWords.whole(facts.mac.total))" : "", "Memory", l, at: l.width - l.ring)
-                    ZStack(alignment: .topLeading) {
-                        ForEach(Array(facts.rows.enumerated()), id: \.element.id) { k, r in row(r, l, lit).offset(y: l.y(k) - 16) }
-                        rest("Other apps", facts.otherCPU >= 0.5 ? Fmt.cpu(facts.otherCPU) : "0%", TopWords.size(facts.otherMemory), TopPalette.other, l, lit).offset(y: l.y(facts.rows.count) - 16)
-                        rest("Free", "", TopWords.size(facts.free), PK.hex(0x33475b), l, lit).offset(y: l.y(facts.rows.count + 1) - 16)
-                    }
-                    .offset(x: l.list).animation(still || PageDrawing.on ? nil : NetMotion.curve, value: facts.rows.map(\.id))
+                    middle(.cpu, app.map { Fmt.cpu($0.cpu) } ?? "\(Int((f.share * 100).rounded()))%", app?.name ?? "of \(f.mac.cores) cores", l)
+                    middle(.memory, app.map { TopWords.size($0.memory) } ?? (f.mac.total > 0 ? TopWords.whole(f.mac.used) : "Unknown"), app?.name ?? (f.mac.total > 0 ? "of \(TopWords.whole(f.mac.total))" : ""), l)
+                    under(.cpu, [TopWords.shown(f)], .normal, l); under(.memory, TopWords.memory(f, short: l.small), f.mac.pressure, l)
+                    list(.cpu, "Most CPU", "of one core", f, l, lit); list(.memory, "Most memory", "", f, l, lit)
                 }
                 .frame(width: l.width, height: l.height, alignment: .topLeading).offset(x: (width - l.width) / 2)
             }
-            .frame(width: width, height: l.height, alignment: .topLeading)
-            .onExitCommand { picked = nil }.contentShape(Rectangle()).onTapGesture { picked = nil }
-            PKFlow(spacing: 26, lines: 4) { ForEach(TopWords.facts(facts), id: \.self) { Text($0) } }.fixedSize(horizontal: width > 480, vertical: true)
-                .font(.system(size: 12.5)).foregroundStyle(S.ink2).padding(.top, 8).frame(maxWidth: .infinity)
+            .frame(width: width, height: l.height, alignment: .topLeading).contentShape(Rectangle())
+            .onContinuousHover { p in
+                let now: String? = if case .active(let at) = p { l.hit(CGPoint(x: at.x - (width - l.width) / 2, y: at.y), f) } else { nil }
+                if now != over { over = now }
+                if now == nil { if held != nil { held = nil } } else if held == nil { held = facts }
+            }
+            .onExitCommand { picked = nil }
+            .onChange(of: picked, initial: true) { places = picked.map { o in Side.allCases.compactMap { s in f.list(s).firstIndex { $0.id == o } } } ?? [] }
+            .onTapGesture { at in let a = l.hit(CGPoint(x: at.x - (width - l.width) / 2, y: at.y), f); picked = a == picked ? nil : a }
         }
         .accessibilityElement(children: .contain).accessibilityLabel("What uses the most right now")
-        .onChange(of: l.height, initial: true) { _, h in tall = max(tall, h) }
-        .onChange(of: width) { tall = 0 }
+        #if DEBUG
+        .onAppear { over = TopSamples.over }
+        #endif
     }
 
-    private func middle(_ a: String, _ b: String, _ title: String, _ l: TopLayout, at x: CGFloat) -> some View {
-        ZStack(alignment: .top) {
-            VStack(spacing: 0) {
-                Text(a).font(.system(size: l.small ? 18 : 24, weight: .bold)).kerning(-0.5).monospacedDigit().foregroundStyle(S.ink).frame(height: l.small ? 22 : 28)
-                Text(b).font(.system(size: 12)).foregroundStyle(S.ink2).frame(height: 16)
-            }
-            .offset(y: l.middle - 24)
-            Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(S.ink).offset(y: l.small ? l.middle + l.radius + 36 : max(0, l.middle - l.radius - l.wide - 34))
+    private func middle(_ s: Side, _ a: String, _ b: String, _ l: TopLayout) -> some View {
+        let wide = (l.radius - l.wide / 2) * 2 - 16
+        return VStack(spacing: 0) {
+            Text(a).font(.system(size: l.small ? 19 : 24, weight: .bold)).kerning(-0.5).monospacedDigit().foregroundStyle(S.ink).frame(height: 28)
+            Text(verbatim: b).font(.system(size: 12)).foregroundStyle(S.ink2).truncationMode(.tail).frame(height: 16)
         }
-        .lineLimit(1).minimumScaleFactor(0.8).frame(width: 140, alignment: .top).offset(x: x - 70).allowsHitTesting(false)
-        .accessibilityElement(children: .ignore).accessibilityLabel("\(title): \(a) \(b)")
+        .lineLimit(1).minimumScaleFactor(0.8).frame(width: wide).offset(x: l.center(s).x - wide / 2, y: l.middle - 23).allowsHitTesting(false)
+        .accessibilityElement(children: .ignore).accessibilityLabel("\(s == .cpu ? "CPU" : "Memory"): \(a) \(b)")
     }
 
-    private func row(_ r: TopFacts.Row, _ l: TopLayout, _ lit: String?) -> some View {
-        let on = lit == r.id, shape = RoundedRectangle(cornerRadius: 9, style: .continuous), color = TopPalette.color(r.slot, stuck: r.stuck), cpu = Fmt.cpu(r.app.cpu), memory = TopWords.size(r.app.memory)
-        return Button { picked = on ? nil : r.id } label: {
-            HStack(spacing: l.small ? 7 : 9) {
-                Text(cpu).fontWeight(.semibold).monospacedDigit().minimumScaleFactor(0.75).frame(width: 43, alignment: .trailing)
-                if l.small { dot(color).frame(width: 8) } else { TopIcon(r.app, color: color) }
-                Text(verbatim: r.app.name).fontWeight(.medium).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
-                Text(memory).fontWeight(.semibold).monospacedDigit().fixedSize()
+    private func under(_ s: Side, _ lines: [String], _ p: MemoryPressure, _ l: TopLayout) -> some View {
+        let wide = l.small ? l.listWide : 190
+        return VStack(spacing: 0) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { k, t in Text(t).fontWeight(k == 0 && p != .normal ? .semibold : .regular).foregroundStyle(k == 0 && p != .normal ? PK.hex(0xffc899) : S.ink2).frame(height: 19) }
+        }
+        .font(.system(size: 12.5)).lineLimit(1).minimumScaleFactor(0.8).frame(width: wide).offset(x: l.center(s).x - wide / 2, y: l.middle + l.radius + l.wide / 2 + (l.small ? 13 : 16)).allowsHitTesting(false)
+    }
+
+    private func list(_ s: Side, _ title: String, _ unit: String, _ f: TopFacts, _ l: TopLayout, _ lit: String?) -> some View {
+        let n = l.shown(s), apps = f.list(s).prefix(n)
+        return ZStack(alignment: .topLeading) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) { Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(S.ink).accessibilityAddTraits(.isHeader); Spacer(minLength: 0); Text(unit).font(.system(size: 12)).foregroundStyle(PK.hex(0x8fa6bd)) }
+                .lineLimit(1).padding(.horizontal, 8).frame(height: 20).offset(y: l.top).allowsHitTesting(false)
+            ForEach(Array(apps.enumerated()), id: \.element.id) { k, a in row(a, k, s, f.row(a.id), l, lit).offset(y: l.rowY(k)) }
+            rest("Other apps", TopWords.amount(f.other(s, after: n), s), TopPalette.other, l, lit).offset(y: l.rowY(apps.count < TopOrder.top ? TopOrder.top : apps.count))
+            if s == .memory { rest("Free", TopWords.whole(f.free), PK.hex(0x33475b), l, lit).offset(y: l.rowY(max(TopOrder.top, apps.count) + 1)) }
+        }
+        .frame(width: l.listWide, height: l.height, alignment: .topLeading).offset(x: l.listX(s))
+        .animation(still || PageDrawing.on ? nil : NetMotion.curve, value: apps.map(\.id))
+        .accessibilityElement(children: .contain).accessibilityLabel(title)
+    }
+
+    private func row(_ a: AppUse, _ k: Int, _ s: Side, _ r: TopFacts.Row?, _ l: TopLayout, _ lit: String?) -> some View {
+        let on = lit == a.id, five = k < TopOrder.top, stuck = r?.stuck == true, shape = RoundedRectangle(cornerRadius: five ? 10 : 9, style: .continuous), color = TopPalette.color(r?.slot, stuck: stuck)
+        let value = s == .cpu ? Fmt.cpu(a.cpu) : TopWords.size(a.memory), ink = stuck ? PK.hex(0xffc899) : five ? S.ink : S.ink2
+        return Button { picked = picked == a.id ? nil : a.id } label: {
+            HStack(spacing: 10) {
+                TopIcon(a, color: color, size: five ? 28 : 20).frame(width: 28)
+                HStack(spacing: 8) {
+                    Text(verbatim: a.name).fontWeight(five ? .medium : .regular).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(value).fontWeight(.semibold).monospacedDigit().fixedSize()
+                }
+                // The bar of the top five is below, on the stage.
+                .frame(height: five ? 29 : nil, alignment: .top)
             }
-            .font(.system(size: 13)).lineLimit(1).foregroundStyle(r.stuck ? PK.hex(0xffc899) : S.ink)
-            .padding(.leading, 1).padding(.trailing, 9).frame(width: l.width - 2 * l.list, height: 32)
+            .font(.system(size: 13)).lineLimit(1).foregroundStyle(ink).padding(.horizontal, 8).frame(width: l.listWide, height: l.rowHigh(k))
             .background(on ? PK.hex(0x75ffe4).opacity(0.12) : .clear, in: shape).overlay(shape.strokeBorder(PK.hex(0x75ffe4).opacity(on ? 0.4 : 0))).contentShape(shape)
         }
-        .buttonStyle(TopRowLook()).opacity(lit != nil && !on ? 0.45 : 1).animation(.easeOut(duration: 0.18), value: lit)
+        .buttonStyle(TopRowLook()).opacity(lit != nil && !on ? 0.24 : 1).animation(.easeOut(duration: 0.18), value: lit)
         .accessibilityElement(children: .ignore).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
-        .accessibilityLabel("\(r.app.name): \(cpu) of one core, \(memory)\(r.stuck ? ", seems stuck" : "")").accessibilityHint("Shows its parts").accessibilityAction { picked = on ? nil : r.id }
+        .accessibilityLabel("\(a.name): \(value)\(s == .cpu ? " of one core" : "")\(stuck ? ", seems stuck" : "")").accessibilityHint("Shows its parts").accessibilityAction { picked = picked == a.id ? nil : a.id }
     }
-    private func dot(_ c: Color) -> some View { Circle().fill(c).frame(width: 9, height: 9).overlay(Circle().strokeBorder(.white.opacity(0.18)).padding(-1)) }
 
-    private func rest(_ name: String, _ cpu: String, _ memory: String, _ color: Color, _ l: TopLayout, _ lit: String?) -> some View {
-        HStack(spacing: l.small ? 7 : 9) {
-            Text(cpu).fontWeight(.semibold).minimumScaleFactor(0.75).frame(width: 43, alignment: .trailing)
-            dot(color).frame(width: l.small ? 8 : 24)
-            Text(name).frame(maxWidth: .infinity, alignment: .leading); Text(memory).fontWeight(.medium).fixedSize()
+    private func rest(_ name: String, _ value: String, _ color: Color, _ l: TopLayout, _ lit: String?) -> some View {
+        HStack(spacing: 10) {
+            Circle().fill(color).frame(width: 10, height: 10).overlay(Circle().strokeBorder(.white.opacity(0.18)).padding(-1)).frame(width: 28)
+            Text(name).frame(maxWidth: .infinity, alignment: .leading); Text(value).fontWeight(.semibold).fixedSize()
         }
-        .font(.system(size: 13)).monospacedDigit().lineLimit(1).foregroundStyle(PK.hex(0x8fa6bd)).padding(.leading, 1).padding(.trailing, 9).frame(width: l.width - 2 * l.list, height: 32)
-        .opacity(lit == nil ? 1 : 0.45).allowsHitTesting(false).accessibilityElement(children: .combine)
+        .font(.system(size: 13)).monospacedDigit().lineLimit(1).foregroundStyle(PK.hex(0x8fa6bd)).padding(.horizontal, 8).frame(width: l.listWide, height: l.low)
+        .opacity(lit == nil ? 1 : 0.24).animation(.easeOut(duration: 0.18), value: lit).allowsHitTesting(false).accessibilityElement(children: .combine)
     }
 }
 
 private struct TopRowLook: ButtonStyle {
-    @State private var over = false
-    func makeBody(configuration c: Configuration) -> some View {
-        c.label.background(PK.hex(0x75ffe4).opacity(c.isPressed ? 0.1 : over ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 9, style: .continuous)).onHover { over = $0 }
-    }
+    func makeBody(configuration c: Configuration) -> some View { c.label.background(PK.hex(0x75ffe4).opacity(c.isPressed ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 10, style: .continuous)) }
 }
 
 /// The dark band every state of Top now sits in, with the answer at the top.
 struct TopFrame<Buttons: View, Content: View>: View {
+    /// The answer and the edges, around what is on the stage.
+    static var over: CGFloat { 76 }
     var verdict: TopWords.Verdict, icon: String?
     @ViewBuilder var buttons: Buttons
     @ViewBuilder var content: Content
@@ -399,7 +442,7 @@ struct TopFrame<Buttons: View, Content: View>: View {
                         .overlay(tile.strokeBorder(PK.hex(warn ? 0xffb574 : 0x75ffe4).opacity(warn ? 0.4 : 0.33)))
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(verbatim: verdict.title).font(.system(size: 20, weight: .semibold)).kerning(-0.5).foregroundStyle(AIStage.ink).accessibilityAddTraits(.isHeader)
+                    Text(verbatim: verdict.title).font(.system(size: 20, weight: .semibold)).kerning(-0.5).foregroundStyle(warn ? PK.hex(0xffc899) : AIStage.ink).accessibilityAddTraits(.isHeader)
                     Text(verdict.text).font(.system(size: 13)).foregroundStyle(AIStage.ink2)
                     if Buttons.self != EmptyView.self { HStack(spacing: 8) { buttons }.padding(.top, 9).environment(\.colorScheme, .dark) }
                 }
@@ -423,13 +466,22 @@ extension View {
 
 /// The first second, and when macOS does not answer.
 struct TopWaiting: View {
-    let width: CGFloat
+    let width: CGFloat, space: CGFloat
     var body: some View {
-        let l = TopLayout(width: width, rows: 8), x = (width - l.width) / 2 + l.list + 18, most = l.width - 2 * l.list - 24
-        TopFrame(verdict: .init(title: "Reading what is running", text: "This takes a second or two."), icon: nil) { EmptyView() } content: {
+        let l = TopLayout(width: width, space: space)
+        TopFrame(verdict: .init(title: "Reading what is running", text: "This takes a second or two.")) { EmptyView() } content: {
             ZStack(alignment: .topLeading) {
                 TopStageDrawing(picture: TopPicture(waiting: l)).frame(width: width, height: l.height)
-                ForEach(Array([190, 214, 160, 200, 150, 180].enumerated()), id: \.offset) { k, w in Capsule().fill(PK.hex(0x1d2a39)).frame(width: min(CGFloat(w), most), height: 11).offset(x: x, y: l.middle - 106 + CGFloat(k) * 36) }
+                ForEach(TopFacts.Side.allCases, id: \.self) { s in
+                    ForEach(Array([0.92, 0.78, 0.6, 0.7, 0.46].enumerated()), id: \.offset) { k, w in
+                        let b = l.bar(k, s)
+                        ZStack(alignment: .topLeading) {
+                            RoundedRectangle(cornerRadius: 7, style: .continuous).fill(PK.hex(0x1d2a39)).frame(width: 28, height: 28)
+                            Capsule().fill(PK.hex(0x1d2a39)).frame(width: b.width * w, height: 9).offset(x: 38, y: 4); Capsule().fill(.white.opacity(0.05)).frame(width: b.width, height: 7).offset(x: 38, y: 22)
+                        }
+                        .offset(x: b.minX - 38 + (width - l.width) / 2, y: b.minY - 22)
+                    }
+                }
             }
         }
         .accessibilityElement(children: .ignore).accessibilityLabel("Reading what is running. This takes a second or two.")
@@ -437,7 +489,7 @@ struct TopWaiting: View {
 }
 
 struct TopFailed: View {
-    let again: () -> Void
+    let width: CGFloat, space: CGFloat, again: () -> Void
     var body: some View {
         VStack(spacing: 10) {
             PKIcon("exclamationmark.triangle", size: 22).foregroundStyle(PK.hex(0xffc899)).frame(width: 46, height: 46).background(PK.hex(0x3a281c), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
@@ -445,6 +497,6 @@ struct TopFailed: View {
             Text("macOS did not answer. Pulse tries again every few seconds.").foregroundStyle(AIStage.ink2)
             Button("Try again", action: again).buttonStyle(.pkMain).environment(\.colorScheme, .dark)
         }
-        .font(.system(size: 13)).multilineTextAlignment(.center).padding(22).frame(maxWidth: .infinity, minHeight: 372).background(TopNight()).topLines()
+        .font(.system(size: 13)).multilineTextAlignment(.center).padding(22).frame(maxWidth: .infinity, minHeight: TopLayout(width: width, space: space).height + TopFrame<EmptyView, EmptyView>.over).background(TopNight()).topLines()
     }
 }

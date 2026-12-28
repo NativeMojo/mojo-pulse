@@ -6,8 +6,12 @@ import Foundation
 /// as in the signed-off drawings.
 @MainActor enum TopSamples {
     struct App { let name: String; var cpu: Double, gb: Double, slot: Int, count: Int }
-    static let apps = [App(name: "Zoom", cpu: 142, gb: 1.1, slot: 0, count: 5), App(name: "Google Chrome", cpu: 96, gb: 5.4, slot: 1, count: 24), App(name: "Claude", cpu: 61, gb: 3.2, slot: 2, count: 9),
+    static let apps = [App(name: "Zoom", cpu: 142, gb: 1.9, slot: 0, count: 5), App(name: "Google Chrome", cpu: 96, gb: 5.4, slot: 1, count: 24), App(name: "Claude", cpu: 61, gb: 3.2, slot: 2, count: 9),
                        App(name: "Xcode", cpu: 38, gb: 6.1, slot: 4, count: 7), App(name: "Music", cpu: 9, gb: 0.4, slot: 5, count: 2), App(name: "Slack", cpu: 3, gb: 1.6, slot: 3, count: 6)]
+    /// Smaller ones, for a high window.
+    static let small: [(String, Double, Double)] = [("Spotlight", 8, 0.3), ("WindowServer", 7, 0.6), ("Mail", 2.2, 0.9), ("Safari", 2, 0.8), ("Messages", 1.8, 0.3), ("Finder", 1.2, 0.2), ("Calendar", 1, 0.1), ("Dock", 0.9, 0.05), ("Photos", 0.8, 0.5), ("Reminders", 0.4, 0.04), ("Notes", 0.3, 0.2)]
+    /// The app the pointer is on.
+    static var over: String?
     static let stuck = App(name: "Photo Helper", cpu: 99, gb: 0.7, slot: 6, count: 1)
     static var on = false, hours: (rows: [AppHour], now: Date)?
     static func id(_ n: String) -> String { "/Sample/\(n).app" }
@@ -15,23 +19,31 @@ import Foundation
 
     static func snapshot(_ list: [App]) -> ProcessSnapshot {
         var s = ProcessSnapshot.empty; s.sampled = true; s.sampledAt = Date(); s.count = 1027
-        s.apps = list.enumerated().map { i, a in AppUse(id: id(a.name), name: a.name, path: id(a.name) + "/Contents/MacOS/\(a.name)", cpu: a.cpu, memory: bytes(a.gb), count: a.count, roots: [900_000 + i]) } + [("mds", 14, 3.0), ("WindowServer", 10, 2.0)].enumerated().map { i, a in AppUse(id: "/sample/\(a.0)", name: a.0, path: "/sample/\(a.0)", cpu: 0.4, memory: 1000, count: 1, roots: [910_000 + i]) }
-        s.totalCPUPercent = list.reduce(24) { $0 + $1.cpu }
+        s.apps = list.enumerated().map { i, a in AppUse(id: id(a.name), name: a.name, path: id(a.name) + "/Contents/MacOS/\(a.name)", cpu: a.cpu, memory: bytes(a.gb), count: a.count, roots: [900_000 + i]) } + small.enumerated().map { i, a in AppUse(id: id(a.0), name: a.0, path: id(a.0) + "/Contents/MacOS/\(a.0)", cpu: a.1, memory: bytes(a.2), count: 1, roots: [910_000 + i]) }
+        s.totalCPUPercent = list.reduce(29) { $0 + $1.cpu }
         return s
     }
 
     static func apply(_ state: String, _ router: PulseRouter, _ s: PulseServices) {
-        on = false; hours = nil
+        on = false; hours = nil; over = nil
         switch state {
         case "wait": s.top.preview(colors: [:]); s.processes.preview(.empty); return
         case "fail": s.top.preview(colors: [:]); s.processes.preview(.empty, failed: true); return
         default: break
         }
-        let list = state == "stuck" ? [stuck] + apps.dropFirst() : apps
+        var list = state == "stuck" ? [stuck] + apps.dropFirst() : apps, used = 32.0, pressure = MemoryPressure.normal, swap = 0.0
+        switch state {
+        case "tight", "short": for (n, gb) in [("Xcode", 24.6), ("Google Chrome", 12.8), ("Claude", 5.9), ("Slack", 2.4)] { list[list.firstIndex { $0.name == n }!].gb = gb }; used = 59; pressure = state == "tight" ? .warn : .critical; swap = 6.6
+        case "flat": for (n, cpu) in [("Xcode", 1410.0), ("Zoom", 22)] { list[list.firstIndex { $0.name == n }!].cpu = cpu }
+        case "quiet": for (n, cpu) in [("Google Chrome", 4.6), ("Claude", 3), ("Slack", 2.8), ("Xcode", 2), ("Music", 1), ("Zoom", 0)] { list[list.firstIndex { $0.name == n }!].cpu = cpu }
+        case "over": over = id("Google Chrome")
+        default: break
+        }
         on = true; s.top.preview(colors: Dictionary(uniqueKeysWithValues: (apps + [stuck]).map { (id($0.name), $0.slot) }))
-        let used = 32.0
-        s.top.fake = (TopFacts.Mac(used: bytes(used), total: bytes(64), cores: 18, apps: 12), state == "stuck" ? [Incident(category: .cpu, severity: .watch, detectorID: "cpu.runaway", templateKey: "cpu.runaway", context: ["name": stuck.name, "pct": "99", "appPath": id(stuck.name) + "/Contents/MacOS/\(stuck.name)", "launch": "standalone"], signature: "cpu:runaway:\(stuck.name)", startedAt: Date().addingTimeInterval(-14 * 60 - 20))] : [])
-        s.processes.preview(snapshot(Array(list)))
+        s.top.fake = (TopFacts.Mac(used: bytes(used), total: bytes(64), pressure: pressure, swap: bytes(swap), cores: 18, apps: 12), state == "stuck" ? [Incident(category: .cpu, severity: .watch, detectorID: "cpu.runaway", templateKey: "cpu.runaway", context: ["name": stuck.name, "pct": "99", "appPath": id(stuck.name) + "/Contents/MacOS/\(stuck.name)", "launch": "standalone"], signature: "cpu:runaway:\(stuck.name)", startedAt: Date().addingTimeInterval(-14 * 60 - 20))] : [])
+        var shot = snapshot(Array(list))
+        if state == "quiet" { shot.apps = shot.apps.map { var a = $0; if small.contains(where: { $0.0 == a.name }) { a.cpu /= 10 }; return a }; shot.totalCPUPercent = 21 }
+        s.processes.preview(shot)
         if state == "app" { router.top.app = id("Google Chrome") }
         if state.hasPrefix("earlier") { router.top.tab = .earlier; hours = state == "earlier.none" ? ([], Date()) : week() }
     }

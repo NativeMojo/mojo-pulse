@@ -25,10 +25,10 @@ struct TopNowPage: View {
             PinButton(kind: .processes, pins: s.pins)
         } content: {
             GeometryReader { g in ScrollViewReader { reader in
-                let width = g.size.width
+                let width = g.size.width, space = g.size.height - TopFrame<EmptyView, EmptyView>.over - 46 - (f?.stuck == nil ? 0 : 37)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        if let f { TopStage(facts: f, width: width, picked: $router.top.app) { quitting = stuck(f) } } else if top.failed { TopFailed { top.again() } } else { TopWaiting(width: width) }
+                        if let f { TopStage(facts: f, width: width, space: space, picked: $router.top.app) { quitting = stuck(f) } } else if top.failed { TopFailed(width: width, space: space) { top.again() } } else { TopWaiting(width: width, space: space) }
                         if let app {
                             TopPartsCard(app: app, color: color(app, f), model: parts, details: { router.open(.processes) { $0.inspect = app.asProcInfo } }, quit: TopQuit.can(app) ? { quitting = app.asProcInfo } : nil) { router.top.app = nil }
                                 .padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 20).id("parts")
