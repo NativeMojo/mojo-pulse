@@ -191,15 +191,38 @@
   <p class="more"><a href="/tools/devices-on-network/">Who is on your Wi‑Fi</a> <a href="/tools/bluetooth-sonar/">What is near you</a></p>
 </section>
 
+<section class="part" id="apps">
+  <div class="intro">
+    <h2>Apps change. Pulse notices.</h2>
+    <div>
+      <p>An app you trusted last year has updated itself many times since. Pulse remembers who made each of your apps and what it could do, and compares after every update.</p>
+      <p>The dot turns yellow if another maker signs an app you have, or if an update brings a hidden file and a new ability together. One new thing alone is normal, so Pulse only lists it.</p>
+    </div>
+  </div>
+  <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/app-hidden-phone.webp" width="900" height="1299"><img src="/assets/m/app-hidden.webp" width="1680" height="1170" loading="lazy" alt="The page of an app called Nimbus: this update brought something hidden. Version 4.1 has a scrambled file, and its code can now read the serial number of the Mac. A line shows its four versions."></picture></div>
+  <div class="pair even">
+    <figure>
+      <picture><source media="(max-width: 820px)" srcset="/assets/m/app-updates-phone.webp" width="900" height="1260"><img src="/assets/m/app-updates-near.webp" width="1400" height="975" loading="lazy" alt="After updates: 2 updates to look at. A line of the past two weeks with an icon for each update. Quick Note has another maker, Nimbus brought a scrambled file."></picture>
+      <figcaption><h3>What did that update change?</h3><p>Every update of the past two weeks in one picture, with what was new in each.</p></figcaption>
+    </figure>
+    <figure>
+      <picture><source media="(max-width: 820px)" srcset="/assets/m/app-fake-phone.webp" width="900" height="902"><img src="/assets/m/app-fake-near.webp" width="1400" height="975" loading="lazy" alt="This is not the real ChatGPT. It uses the name, but OpenAI did not sign it. Buttons to quit it and to show it in Finder."></picture>
+      <figcaption><h3>Is it the real one?</h3><p>If an app calls itself ChatGPT, Claude or another well‑known name, but that company did not sign it, Pulse tells you.</p></figcaption>
+    </figure>
+  </div>
+  <p class="under">Pulse reads what an app’s code can do. It cannot promise that an app is safe.</p>
+  <p class="more"><a href="/tools/app-check/">What App Check shows</a></p>
+</section>
+
 <section class="part" id="mac">
   <div class="intro">
     <h2>Slow Mac? See which app it is.</h2>
     <div>
-      <p>One picture shows which apps are using your processor and your memory right now. If an app looks stuck, Pulse says so and lets you quit it.</p>
-      <p>Click any app to see its parts and who made it.</p>
+      <p>One list for the processor and one for memory, each app in the color of its slice. If an app looks stuck, Pulse says so and lets you quit it.</p>
+      <p>Point at an app to find it in both. Click it to see its parts.</p>
     </div>
   </div>
-  <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/top-stuck-phone.webp" width="900" height="652"><img src="/assets/m/top-stuck.webp" width="1680" height="1170" loading="lazy" alt="The Processes page: Photo Helper seems stuck. It has kept one core busy for 14 minutes. Two rings show which apps use the processor and the memory."></picture></div>
+  <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/top-stuck-phone.webp" width="900" height="1196"><img src="/assets/m/top-stuck.webp" width="1680" height="1170" loading="lazy" alt="The Processes page: Photo Helper seems stuck. It has kept one core busy for 14 minutes. Beside each ring is a list: the apps that use the most processor, and the apps that use the most memory."></picture></div>
   <div class="pair wideright">
     <figure>
       <div class="frame tall"><video class="film" src="/assets/m/pin.mp4" poster="/assets/m/pin.webp" muted loop playsinline preload="none" aria-label="Two small widgets on a Mac’s screen: Top processes and Top network. Top network becomes a thin strip. Then Top processes turns yellow: Photo Helper seems stuck."></video></div>
@@ -224,7 +247,7 @@
     <div class="frame free"><picture><source media="(max-width: 820px)" srcset="/assets/m/alert-fake-phone.webp" width="900" height="838"><img src="/assets/m/alert-fake.webp" width="1600" height="1242" loading="lazy" alt="An alert: A fake app is running. Do this now: quit it, then move it to the Trash. Why Pulse is sure: Google did not sign it, it runs from Downloads, and this Mac has never run it before today."></picture></div>
     <dl>
       <div><dt>AI</dt><dd>An AI sends a lot to a new address</dd><dd>An AI gets a new tool, or control of your screen</dd></div>
-      <div><dt>Security</dt><dd>An app pretends to be another app</dd><dd>macOS finds malware</dd><dd>Something new starts when you log in</dd><dd>An app opens your Mac to the network</dd><dd>Disk encryption, firewall or another protection is off</dd></div>
+      <div><dt>Security</dt><dd>An app pretends to be another app</dd><dd>Another maker signs an app you have</dd><dd>An update brings something hidden</dd><dd>macOS finds malware</dd><dd>Something new starts when you log in</dd><dd>An app opens your Mac to the network</dd><dd>Disk encryption, firewall or another protection is off</dd></div>
       <div><dt>Network</dt><dd>The Wi‑Fi you joined isn’t safe</dd><dd>Another device poses as your router</dd><dd>An unknown device joins your network</dd><dd>Your internet drops or gets worse than usual</dd></div>
       <div><dt>Around you</dt><dd>A stranger opens your shared files or your screen</dd><dd>A tracker travels with you</dd><dd>A new keyboard is paired with your Mac</dd><dd>A device you flagged comes back</dd></div>
       <div><dt>This Mac</dt><dd>An app keeps crashing or runs away with your CPU</dd><dd>Memory or disk space runs out</dd><dd>The battery drains while plugged in</dd><dd>The Mac slows down because it is hot</dd><dd>A disk starts to fail</dd></div>
@@ -241,7 +264,7 @@
     <figure><a href="/tools/battery-health/"><picture><source media="(max-width: 820px)" srcset="/assets/m/battery-phone.webp" width="900" height="930"><img src="/assets/m/battery.webp" width="1680" height="1170" loading="lazy" alt="Battery page"></picture><figcaption><h3>Battery</h3><p>Is the charger keeping up? See what comes in and what gets used.</p></figcaption></a></figure>
     <figure><a href="/tools/disk-usage/"><picture><source media="(max-width: 820px)" srcset="/assets/m/disk-phone.webp" width="900" height="930"><img src="/assets/m/disk.webp" width="1680" height="1170" loading="lazy" alt="Disk page"></picture><figcaption><h3>Disk</h3><p>What takes up the space. Click into a folder and find it.</p></figcaption></a></figure>
     <figure><a href="/tools/thermal/"><picture><source media="(max-width: 820px)" srcset="/assets/m/thermal-phone.webp" width="900" height="930"><img src="/assets/m/thermal.webp" width="1680" height="1170" loading="lazy" alt="Thermal page"></picture><figcaption><h3>Thermal</h3><p>Real temperatures, fan speeds and where the heat comes from.</p></figcaption></a></figure>
-    <figure><a href="/tools/app-check/"><picture><source media="(max-width: 820px)" srcset="/assets/m/app-check-phone.webp" width="900" height="930"><img src="/assets/m/app-check.webp" width="1680" height="1170" loading="lazy" alt="App Check page"></picture><figcaption><h3>App Check</h3><p>Drop in an app before you open it. See who made it and what it can ask for.</p></figcaption></a></figure>
+    <figure><a href="/tools/app-check/"><picture><source media="(max-width: 820px)" srcset="/assets/m/app-check-phone.webp" width="900" height="1486"><img src="/assets/m/app-check.webp" width="1680" height="1170" loading="lazy" alt="App Check, Your apps: 59 apps with who signed each one, what its code can use and when it was last updated. Two are marked to look at."></picture><figcaption><h3>App Check</h3><p>Who made each of your apps, and what an update changed. Or drop one in before you open it.</p></figcaption></a></figure>
     <figure><a href="/tools/security/"><picture><source media="(max-width: 820px)" srcset="/assets/m/security-phone.webp" width="900" height="816"><img src="/assets/m/security.webp" width="1680" height="1170" loading="lazy" alt="Security page: well protected, with one gap. The firewall is off."></picture><figcaption><h3>Security</h3><p>Is this Mac safe? Thirteen protections in four layers, and any gap in plain sight.</p></figcaption></a></figure>
   </div>
   <ul class="tools">

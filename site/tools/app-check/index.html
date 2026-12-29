@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Is this Mac app safe to open? · Mojo Pulse</title>
-<meta name="description" content="Drop an app, installer or disk image into Pulse before you open it. See who made it, whether Apple checked it and what it can ask for. Free for Mac.">
+<title>Who made your Mac apps, and what did the update change? · Mojo Pulse</title>
+<meta name="description" content="See who made every app on your Mac, what its code can do and what each update changed. Or drop in a download before you open it. Free for Mac.">
 <link rel="canonical" href="https://mojopulse.io/tools/app-check/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/icon-512.png">
@@ -12,8 +12,8 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Mojo Pulse">
 <meta property="og:url" content="https://mojopulse.io/tools/app-check/">
-<meta property="og:title" content="Is this Mac app safe to open? · Mojo Pulse">
-<meta property="og:description" content="Drop an app, installer or disk image into Pulse before you open it. See who made it, whether Apple checked it and what it can ask for. Free for Mac.">
+<meta property="og:title" content="Who made your Mac apps, and what did the update change? · Mojo Pulse">
+<meta property="og:description" content="See who made every app on your Mac, what its code can do and what each update changed. Or drop in a download before you open it. Free for Mac.">
 <meta property="og:image" content="https://mojopulse.io/assets/share.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -39,13 +39,56 @@
 
 <main>
 <section class="toolhead">
-  <h1>Not sure about that download?</h1>
-  <p class="lead">Drop it into App Check before you open it. Pulse reads who made it, whether Apple checked it and what it can ask for.</p>
+  <h1>Who made your apps, and did they change?</h1>
+  <p class="lead">Pulse reads every app on your Mac: who signed it, what its code can do and what each update changed. You can also drop in a download before you open it.</p>
 </section>
 
 <section class="part">
-  <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/app-check-phone.webp" width="900" height="930"><img src="/assets/m/app-check.webp" width="1680" height="1170" alt="App Check on Notely.app: be careful with this app. It is signed by its maker, but Apple has not checked it."></picture></div>
+  <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/app-check-phone.webp" width="900" height="1486"><img src="/assets/m/app-check.webp" width="1680" height="1170" alt="App Check, Your apps: 59 apps with who signed each one, what its code can use and when it was last updated. Two are marked to look at."></picture></div>
   <p class="under">This is the real app. The data is made up.</p>
+</section>
+
+<section class="part" id="warns">
+  <h2>When the dot turns yellow</h2>
+  <ol class="steps">
+    <li><h3>Another maker signs it</h3><p>Apps get sold, and sometimes stolen. You see who signed it before and who does now.</p></li>
+    <li><h3>An update brings something hidden</h3><p>A scrambled file nobody can read, together with something new the app can do.</p></li>
+    <li><h3>A stranger’s app can watch you</h3><p>A new app made by a private person, with code that can watch your keyboard or your screen.</p></li>
+  </ol>
+  <div class="pair even">
+    <figure>
+      <picture><source media="(max-width: 820px)" srcset="/assets/m/app-maker-phone.webp" width="900" height="1059"><img src="/assets/m/app-maker-near.webp" width="1400" height="975" loading="lazy" alt="Quick Note has a new maker. Brightside Software signed it until version 3.1. Now a person signs it, and it can see the screen."></picture>
+      <figcaption><h3>Then you decide</h3><p>Pulse says what it often means and what you can do. If it is fine for you, say so once.</p></figcaption>
+    </figure>
+    <figure>
+      <picture><source media="(max-width: 820px)" srcset="/assets/m/app-hidden-phone.webp" width="900" height="1299"><img src="/assets/m/app-hidden-near.webp" width="1400" height="975" loading="lazy" alt="The page of an app called Nimbus: this update brought something hidden. Version 4.1 has a scrambled file, and its code can now read the serial number of the Mac. A line shows its four versions."></picture>
+      <figcaption><h3>Compared with the version before</h3><p>What is new, what stayed the same, and every version since Pulse first saw the app.</p></figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="part" id="updates">
+  <div class="intro">
+    <h2>What did that update change?</h2>
+    <div><p>Most updates change nothing you need to know. One new thing alone is normal, so Pulse only writes it down.</p><p>It starts with the first time it reads your apps. What happened before that, it cannot know.</p></div>
+  </div>
+  <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/app-updates-phone.webp" width="900" height="1260"><img src="/assets/m/app-updates.webp" width="1680" height="1170" loading="lazy" alt="After updates: 2 updates to look at. A line of the past two weeks with an icon for each update. Quick Note has another maker, Nimbus brought a scrambled file."></picture></div>
+</section>
+
+<section class="part" id="fake">
+  <div class="intro">
+    <h2>Is it the real one?</h2>
+    <div><p>Copies of well‑known apps come from ads and search results. If an app calls itself ChatGPT, Claude or Google Chrome, but that company did not sign it, Pulse says so in red.</p></div>
+  </div>
+  <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/app-fake-phone.webp" width="900" height="902"><img src="/assets/m/app-fake.webp" width="1680" height="1170" loading="lazy" alt="This is not the real ChatGPT. It uses the name, but OpenAI did not sign it. Buttons to quit it and to show it in Finder."></picture></div>
+</section>
+
+<section class="part" id="file">
+  <div class="intro">
+    <h2>Not sure about that download?</h2>
+    <div><p>Drop it into App Check before you open it. Pulse reads who made it, whether Apple checked it and what it can ask for.</p></div>
+  </div>
+  <div class="frame"><picture><source media="(max-width: 820px)" srcset="/assets/m/app-file-phone.webp" width="900" height="754"><img src="/assets/m/app-file.webp" width="1680" height="1170" loading="lazy" alt="App Check on Notely.app: be careful with this app. It is signed by its maker, but Apple has not checked it."></picture></div>
 </section>
 
 <section class="part">
@@ -59,8 +102,8 @@
 
 <section class="part">
   <div class="intro">
-    <h2>It never opens the file.</h2>
-    <div><p>Pulse only reads it, and it stays on your Mac. For App Store apps, Pulse asks Apple who the seller is.</p><p>It works with apps, installers, disk images and single files. When something new lands in Downloads, Pulse offers to check it. You can turn that off.</p></div>
+    <h2>It reads, and never runs anything.</h2>
+    <div><p>Everything Pulse reads in your apps stays on your Mac. For App Store apps you check, Pulse asks Apple who the seller is.</p><p>It sees what an app’s code can do, not whether macOS allowed it. And it cannot promise that an app is safe.</p><p>It works with apps, installers, disk images and single files. When something new lands in Downloads, Pulse offers to check it. You can turn that off.</p></div>
   </div>
 </section>
 
