@@ -12,11 +12,13 @@ struct AIActivityPage: View {
     @State private var quitting: AIQuit?
     @State private var couldNotQuit: String?
     @State private var projects = ProjectNames()
+    /// How far an open pop-up reaches below the map.
+    @State private var below: CGFloat = 0
 
     init(s: PulseServices) {
         self.s = s; ai = s.ai
         #if DEBUG
-        _picked = State(initialValue: AIPreview.pick)
+        _picked = State(initialValue: AIPreview.pick); _minute = State(initialValue: AIPreview.back.map { FlowWatcher.minute(Date()) - $0 })
         #endif
     }
 
@@ -35,6 +37,7 @@ struct AIActivityPage: View {
         .alert("Could not quit \(couldNotQuit ?? "it")", isPresented: Binding { couldNotQuit != nil } set: { if !$0 { couldNotQuit = nil } }) { Button("OK", role: .cancel) {} } message: { Text("It may have finished already, or it belongs to macOS or to another user.") }
         #if DEBUG
         .onChange(of: AIPreview.pick, initial: true) { _, p in if let p { picked = p } }
+        .onChange(of: AIPreview.back, initial: true) { _, b in minute = b.map { FlowWatcher.minute(Date()) - $0 } }
         #endif
     }
 
@@ -110,36 +113,41 @@ struct AIActivityPage: View {
         if let snap = ai.snapshot {
             if snap.engines.isEmpty {
                 PKPage("AI activity", "Watching for AI tools", art: art, tabs: tabs) { PKEmpty("flow", "No AI tools on this Mac", "When Claude, ChatGPT, Gemini, Grok or a local model shows up, you will see it here.") { Button("Check again") { ai.tryAgain() }.buttonStyle(.pk) } }
-            } else { GeometryReader { g in map(snap, max(560, g.size.width)) } }
+            } else { GeometryReader { g in map(snap, max(540, g.size.width)) } }
         } else {
-            PKPage("AI activity", "Checking for the first time", art: art, flush: true, tabs: tabs) { GeometryReader { g in AIMapView(map: AIMapLayout(size: CGSize(width: max(560, g.size.width), height: AIStage.size.height)), mode: .looking, picked: .constant(nil)) { _ in EmptyView() }} }
+            PKPage("AI activity", "Checking for the first time", art: art, flush: true, tabs: tabs) { GeometryReader { g in AIMapView(map: AIMapLayout(size: CGSize(width: max(540, g.size.width), height: AIStage.size.height)), mode: .looking, picked: .constant(nil)) { _ in EmptyView() }} }
         }
     }
 
     /// Laid out for the room there is, so it follows the window both ways.
     private func map(_ snap: Snapshot, _ width: CGFloat) -> some View {
-        let blind = snap.watchedSince == nil, odd = ai.oddities.first, online = Set(snap.lines.map(\.engine)).count, plain = context(snap)
-        let map = AIMapLayout.make(snap, oddities: ai.oddities, model: ai.localModel?.name, modelNote: ai.localModel.map { "\(Fmt.bytes($0.memory)) memory" } ?? "", allowed: plain.allowedPorts, lastOnline: ai.lastOnline, width: width), c = context(snap, folded: map.folded)
+        let blind = snap.watchedSince == nil, odd = ai.oddities.first, plain = context(snap), whole = ai.withKept(snap), hour = AIFacts.hourLabel(since: snap.watchedSince)
+        let map = AIMapLayout.make(whole, oddities: ai.oddities, busy: ai.busy, model: ai.localModel?.name, modelMemory: ai.localModel.map { Fmt.bytes($0.memory) } ?? "", allowed: plain.allowedPorts, lastOnline: ai.lastOnline, minute: blind ? nil : minute, width: width), c = context(whole, folded: map.folded)
         let review = review(snap)
-        let sub = blind ? "Connections are unknown right now" : review > 0 ? "\(review) \(review == 1 ? "thing" : "things") to review" : "\(online) of \(snap.engines.count) AI tools \(online == 1 ? "is" : "are") using the internet. Nothing unusual."
+        let sub = blind ? "Connections are unknown right now" : review > 0 ? "\(review) \(review == 1 ? "thing" : "things") to review" : AIFacts.headline(snap.engines, busy: ai.busy.contains)
         return PKPage("AI activity", sub, art: art, flush: true, tabs: tabs) {
             ScrollView {
                 VStack(spacing: 0) {
                     if blind {
                         PKBanner(.watch, "icloud.slash", "Pulse can’t read connections right now", "Processes are still being watched." + (lastGood.map { " The last good reading was at \($0.formatted(date: .omitted, time: .shortened))." } ?? "")) { Button("Try again") { ai.tryAgain() }.buttonStyle(.pk) }.padding(.horizontal, 22).padding(.vertical, 14)
                     } else if let odd {
-                        PKBanner(.watch, "flow", AIFacts.title(odd), AIFacts.text(odd)) { Button("See details") { minute = nil; picked = .place(odd.place) }.buttonStyle(.pkMain) }.padding(.horizontal, 22).padding(.vertical, 14)
+                        PKBanner(.watch, "flow", AIFacts.title(odd), AIFacts.text(odd)) { Button("See details") { minute = nil; pick(.place(odd.place)) }.buttonStyle(.pkMain) }.padding(.horizontal, 22).padding(.vertical, 14)
                     }
                     AITotalsStrip(engines: snap.engines, system: s.system)
-                    AIMapView(map: map, mode: blind ? .blind : .normal, minute: minute, picked: Binding { picked } set: { pick($0) }) { p in
+                    AIMapView(map: map, mode: blind ? .blind : .normal, minute: blind ? nil : minute, hour: hour.prefix(1).lowercased() + hour.dropFirst(), picked: Binding { picked } set: { pick($0) }, below: $below) { p in
                         if let d = c.detail(p) { AIPopup(detail: d, width: map.node(p)?.kind == .place || p == .morePlaces || p == .ports ? 344 : 340, close: { picked = nil }, act: act) }
                     }
-                    if !blind { AIRewindBar(lines: snap.lines, minute: $minute) }
+                    // A tall pop-up on a short map lies over what is below.
+                    .zIndex(1)
+                    VStack(spacing: 0) {
+                    if !blind { AIRewindBar(lines: snap.lines, minute: $minute, hour: hour) }
                     VStack(spacing: 18) {
-                        PKSection("AI on this Mac", note: "Click anything on the map to see more") { table(snap, blind: blind, cores: c.cores, small: width < 720) }
+                        PKSection("AI on this Mac", note: "Click anything on the map to see more", beside: true) { table(snap, blind: blind, cores: c.cores, small: width < 720) }
                         if let odd { command(odd) }
                     }
                     .padding(.horizontal, 22).padding(.top, 16).padding(.bottom, 24)
+                    }
+                    .frame(minHeight: below, alignment: .top)
                 }
             }
         }
@@ -148,7 +156,7 @@ struct AIActivityPage: View {
     }
 
     /// Programs that did not fit on the map have no pop-up: they are in the list.
-    private func pick(_ p: AIPick?) { if case .rest(let id) = p { act(.processes(id, nil)) } else { picked = p } }
+    private func pick(_ p: AIPick?) { switch p { case .rest(let id), .others(let id): act(.processes(id, nil)); default: picked = p; if let p { ai.looked(at: p) } } }
 
     /// An address can get a name while its details are open, and a program can end.
     private func follow(_ map: AIMapLayout, _ c: AIContext) {
@@ -159,25 +167,29 @@ struct AIActivityPage: View {
     private var lastGood: Date? { if case .failed(let d) = ai.feed { return d }; return nil }
 
     private func table(_ snap: Snapshot, blind: Bool, cores: Int, small: Bool) -> some View {
-        // The smallest window has no room for the process count, which the map shows too.
+        // The smallest window has no room for the process count, which the map
+        // shows too, or for the plan, which is on the AI's own page.
         let hour = AIFacts.hourLabel(since: snap.watchedSince), columns = small
-            ? [PKColumn("AI", 17.5), PKColumn("Doing now", 22), PKColumn("CPU", 10, .trailing), PKColumn("Memory", 13, .trailing), PKColumn(hour, 20.5), PKColumn("Plan used", 17)]
-            : [PKColumn("AI", 13), PKColumn("Doing now", 24), PKColumn("Processes", 11, .trailing), PKColumn("CPU", 8.5, .trailing), PKColumn("Memory", 10, .trailing), PKColumn(hour, 18.5), PKColumn("Plan used", 15)]
+            ? [PKColumn("AI", 21), PKColumn("Doing now", 28.5), PKColumn("CPU", 11, .trailing), PKColumn("Memory", 16, .trailing), PKColumn(hour, 23.5)]
+            : [PKColumn("AI", 12), PKColumn("Doing now", 27), PKColumn("Processes", 10.5, .trailing), PKColumn("CPU", 7.5, .trailing), PKColumn("Memory", 9.5, .trailing), PKColumn(hour, 18.2), PKColumn("Plan used", 15.3)]
         return PKTable(columns) {
             ForEach(snap.engines) { e in
-                let b = snap.lines(of: e.id).reduce(Bytes()) { $0 + $1.total }, plan = AIFacts.plan(e.id, ai.access?.limits[e.id]), local = Engine.named(e.id)?.localModels == true
+                let lines = snap.lines(of: e.id), b = lines.reduce(Bytes()) { $0 + $1.total }, busy = ai.busy.contains(e.id), plan = AIFacts.plan(e.id, ai.access?.limits[e.id]), local = Engine.named(e.id)?.localModels == true
                 PKCells(columns, last: e.id == snap.engines.last?.id) {
-                    HStack(spacing: 9) { PKDot(e.running ? PK.green : PK.ink3.opacity(0.5)); Button(e.name) { act(.openAI(e.id)) }.buttonStyle(.plain).fontWeight(.semibold).foregroundStyle(PK.blue).lineLimit(1).minimumScaleFactor(0.8) }
-                    Text(AIFacts.doing(e, record: ai.records?[e.id], online: b.total > 0, model: ai.localModel?.name, lastUsed: ai.seen.first { $0.kind == .ai && $0.ai == e.id }?.last, project: projects.name)).lineLimit(2)
+                    HStack(spacing: 9) { AIStateDot(running: e.running, busy: busy); Button(e.name) { act(.openAI(e.id)) }.buttonStyle(.plain).fontWeight(.semibold).foregroundStyle(PK.blue).lineLimit(1).minimumScaleFactor(0.8) }
+                    Text(AIFacts.doing(e, busy: busy, record: ai.records?[e.id], online: AIBusy.rate(lines, upTo: snap.upTo) > AIBusy.bytes, model: ai.localModel?.name, lastUsed: ai.seen.first { $0.kind == .ai && $0.ai == e.id }?.last, project: projects.name)).fontWeight(busy ? .semibold : .regular).lineLimit(2)
                     if !small { Text(e.running ? "\(e.processes)" : "None").foregroundStyle(PK.ink2) }
                     Text(e.running ? AIFacts.share(e.cpu, cores: cores) : "None").foregroundStyle(PK.ink2).lineLimit(1).minimumScaleFactor(0.7)
                     Text(e.running ? Fmt.bytes(e.memory) : "None").foregroundStyle(PK.ink2).lineLimit(1).minimumScaleFactor(0.8)
-                    Text(!e.running && b.total == 0 ? "None" : blind ? "Unknown" : b.total == 0 ? (local ? "Stays on this Mac" : "None") : AIFacts.amounts(b)).foregroundStyle(PK.ink2).lineLimit(2)
-                    if ai.access == nil { Text("Checking").foregroundStyle(PK.ink2) } else { AIPlanView(plan: plan) }
+                    Text(!e.running && b.total == 0 ? "None" : blind ? "Unknown" : b.total == 0 ? (local ? "Stays on this Mac" : "None") : unbroken(b)).foregroundStyle(PK.ink2).lineLimit(2)
+                    if small { EmptyView() } else if ai.access == nil { Text("Checking").foregroundStyle(PK.ink2) } else { AIPlanView(plan: plan) }
                 }
             }
         }
     }
+
+    /// "49 MB out, 40 MB in", which only breaks after the comma.
+    private func unbroken(_ b: Bytes) -> String { AIFacts.amounts(b).split(separator: ", ").map { $0.replacingOccurrences(of: " ", with: "\u{a0}") }.joined(separator: ", ") }
 
     /// The command that started an odd program, when the AI's own record names it.
     @ViewBuilder private func command(_ o: AIOddity) -> some View {
@@ -453,6 +465,15 @@ final class ProjectNames {
     }
 }
 
+
+/// Busy is a full dot with a light around it, quiet an open one.
+struct AIStateDot: View {
+    let running: Bool, busy: Bool
+    var body: some View {
+        Group { if busy { Circle().fill(PK.green).background(Circle().fill(PK.green.opacity(0.28)).padding(-3)) } else if running { Circle().strokeBorder(PK.green, lineWidth: 2) } else { Circle().fill(PK.ink3.opacity(0.5)) } }
+            .frame(width: 8, height: 8).accessibilityHidden(true)
+    }
+}
 
 struct AIPlanView: View {
     let plan: AIFacts.Plan

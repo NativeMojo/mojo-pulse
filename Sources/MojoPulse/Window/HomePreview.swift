@@ -23,7 +23,7 @@ import SwiftUI
         case "flags", "flagsall": AlertPreviews.alerts("flags", router, s); reading = sample(s); model.listsAll = state == "flagsall"
         case "apps", "appsall": AlertPreviews.alerts("apps", router, s); reading = sample(s); model.listsAll = state == "appsall"
         case "around", "aroundall": AlertPreviews.alerts("around", router, s); reading = sample(s); model.listsAll = state == "aroundall"
-        case "clear", "checking", "plansnear", "plansout", "plansnone", "noai", "vpn", "vpnweb", "extras", "desktop", "tight", "wired", "long", "lost", "slow", "busy", "vpnsome", "vpnoff": AlertPreviews.alerts("empty", router, s); reading = sample(s)
+        case "clear", "checking", "plansnear", "plansout", "plansnone", "noai", "vpn", "vpnweb", "extras", "desktop", "tight", "wired", "long", "lost", "slow", "busy", "vpnsome", "vpnoff", "aitwo", "aidone", "ailater", "aifour", "aimodel", "aiblind", "aistill": AlertPreviews.alerts("empty", router, s); reading = sample(s)
         case "aiodd":
             AlertPreviews.alerts("empty", router, s)
             s.engine.resume([Incident(category: .security, severity: .watch, detectorID: "ai", templateKey: "ai.newPlace", context: ["name": Film.on ? "Claude" : "Codex", "program": Film.on ? "python" : "Codex", "place": "203.0.113.66", "sent": "240 MB"], signature: "ai:place:chatgpt:x", startedAt: Date())])
@@ -83,14 +83,8 @@ import SwiftUI
                 if state == "plansnear" || state == "plansout" { r.plans![0] = p("claude", state == "plansnear" ? 92 : 100, "resets 6:30 PM", "6:30 PM") }
             }
             if !["checking", "offline", "nolink"].contains(state) {
-                var snap = AIPreview.sample(), odd: [AIOddity] = []
-                if state == "aiodd" {
-                    let now = FlowWatcher.minute(Date())
-                    snap.lines.append(Line(engine: Film.on ? "claude" : "chatgpt", via: nil, place: Place(name: "203.0.113.66", sure: .unknown), minutes: [now: Bytes(rx: 9_000_000, tx: 240_000_000)], info: RouteInfo(process: "codex")))
-                    odd = AIFacts.oddities(snap.lines, seen: [], watchingSince: .distantPast)
-                }
-                if state == "noai" { for i in snap.engines.indices { snap.engines[i].running = false } }
-                r.ai = .make(snap, oddities: odd, learning: false, blind: false, seen: [AISeen(kind: .ai, ai: "claude", name: "", detail: "", first: .distantPast, last: Calendar.current.date(bySettingHour: 11, minute: 20, second: 0, of: Date())!, allowed: false)])
+                let (snap, busy, odd) = HomeAISamples.make(state)
+                r.ai = .make(snap, busy: busy, oddities: odd, learning: false, blind: state == "aiblind", seen: [AISeen(kind: .ai, ai: "claude", name: "", detail: "", first: .distantPast, last: Calendar.current.date(bySettingHour: 11, minute: 20, second: 0, of: Date())!, allowed: false)])
             }
             r.security = r.checking ? nil : r.security
             reading = r
@@ -126,6 +120,39 @@ import SwiftUI
             let near = peaks.map { $1 * exp(-pow(Double(i - $0) / 3, 2)) }.reduce(0, +), t = Double(i)
             return MetricSample(timestamp: end.addingTimeInterval(t - 62), value: max(0, base + wave * (sin(t * 1.7) + sin(t * 0.63 + 1)) / 2 + near))
         }
+    }
+}
+
+/// The moments of the design "Home's AI map", with its made-up amounts.
+@MainActor enum HomeAISamples {
+    static func make(_ state: String) -> (Snapshot, AIBusy, [AIOddity]) {
+        let now = FlowWatcher.minute(Date()); var s = Snapshot(), odd: [AIOddity] = [], level: [String: Double] = [:], past: [Int: Set<String>] = [:]
+        s.watchedSince = Date(timeIntervalSinceNow: -3600); s.upTo = Int(Date().timeIntervalSince1970)
+        func line(_ ai: String, _ place: String, mb: Double, at: ClosedRange<Int>, out: Double = 0, in inn: Double = 0) {
+            let n = Double(at.count)
+            s.lines.append(Line(engine: ai, via: nil, place: Place(name: place, sure: place.hasPrefix("203.") ? .unknown : .service), minutes: Dictionary(uniqueKeysWithValues: at.map { (now - $0, Bytes(rx: UInt64(mb * 8e4 / n), tx: UInt64(mb * 1e6 / n))) }), seconds: out + inn > 0 ? AISample.seconds(inn, out) : [:], info: RouteInfo(process: ai)))
+        }
+        func work(_ ai: String, _ l: Double, ago: Int = 0) { if l > 0 { level[ai] = l }; past[now - ago, default: []].insert(ai) }
+        var running: Set = ["claude", "chatgpt", "ollama"], claude = (out: 46.0, in: 150.0, mb: 100.0), gpt = (out: 0.0, in: 0.0, mb: 25.0)
+        switch state {
+        case "aitwo": claude = (38, 190, 101); gpt = (90, 24, 27); work("claude", 0.8); work("chatgpt", 0.6)
+        case "aidone": claude = (0, 0, 102); gpt = (0, 0, 27); work("claude", 0, ago: 1); work("chatgpt", 0, ago: 1)
+        case "ailater": claude = (0, 0, 102); gpt = (0, 0, 27)
+        case "aifour": claude = (60, 190, 120); gpt = (70, 20, 70); running = ["claude", "chatgpt", "gemini", "grok"]; line("gemini", "Google", mb: 20, at: 0...9, out: 14, in: 40); line("grok", "xAI", mb: 2, at: 0...9, out: 4, in: 12); work("claude", 0.8); work("chatgpt", 0.5); work("gemini", 0.35); work("grok", 0.4)
+        case "aimodel": claude.mb = 0; gpt.mb = 0; work("ollama", 0.9)
+        case "aiblind": work("claude", 0.6); work("chatgpt", 0, ago: 2)
+        case "aistill": claude = (0, 0, 100); work("claude", 0.7); work("chatgpt", 0, ago: 2)
+        case "aiodd":
+            let who = Film.on ? "claude" : "chatgpt"; claude = (0, 0, 40)
+            line(who, "203.0.113.66", mb: 240, at: 6...9); odd = AIFacts.oddities(s.lines, seen: [], watchingSince: .distantPast)
+        case "noai": running = []
+        default: work("claude", 0.75); work("chatgpt", 0, ago: 2)
+        }
+        let quiet = ["ailater", "aiodd"].contains(state) ? 7 : 0
+        if claude.mb > 0 { line("claude", "Anthropic", mb: claude.mb, at: quiet...55, out: claude.out, in: claude.in) }
+        if gpt.mb > 0 { line("chatgpt", "OpenAI", mb: gpt.mb, at: quiet...40, out: gpt.out, in: gpt.in) }
+        s.engines = ["claude", "chatgpt", "gemini", "grok", "ollama"].map { AIState(id: $0, name: Engine.named($0)?.name ?? $0, app: true, commandLine: true, running: running.contains($0), processes: running.contains($0) ? 20 : 0) }
+        return (s, AIBusy(level: level, past: past), odd)
     }
 }
 #endif

@@ -21,13 +21,21 @@ enum NetGlow {
         guard let whole = i.cgImage(forProposedRect: nil, context: nil, hints: [.ctm: AffineTransform(scale: 2)]) else { return Image(nsImage: i) }
         return Image(decorative: whole, scale: 1)
     }
-    @MainActor static func draw(_ c: inout GraphicsContext, _ all: [NetSpark]) {
+    /// For small maps: a clear white middle with little glow, so a dot of a few points still reads as one.
+    @MainActor private static let crisp: [Image] = tones.map { tone in
+        let side = 48, color = NSColor(tone), stops: [(CGFloat, NSColor)] = [(0, .white), (0.2, .white), (0.36, color), (0.6, color.withAlphaComponent(0.28)), (1, color.withAlphaComponent(0))]
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let b = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let g = CGGradient(colorsSpace: space, colors: stops.map { ($0.1.usingColorSpace(.sRGB) ?? $0.1).cgColor } as CFArray, locations: stops.map(\.0)) else { return Image(systemName: "circle.fill") }
+        let m = CGPoint(x: side / 2, y: side / 2); b.drawRadialGradient(g, startCenter: m, startRadius: 0, endCenter: m, endRadius: CGFloat(side) / 2, options: [])
+        return b.makeImage().map { Image(decorative: $0, scale: 1) } ?? Image(systemName: "circle.fill")
+    }
+    @MainActor static func draw(_ c: inout GraphicsContext, _ all: [NetSpark], crisp: Bool = false) {
         // Ten steps of brightness for each color.
         var sets = Array(repeating: [NetSpark](), count: tones.count * 11)
         for s in all { sets[s.tone * 11 + max(0, min(10, Int(((1 - Double(s.tail) * 0.2) * s.light * 10).rounded())))].append(s) }
-        for tone in tones.indices { let picture = c.resolve(pictures[tone]); for step in 1...10 {
+        for tone in tones.indices { let picture = c.resolve((crisp ? Self.crisp : pictures)[tone]); for step in 1...10 {
             let mine = sets[tone * 11 + step]; guard !mine.isEmpty else { continue }
-            var g = c; g.opacity = Double(step) * 0.095
+            var g = c; g.opacity = Double(step) * (crisp ? 0.1 : 0.095)
             for s in mine { g.draw(picture, in: CGRect(x: s.at.x - s.r, y: s.at.y - s.r, width: 2 * s.r, height: 2 * s.r)) }
         } }
     }

@@ -259,15 +259,15 @@ private struct HomeAddressButton: ButtonStyle {
 
 /// What AI is doing now, and the plan closest to running out.
 struct HomeAICard: View {
-    let strip: HomeStrip, plan: HomePlanLine?, paused: Bool, open: () -> Void
+    let strip: HomeStrip, plan: HomePlanLine?, seen: Bool, open: () -> Void
 
     var body: some View {
         PKCard {
             Button(action: open) {
                 VStack(spacing: 0) {
-                    if !strip.rows.isEmpty { HomeAIMap(rows: strip.rows, paused: paused) }
-                    HStack(spacing: strip.open == 0 ? 10 : 8) {
-                        if strip.open == 0 { PKTile("pulse", .neutral, size: 30) }
+                    if !strip.folded { HomeAIMap(strip: strip, seen: seen) }
+                    HStack(spacing: strip.folded ? 10 : 8) {
+                        if strip.folded { PKTile("pulse", .neutral, size: 30) }
                         VStack(alignment: .leading, spacing: 0) {
                             Text(strip.title).font(.system(size: 13, weight: .semibold)).frame(height: 17)
                             Text(strip.text).font(.system(size: 12)).foregroundStyle(strip.odd ? PK.amberInk : PK.ink2).frame(height: 16)
@@ -275,7 +275,7 @@ struct HomeAICard: View {
                         .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                         HomeChevron(size: 8.5).frame(width: 11)
                     }
-                    .padding(.horizontal, 12).padding(.vertical, strip.open == 0 ? 10 : 8)
+                    .padding(.horizontal, 12).padding(.vertical, strip.folded ? 10 : 8)
                 }
                 .contentShape(Rectangle())
             }
@@ -304,47 +304,80 @@ struct HomeAICard: View {
     }
 }
 
-/// The map of the AI page in small: AI tools on this Mac, the edge of the Mac,
-/// and where each one sends most.
+/// The map of the AI page in small, with the same rules: a dot is data, a still
+/// line is only a connection, and flat bars mean the AI tool is quiet.
 private struct HomeAIMap: View {
-    let rows: [HomeStrip.Row], paused: Bool
+    let strip: HomeStrip, seen: Bool
+    @State private var motion = AIMotion(.home)
+    /// The last dots are still on their way, or a name is.
+    @State private var ending = true
+    @Environment(\.accessibilityReduceMotion) private var still
     private typealias S = AIStage
-    /// Drawn at 346 by 68, as in the design, then fitted to the card.
-    private static let size = CGSize(width: 346, height: 68), edge: CGFloat = 206, scale = (HomeMenu.width - 24) / 346
-    private static func spots(_ n: Int) -> [(CGFloat, CGFloat)] { n == 1 ? [(34, 32)] : n == 2 ? [(22, 20), (46, 45)] : [(14, 12), (34, 32), (54, 54)] }
+
+    /// One picture, for those who asked for less motion and for drawings of the menu.
+    private var stopped: Bool { still || PageDrawing.on }
+    private struct Move: Equatable { var works: Bool, seen: Bool, names: [String] }
 
     var body: some View {
-        let spots = Self.spots(rows.count)
-        return ZStack(alignment: .topLeading) {
-            TimelineView(.animation(minimumInterval: 1 / PageDrawing.rate, paused: paused)) { t in
-                Canvas { c, _ in draw(&c, spots, paused ? 0 : t.date.timeIntervalSinceReferenceDate) }
+        let works = strip.moves, map = strip.map, ys = HomeStrip.heights(strip.rows.count), names = strip.rows.map(\.ai)
+        ZStack(alignment: .topLeading) {
+            TimelineView(.animation(minimumInterval: 1 / PageDrawing.rate, paused: stopped || !seen || !(works || ending))) { _ in
+                Canvas { c, _ in draw(&c, map, PageDrawing.on ? Double(map.upTo) + AIMotion.lag - 0.1 : Date().timeIntervalSince1970) }
             }
-            ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
-                Text(r.name).foregroundStyle(S.ink).frame(width: 80, height: 16, alignment: .leading).offset(x: 12, y: spots[i].0 - 8)
-                if let place = r.place { Text(place).foregroundStyle(r.odd ? S.amber : S.ink).frame(width: 66, height: 16, alignment: .leading).offset(x: 276, y: spots[i].1 - 8) }
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(zip(strip.rows, ys)), id: \.0.id) { r, y in row(r).offset(y: y - 8).transition(.opacity) }
             }
-            .font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
+            .animation(stopped || !seen ? nil : AIMotion.curve, value: names)
+            if strip.blind { Text("Not known\nright now").font(.system(size: 12)).foregroundStyle(S.ink2).lineSpacing(1.5).offset(x: 208, y: 18) }
         }
-        .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
-        .scaleEffect(Self.scale, anchor: .topLeading).frame(width: Self.size.width * Self.scale, height: Self.size.height * Self.scale, alignment: .topLeading)
-        .clipped()
+        .frame(width: HomeStrip.size.width, height: HomeStrip.size.height, alignment: .topLeading).background(S.mac).clipped()
+        .task(id: Move(works: works, seen: seen, names: names)) { ending = true; guard !works else { return }; try? await Task.sleep(for: .seconds(AIMotion.lag + 3)); if !Task.isCancelled { ending = false } }
     }
 
-    private func draw(_ c: inout GraphicsContext, _ spots: [(CGFloat, CGFloat)], _ time: Double) {
-        let h = Self.size.height
-        c.fill(Path(CGRect(x: 0, y: 0, width: Self.edge, height: h)), with: .color(S.mac))
-        c.fill(Path(CGRect(x: Self.edge, y: 0, width: Self.size.width - Self.edge, height: h)), with: .color(S.out))
-        for (i, r) in rows.enumerated() {
-            for (dy, bytes, color, way) in [(CGFloat(-2.5), r.sent, r.odd ? S.amber : S.up, -1.0), (2.5, r.received, S.down, 1.0)] where bytes > 0 {
-                var p = Path(); let a = CGPoint(x: 96, y: spots[i].0 + dy), b = CGPoint(x: 268, y: spots[i].1 + dy)
-                p.move(to: a); p.addCurve(to: b, control1: CGPoint(x: 182, y: a.y), control2: CGPoint(x: 182, y: b.y))
-                let w = min(9, 1.4 + sqrt(CGFloat(bytes) / 1e6) * 0.72) * 0.7
-                c.stroke(p, with: .color(color.opacity(0.3)), lineWidth: w)
-                c.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: max(2, w * 0.7), lineCap: .round, dash: [0.1, 34], dashPhase: CGFloat(way * (time * 26).truncatingRemainder(dividingBy: 34.1))))
+    private func row(_ r: HomeStrip.Row) -> some View {
+        let moves = AIMapLayout.moves(r.seconds, upTo: strip.upTo)
+        return ZStack(alignment: .topLeading) {
+            Text(r.name).foregroundStyle(r.level > 0 ? S.ink : S.ink2).frame(width: HomeStrip.start - 38, height: 16, alignment: .leading).offset(x: 33.5)
+            if let place = r.place {
+                Circle().strokeBorder(r.odd ? S.amber : moves ? S.ink : S.dot, lineWidth: 2).background(Circle().fill(S.out)).frame(width: 8, height: 8).offset(x: HomeStrip.end, y: 4)
+                Text(place).foregroundStyle(r.odd ? S.amber : moves ? S.ink : S.ink2).frame(width: HomeStrip.size.width - HomeStrip.end - 16, height: 16, alignment: .leading).offset(x: HomeStrip.end + 13)
+            } else if r.level > 0, !strip.blind {
+                Text("On this Mac").fontWeight(.regular).foregroundStyle(S.ink2).frame(width: HomeStrip.edge - HomeStrip.start - 4, height: 16, alignment: .leading).offset(x: HomeStrip.start)
             }
         }
-        var edge = Path(); edge.move(to: CGPoint(x: Self.edge, y: 0)); edge.addLine(to: CGPoint(x: Self.edge, y: h))
-        c.stroke(edge, with: .color(S.edge.opacity(0.13)), lineWidth: 7); c.stroke(edge, with: .color(S.edge), lineWidth: 1.4)
+        .font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+        .frame(width: HomeStrip.size.width, height: 16, alignment: .topLeading)
+    }
+
+    private func draw(_ c: inout GraphicsContext, _ map: AIMapLayout, _ t: Double) {
+        let h = HomeStrip.size.height, edge = HomeStrip.edge
+        c.fill(Path(CGRect(x: edge, y: 0, width: HomeStrip.size.width - edge, height: h)), with: .color(S.out))
+        motion.step(map, at: t, k: 1, jump: stopped || !seen)
+        var sparks: [NetSpark] = []
+        for l in motion.lines(at: t, k: 1) {
+            guard let y = motion.spot(.ai(l.f.ai), at: t)?.frame.midY, l.light > 0.01 else { continue }
+            for (out, way) in [(true, l.out), (false, l.back)] {
+                let at = y + (out ? -3 : 3), warn = out && l.f.warn, length = HomeStrip.end - HomeStrip.start
+                var p = Path(); p.move(to: CGPoint(x: HomeStrip.start, y: at)); p.addLine(to: CGPoint(x: HomeStrip.end, y: at))
+                c.stroke(p, with: .color((warn ? S.amber : out ? S.up : S.down).opacity(l.light * (warn ? 0.8 : 0.3 + 0.12 * way.lit))), style: StrokeStyle(lineWidth: way.width, lineCap: .round))
+                guard !still else { continue }
+                for d in way.dots where d.at >= 0 && d.at <= length {
+                    sparks.append(NetSpark(at: CGPoint(x: out ? HomeStrip.start + d.at : HomeStrip.end - d.at, y: at), r: d.size * 1.3, tail: 0, tone: warn ? 2 : out ? 0 : 1, light: l.light * Double(min(1, d.at / 12, (length - d.at) / 12))))
+                }
+            }
+        }
+        NetGlow.draw(&c, sparks, crisp: true)
+        var e = Path(); e.move(to: CGPoint(x: edge, y: 0)); e.addLine(to: CGPoint(x: edge, y: h))
+        c.stroke(e, with: .color(S.edge.opacity(0.13)), lineWidth: 7); c.stroke(e, with: .color(S.edge.opacity(0.9)), lineWidth: 1.4)
+        // The bars follow how hard it works, and lie flat when it does not.
+        let clock = stopped || !seen ? 4.4 : t.truncatingRemainder(dividingBy: 100_000) * 3.2
+        for (_, a) in motion.cards(at: t) {
+            for b in 0..<4 {
+                let at = clock + Double(b) * 0.37, i = Int(at), u = Double(NetGlide.ease(at - Double(i))), p = AIMotion.chance(b + 3 + a.n * 11, i), q = AIMotion.chance(b + 3 + a.n * 11, i + 1)
+                let tall = 2.5 + CGFloat(a.level * 10.5 * (0.2 + 0.8 * (p + (q - p) * u))), bar = Path(roundedRect: CGRect(x: a.box.frame.minX + CGFloat(b) * 4, y: a.box.frame.midY - tall / 2, width: 2.5, height: tall), cornerRadius: 1.25)
+                c.fill(bar, with: .color(S.idle.opacity(a.box.light))); if a.busy > 0.01 { c.fill(bar, with: .color(S.edge.opacity(a.box.light * a.busy))) }
+            }
+        }
     }
 }
 

@@ -33,6 +33,11 @@ import SwiftUI
     /// under the pointer while someone is looking.
     @Published private(set) var showsNeural = false
     @Published private(set) var showsMedia = false
+    /// Whether the AI map is one quiet line. Settled once, so the menu keeps its
+    /// height while it is open. nil until it opened once.
+    private(set) var foldsAI: Bool?
+    private(set) var openedAt: Date?
+    private weak var ai: AIMonitor?
     @Published private(set) var updates = SecurityUpdates.checking
     /// How many useful things are still off, while Pulse may ask about them.
     @Published var more: Int?
@@ -41,15 +46,24 @@ import SwiftUI
     func opened(_ s: PulseServices) {
         let e = s.system.current.engines
         settle(neural: e.neuralActive, media: e.mediaActive)
-        s.ai.menuOpened()
+        openedAt = Date(); foldsAI = HomeStrip.live(s.ai, since: openedAt, folded: nil)?.folded
+        ai = s.ai; s.ai.menuOpened()
         s.networkInfo.refresh(); s.history.refresh(); s.updater.refresh(); s.security.recheck()
         if s.settings.securityMonitoringEnabled, ports.readAt.map({ Date().timeIntervalSince($0) > 60 }) ?? true { ports.refresh() }
         Task { let found = await SecurityUpdates.read(); if updates != found { updates = found } }
         isOpen = true
     }
-    func closed() { isOpen = false; listsAll = false }
+    func closed() { isOpen = false; listsAll = false; ai?.menuClosed() }
     /// Internal so page previews can choose.
     func settle(neural: Bool, media: Bool) { showsNeural = neural; showsMedia = media }
+}
+
+extension HomeStrip {
+    /// What the AI tools on this Mac do now.
+    @MainActor static func live(_ ai: AIMonitor, since: Date?, folded: Bool?) -> HomeStrip? {
+        let blind = if case .failed = ai.feed { true } else { false }
+        return .make(ai.snapshot.map(ai.withKept), busy: ai.busy, oddities: ai.oddities, learning: ai.isLearning, blind: blind, seen: ai.seen, since: since, folded: folded)
+    }
 }
 
 extension HomeReading {
@@ -119,8 +133,7 @@ struct HomeMenu: View {
         r.vitals = vitals
         r.update = updater.card; r.found = updater.log.found; r.version = Updater.version
         r.more = model.more
-        let blind = if case .failed = ai.feed { true } else { false }
-        r.ai = .make(ai.snapshot, oddities: ai.oddities, learning: ai.isLearning, blind: blind, seen: ai.seen)
+        r.ai = .live(ai, since: model.openedAt, folded: model.foldsAI)
         if ai.hasPlans { r.plans = HomePlan.make(ai.snapshot?.engines.map(\.id) ?? [], ai.access, asking: ai.askingPlans) }
         return r
     }
@@ -194,7 +207,7 @@ struct HomeMenu: View {
         tiles(r)
         HomeGaugeCard(gauges: r.gauges, extras: r.extras(), open: open, openPage: actions.open)
         HomeNetCard(net: r.net) { actions.open(.network) }
-        if let ai = r.ai { HomeAICard(strip: ai, plan: r.planLine, paused: rests) { actions.open(.ai) } }
+        if let ai = r.ai { HomeAICard(strip: ai, plan: r.planLine, seen: model.isOpen) { actions.open(.ai) } }
         HomePlaces(places: r.places, open: actions.open)
         PinMenuRow(pins: s.pins, close: actions.close)
     }

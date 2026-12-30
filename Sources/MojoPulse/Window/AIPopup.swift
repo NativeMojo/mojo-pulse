@@ -120,7 +120,7 @@ struct AITotalsView: View {
     private func meter(_ title: String, _ m: AITotals.Meter) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(title).fontWeight(.semibold).frame(maxWidth: .infinity, alignment: .leading)
+                Text(title).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.85).frame(maxWidth: .infinity, alignment: .leading)
                 Text(m.value).font(.system(size: 17, weight: .bold)).monospacedDigit().foregroundStyle(m.high ? PK.amberInk : PK.ink)
                 if !m.of.isEmpty { Text(m.of).font(.system(size: 12.5, weight: .medium)).foregroundStyle(PK.ink2) }
             }

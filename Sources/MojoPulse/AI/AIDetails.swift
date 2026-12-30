@@ -10,10 +10,15 @@ enum AIPick: Hashable {
     case helpers(String)
     /// The programs that did not fit on the map.
     case rest(String)
+    /// The chips that did not fit.
+    case others(String)
     case place(String)
     /// The places folded together: not used now, or too many to show.
     case morePlaces
     case model, coming, ports
+
+    /// The AI it belongs to, for everything on this Mac.
+    var ai: String? { switch self { case .ai(let a), .program(let a, _), .helpers(let a), .rest(let a), .others(let a): a; default: nil } }
 }
 
 /// What a pop-up says. Built by plain functions, so each one can be tested.
@@ -96,7 +101,8 @@ struct AIContext {
         }
         return out.values.sorted { ($0.bytes.total, $1.ip) > ($1.bytes.total, $0.ip) }
     }
-    func lastUse(_ lines: [Line]) -> Date { lines.map(\.info.last).max() ?? .distantPast }
+    /// When something last moved. A connection can stay open long after that.
+    func lastUse(_ lines: [Line]) -> Date { lines.map { l in l.minutes.keys.max().map { min(l.info.last, Date(timeIntervalSince1970: Double($0 + 1) * 60)) } ?? l.info.last }.max() ?? .distantPast }
 
     // MARK: Each pop-up
 
@@ -106,7 +112,7 @@ struct AIContext {
         case .ai(let id): ai(id).map(engine)
         case .program(let id, let p): program(id, p)
         case .helpers(let id): helpers(id)
-        case .rest: nil
+        case .rest, .others: nil
         case .place(let n): place(n)
         case .morePlaces: quiet()
         case .model: localModel()
@@ -257,11 +263,12 @@ struct AIContext {
     private func quiet() -> AIDetail? {
         let all = folded.compactMap { n -> (String, [Line])? in let l = snap.lines.filter { $0.place.name == n }; return l.isEmpty ? nil : (n, l) }.sorted { lastUse($0.1) > lastUse($1.1) }
         guard let first = all.first else { return nil }
-        let resting = all.allSatisfy { x in !x.1.contains { $0.open > 0 } && now.timeIntervalSince(lastUse(x.1)) > 600 }
-        var d = AIDetail(icon: .quiet, title: count(all.count, "more place", "more places"), sub: resting ? "Used in the past hour, not now" : "The least used in the past hour")
+        // The same rule as on the map: a connection that is only kept open is not in use.
+        let minute = FlowWatcher.minute(now), inUse = { (l: [Line]) in l.contains { AIMapLayout.used($0.minutes, minute) } }, resting = !all.contains { inUse($0.1) }, only = all.count == Set(snap.lines.map(\.place.name)).count
+        var d = AIDetail(icon: .quiet, title: count(all.count, only ? "place" : "more place", only ? "places" : "more places"), sub: resting ? "Used in the past hour, not now" : "The least used in the past hour")
         d.parts = [.heading("Addresses", "")] + all.prefix(6).map { n, l in
             let a = Set(l.flatMap(\.addresses)).sorted(), who = l[0].via.map { "\($0), started by \(name(l[0].engine))" } ?? "\(name(l[0].engine)) itself"
-            return .row(.init(title: n, sub: (a.first == n || a.isEmpty ? "" : a.count == 1 ? "\(a[0]), " : "\(a.count) addresses, ") + who, value: l.contains { $0.open > 0 } ? "In use now" : ago(lastUse(l)))) }
+            return .row(.init(title: n, sub: (a.first == n || a.isEmpty ? "" : a.count == 1 ? "\(a[0]), " : "\(a.count) addresses, ") + who, value: inUse(l) && l.contains { $0.open > 0 } ? "In use now" : ago(lastUse(l)))) }
         if all.count > 6 { d.parts.append(.row(.init(title: "\(all.count - 6) more"))) }
         d.buttons = [.init(label: "See connections", act: .connections(first.1[0].engine, ""))]
         return d

@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-public struct Bytes: Sendable, Equatable {
+public struct Bytes: Sendable, Hashable {
     public var rx: UInt64 = 0, tx: UInt64 = 0
     public init(rx: UInt64 = 0, tx: UInt64 = 0) { self.rx = rx; self.tx = tx }
     public static func + (a: Bytes, b: Bytes) -> Bytes { Bytes(rx: a.rx + b.rx, tx: a.tx + b.tx) }
@@ -64,10 +64,12 @@ public final class FlowWatcher: @unchecked Sendable {
         var listening = false, loopback = false
         var rx: UInt64 = 0, tx: UInt64 = 0, baseRx: UInt64 = 0, baseTx: UInt64 = 0
         var route: Route?
+        /// When its counters were last read.
+        var readAt = Date()
         let app: AppID; var link = "", key: TrafficKey? = nil, since: Date? = nil, udp = false, old = false, vpn = false, lister: pid_t = 0
     }
 
-    public static let keptMinutes = 60
+    public static let keptMinutes = 60, keptSeconds = 20
     /// A busy Mac can start thousands of short programs an hour. Past this
     /// many, the oldest finished ones are counted together.
     static let keptRoutes = 4000
@@ -81,7 +83,7 @@ public final class FlowWatcher: @unchecked Sendable {
     /// Connections and programs the feed does report.
     private var known: [String: Date] = [:], inFeed: Set<pid_t> = [], carriers: [String: Bool] = [:]
     private var listening: Set<String> = [], loopOwner: [Int: (name: String, engine: String?)] = [:]
-    private var minutes: [Int: [Route: Bytes]] = [:], routes: [Route: RouteInfo] = [:]
+    private var minutes: [Int: [Route: Bytes]] = [:], seconds: [Int: [Route: Bytes]] = [:], routes: [Route: RouteInfo] = [:]
     private var startedAt = Date(), heardAt = Date.distantPast, prunedAt = 0
     private var ledger = TrafficLedger(), links: [UInt32: String] = [:]
 
@@ -207,8 +209,9 @@ public final class FlowWatcher: @unchecked Sendable {
     }
 
     private func take(_ src: Source, _ n: Facts) {
-        let rx = n.rx, tx = n.tx
+        let rx = n.rx, tx = n.tx, now = Date()
         guard var f = live[src] else { return }
+        let gap = now.timeIntervalSince(f.readAt); f.readAt = now
         if let a = n.local { (f.local, f.localPort) = a }
         if let a = n.remote { (f.remote, f.remotePort) = a }
         if f.old, f.rx + f.tx == 0, rx + tx > 0 { f.baseRx = rx; f.baseTx = tx; f.old = false }
@@ -251,11 +254,23 @@ public final class FlowWatcher: @unchecked Sendable {
             }
             if let r = f.route {
                 routes[r]?.last = Date(); routes[r]?.pid = f.pid
-                if up + down > 0 { let m = Self.minute(Date()); minutes[m, default: [:]][r, default: Bytes()].add(Bytes(rx: down, tx: up)) }
+                if up + down > 0 {
+                    let b = Bytes(rx: down, tx: up); minutes[Self.minute(now), default: [:]][r, default: Bytes()].add(b)
+                    for (s, part) in Self.spread(b, over: gap, to: now) { seconds[s, default: [:]][r, default: Bytes()].add(part) }
+                    if seconds.count > Self.keptSeconds { let from = Int(now.timeIntervalSince1970) - Self.keptSeconds; seconds = seconds.filter { $0.key > from } }
+                }
             }
         }
         live[src] = f
         prune()
+    }
+
+    /// The seconds an amount belongs to. While nobody looks, counters are read
+    /// seldom, and then all that came since is not one burst: it is shared out
+    /// over the time in between.
+    static func spread(_ b: Bytes, over gap: TimeInterval, to now: Date) -> [(Int, Bytes)] {
+        let s = Int(now.timeIntervalSince1970), n = UInt64(max(1, gap.rounded(.up))); guard gap > 5 else { return [(s, b)] }
+        let part = Bytes(rx: b.rx / n, tx: b.tx / n); return part.total == 0 ? [] : (0..<Int(min(n, UInt64(keptSeconds)))).map { (s - $0, part) }
     }
 
     private func prune() {
@@ -285,11 +300,13 @@ public final class FlowWatcher: @unchecked Sendable {
         public var minutes: [Int: [Route: Bytes]] = [:], routes: [Route: RouteInfo] = [:], ports: Set<OpenPort> = [], startedAt = Date(), heardAt = Date()
         /// Connections that are open at this moment.
         public var open: [Route: Int] = [:]
+        /// The newest seconds, and when they were read: the last one is still filling up.
+        public var seconds: [Int: [Route: Bytes]] = [:], at = Date()
         public init() {}
     }
     public func reading() -> Reading {
         q.sync {
-            var r = Reading(); r.minutes = minutes; r.routes = routes; r.startedAt = startedAt; r.heardAt = heardAt
+            var r = Reading(); r.minutes = minutes; r.routes = routes; r.seconds = seconds; r.startedAt = startedAt; r.heardAt = heardAt; r.at = Date()
             for f in live.values { if let x = f.route { r.open[x, default: 0] += 1 } }
             for f in live.values where f.listening { if let e = f.owner?.engine { r.ports.insert(OpenPort(engine: e, program: f.process, port: f.localPort, thisMacOnly: Self.isLoopback(f.local))) } }
             return r

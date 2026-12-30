@@ -15,15 +15,21 @@ public struct Line: Sendable, Identifiable {
     public var open: Int { contacts.reduce(0) { $0 + $1.open } }
     public var engine: String, via: String?, place: Place
     public var minutes: [Int: Bytes] = [:], addresses: [String] = [], info: RouteInfo
+    /// The newest seconds, for what moves right now.
+    public var seconds: [Int: Bytes] = [:]
     public var id: String { "\(engine)|\(via ?? "")|\(place.name)" }
     public var total: Bytes { minutes.values.reduce(Bytes(), +) }
     public func total(since m: Int) -> Bytes { minutes.reduce(Bytes()) { $1.key >= m ? $0 + $1.value : $0 } }
-    public init(engine: String, via: String?, place: Place, minutes: [Int: Bytes] = [:], addresses: [String] = [], info: RouteInfo, contacts: [Contact] = []) {
+    public init(engine: String, via: String?, place: Place, minutes: [Int: Bytes] = [:], seconds: [Int: Bytes] = [:], addresses: [String] = [], info: RouteInfo, contacts: [Contact] = []) {
+        self.seconds = seconds
         self.engine = engine; self.via = via; self.place = place; self.minutes = minutes; self.addresses = addresses; self.info = info; self.contacts = contacts
     }
 }
 
-public struct Incoming: Sendable, Hashable { public let engine: String, via: String?, port: Int, from: String, thisMac: Bool, connections: Int
+public struct Incoming: Sendable, Hashable { public let engine: String, via: String?, port: Int, from: String, thisMac: Bool
+    public var connections: Int
+    /// What came in and what was answered, by minute and by second.
+    public var minutes: [Int: Bytes] = [:], seconds: [Int: Bytes] = [:]
     public init(engine: String, via: String?, port: Int, from: String, thisMac: Bool, connections: Int = 1) { self.engine = engine; self.via = via; self.port = port; self.from = from; self.thisMac = thisMac; self.connections = connections } }
 
 /// One running process that belongs to an AI.
@@ -88,6 +94,8 @@ public struct AIState: Sendable, Identifiable {
 /// What the AI tools on this Mac are doing, at one moment, with the past hour.
 public struct Snapshot: Sendable {
     public var taken = Date()
+    /// Seconds before this one are complete.
+    public var upTo = Int(Date().timeIntervalSince1970)
     public var engines: [AIState] = [], lines: [Line] = [], incoming: [Incoming] = [], ports: [OpenPort] = []
     /// How far back `lines` goes. nil when connections could not be read.
     public var watchedSince: Date?
@@ -119,6 +127,7 @@ public struct Snapshot: Sendable {
             }
         }
         if let reading {
+            s.upTo = Int(reading.at.timeIntervalSince1970)
             s.watchedSince = max(reading.startedAt, Date().addingTimeInterval(-Double(FlowWatcher.keptMinutes) * 60))
             namer.lookUpReverse(Set(reading.routes.keys.filter { !$0.loopback && !PlaceNamer.isPrivate($0.remote) }.map(\.remote)))
             (s.lines, s.incoming) = group(reading, name: namer.place)
@@ -131,10 +140,10 @@ public struct Snapshot: Sendable {
 
     /// Addresses become places, and the hour's bytes follow them.
     static func group(_ r: FlowWatcher.Reading, name: (String) -> Place) -> ([Line], [Incoming]) {
-        var lines: [String: Line] = [:], ids: [Route: String] = [:], inc: [Incoming: Int] = [:], sums: [Route: Bytes] = [:]
+        var lines: [String: Line] = [:], ids: [Route: String] = [:], inc: [Incoming: Int] = [:], came: [Route: Incoming] = [:], comes: [Incoming: (m: [Int: Bytes], s: [Int: Bytes])] = [:], sums: [Route: Bytes] = [:]
         for all in r.minutes.values { for (route, b) in all { sums[route, default: Bytes()].add(b) } }
         for (route, info) in r.routes {
-            if let port = route.incomingPort { inc[Incoming(engine: route.engine, via: route.via, port: port, from: route.peer ?? (route.loopback ? "A program" : route.remote), thisMac: route.loopback), default: 0] += info.connections; continue }
+            if let port = route.incomingPort { let i = Incoming(engine: route.engine, via: route.via, port: port, from: route.peer ?? (route.loopback ? "A program" : route.remote), thisMac: route.loopback, connections: 0); inc[i, default: 0] += info.connections; came[route] = i; continue }
             if route.loopback { continue }
             var l = Line(engine: route.engine, via: route.via, place: name(route.remote), info: info)
             ids[route] = l.id
@@ -146,7 +155,8 @@ public struct Snapshot: Sendable {
             l.contacts.append(Contact(address: route.remote, port: route.port, process: route.process, bytes: sums[route] ?? Bytes(), connections: info.connections, open: r.open[route] ?? 0, first: info.first, last: r.open[route] == nil ? info.last : Date()))
             lines[l.id] = l
         }
-        for (m, all) in r.minutes { for (route, b) in all { if let id = ids[route] { lines[id]?.minutes[m, default: Bytes()].add(b) } } }
-        return (lines.values.filter { $0.total.total > 0 }.sorted { ($0.total.total, $1.id) > ($1.total.total, $0.id) }, inc.map { Incoming(engine: $0.engine, via: $0.via, port: $0.port, from: $0.from, thisMac: $0.thisMac, connections: $1) }.sorted { ($0.thisMac ? 1 : 0, $0.port, $0.from) < ($1.thisMac ? 1 : 0, $1.port, $1.from) })
+        for (m, all) in r.minutes { for (route, b) in all { if let id = ids[route] { lines[id]?.minutes[m, default: Bytes()].add(b) } else if let i = came[route] { comes[i, default: ([:], [:])].m[m, default: Bytes()].add(b) } } }
+        for (t, all) in r.seconds { for (route, b) in all { if let id = ids[route] { lines[id]?.seconds[t, default: Bytes()].add(b) } else if let i = came[route] { comes[i, default: ([:], [:])].s[t, default: Bytes()].add(b) } } }
+        return (lines.values.filter { $0.total.total > 0 }.sorted { ($0.total.total, $1.id) > ($1.total.total, $0.id) }, inc.map { k, n in var i = k; i.connections = n; i.minutes = comes[k]?.m ?? [:]; i.seconds = comes[k]?.s ?? [:]; return i }.sorted { ($0.thisMac ? 1 : 0, $0.port, $0.from) < ($1.thisMac ? 1 : 0, $1.port, $1.from) })
     }
 }

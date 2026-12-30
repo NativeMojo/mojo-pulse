@@ -102,6 +102,7 @@ final class AIPageTests: XCTestCase {
     func testLocalModel() { let m = AIReader.parseModel(Data(#"{"models":[{"name":"qwen3:8b","size":8100000000}]}"#.utf8)); XCTAssertEqual(m?.name, "qwen3"); XCTAssertEqual(m?.memory, 8_100_000_000); XCTAssertNil(AIReader.parseModel(Data("{}".utf8))) }
 
     // MARK: The map
+    func minute(_ s: Snapshot) -> Int { FlowWatcher.minute(s.taken) }
 
     /// Nine AIs, a hundred programs, many places: more than any real Mac.
     func busy() -> Snapshot {
@@ -114,35 +115,37 @@ final class AIPageTests: XCTestCase {
         return s
     }
     func testNothingOverlapsOrIsLeftOffTheMap() {
-        let cases: [(Snapshot, String?)] = [(busy(), nil), (AISample.snapshot(), "qwen3"), (AISample.snapshot(odd: true), nil)], widths: [CGFloat] = [640, 902, 1282]
+        let cases: [(Snapshot, String?)] = [(busy(), nil), (AISample.snapshot(), "qwen3"), (AISample.snapshot(odd: true), nil)], widths: [CGFloat] = [542, 640, 902, 1282]
         for (s, model) in cases {
-            for width in widths {
-                let m = AIMapLayout.make(s, model: model, width: width)
-                XCTAssertGreaterThanOrEqual(m.size.height, 640); XCTAssertEqual(Set(m.nodes.map(\.id)).count, m.nodes.count)
+            for (width, back) in widths.flatMap({ [($0, nil), ($0, minute(s) - 12)] as [(CGFloat, Int?)] }) {
+                let m = AIMapLayout.make(s, model: model, minute: back, width: width)
+                XCTAssertGreaterThanOrEqual(m.size.height, 176); XCTAssertEqual(Set(m.nodes.map(\.id)).count, m.nodes.count)
                 for (i, a) in m.nodes.enumerated() {
                     XCTAssertTrue(CGRect(origin: .zero, size: m.size).contains(a.frame), "\(a.id) at \(width)")
                     for b in m.nodes[(i + 1)...] { XCTAssertFalse(a.frame.insetBy(dx: 0.5, dy: 0.5).intersects(b.frame.insetBy(dx: 0.5, dy: 0.5)), "\(a.id) and \(b.id) at \(width)") }
                 }
-                XCTAssertEqual(m.flows.reduce(0) { $0 + $1.bytes.tx }, s.lines.reduce(0) { $0 + $1.total.tx }, "nothing sent is left off the map")
+                // What moved in the last minutes has a line. The rest is behind "more places".
+                let at = back ?? minute(s), shown = s.lines.filter { AIMapLayout.used($0.minutes, at) }
+                XCTAssertEqual(m.flows.reduce(0) { $0 + $1.bytes.tx }, shown.reduce(0) { sum, l in sum + (back.map { l.minutes[$0] ?? Bytes() } ?? l.total).tx }, "nothing sent is left off the map")
                 for f in m.flows { XCTAssertNotNil(m.node(.ai(f.ai))); if let p = f.program { XCTAssertNotNil(m.node(p)) }; if let p = f.place { XCTAssertNotNil(m.node(p)) } }
                 for l in s.lines { XCTAssertTrue(m.node(.place(l.place.name)) != nil || m.folded.contains(l.place.name)) }
                 // Every kind of program is on the map, or counted behind "more".
                 for e in s.engines where e.running {
                     let named = m.nodes.filter { n in if case .program(e.id, _) = n.id { return e.programs[n.name] != nil }; return false }.count
-                    XCTAssertTrue(named == e.programs.count || m.node(.rest(e.id)) != nil, "\(e.id) shows \(named) of \(e.programs.count)")
+                    XCTAssertTrue(named == e.programs.count || m.node(.rest(e.id)) != nil || m.node(.others(e.id)) != nil, "\(e.id) shows \(named) of \(e.programs.count)")
                 }
             }
         }
     }
     func testPopupsStayOnTheMap() {
-        let widths: [CGFloat] = [640, 902, 1282]
-        for s in [busy(), AISample.snapshot(odd: true)] {
+        let widths: [CGFloat] = [542, 640, 902, 1282]; var alone = AISample.snapshot(); alone.lines = []; for i in alone.engines.indices { alone.engines[i].running = false }
+        for s in [busy(), AISample.snapshot(odd: true), alone] {
             for width in widths {
                 let m = AIMapLayout.make(s, model: "qwen3", width: width), k = width / AIStage.size.width
                 for n in m.nodes {
                     for size in [CGSize(width: 344, height: 150), CGSize(width: 340, height: 420)] {
                         let p = AIPopupSpot.make(n, size, in: m.size, k: k), f = CGRect(origin: p.origin, size: size)
-                        XCTAssertTrue(CGRect(origin: .zero, size: m.size).contains(f), "\(n.id) at \(width)")
+                        XCTAssertTrue(CGRect(origin: .zero, size: AIPopupSpot.room(m.size, size)).contains(f), "\(n.id) at \(width)")
                         // An arrow means the pop-up is beside what it points at, not on top of it.
                         if p.arrow != nil { XCTAssertFalse(f.intersects(n.frame), "\(n.id) at \(width)"); XCTAssertTrue(p.at > 0) }
                     }
@@ -167,7 +170,7 @@ final class AIPageTests: XCTestCase {
     }
     func testAFailedReadingDoesNotRearrangeTheMap() {
         var s = AISample.snapshot(); let before = AIMapLayout.make(s)
-        let online = Dictionary(grouping: s.lines, by: \.engine).mapValues { Set($0.compactMap(\.via)) }
+        let online = AIMapLayout.online(s)
         s.watchedSince = nil; s.lines = []; let m = AIMapLayout.make(s, lastOnline: online)
         func pills(_ m: AIMapLayout) -> [AIPick] { m.nodes.filter { $0.kind == .program }.map(\.id) }
         XCTAssertEqual(pills(m), pills(before))

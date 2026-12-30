@@ -511,23 +511,31 @@ struct HomePlan: Identifiable, Equatable {
     }
 }
 
-/// The small picture of what AI is doing: up to three tools, each with the
-/// place it sends most to.
+/// The small picture of what AI is doing: up to three tools that work or did a
+/// moment ago, each with the place it moves most to. It follows the AI page: a
+/// dot is data, and a tool that was quiet for five minutes is not in it.
 struct HomeStrip: Equatable {
-    struct Row: Equatable, Identifiable { let ai: String, name: String, place: String?, sent: UInt64, received: UInt64, odd: Bool; var id: String { ai } }
-    /// `open` counts the AI tools running, `working` the ones that sent or
-    /// received something this hour.
-    var rows: [Row], open: Int, working = 0, sent: UInt64, odd = false, learning = false
+    struct Row: Equatable, Identifiable {
+        var ai: String, name: String
+        /// How hard it works, 0 to 1. Nothing when it is quiet.
+        var level = 0.0
+        /// Where it moves most to, and what moved there in the newest seconds.
+        var place: String?, seconds: [Int: Bytes] = [:], odd = false
+        var id: String { ai }
+    }
+    var rows: [Row] = []
+    /// How many AI tools are running, and what is said about them.
+    var open: Int, working = "", sent: UInt64 = 0, odd = false, learning = false
     /// Connections could not be read, so nothing can be said about them.
     var blind = false
     /// Who was here last, while none is running.
     var last: String?
+    /// Seconds before this one are complete.
+    var upTo = 0
+    /// One quiet line instead of the picture.
+    var folded = true
 
-    var title: String {
-        if open == 0 { return "No AI tools running" }
-        let n = working > 0 ? working : open
-        return "\(n) AI \(n == 1 ? "tool" : "tools") \(working > 0 ? "at work" : "open")"
-    }
+    var title: String { open == 0 ? "No AI tools running" : working }
     var text: String {
         if open == 0, !odd { return last ?? "" }
         if odd { return "See where the data is going" }
@@ -537,26 +545,57 @@ struct HomeStrip: Equatable {
     }
 
     /// nil when no AI was ever seen here: there is nothing to show.
-    static func make(_ s: Snapshot?, oddities: [AIOddity], learning: Bool, blind: Bool, seen: [AISeen] = [], now: Date = Date(), calendar: Calendar = .current) -> HomeStrip? {
+    /// `since`: when the menu opened, so nothing leaves while someone looks.
+    /// `folded`: what was settled then. nil decides it now.
+    static func make(_ s: Snapshot?, busy: AIBusy, oddities: [AIOddity], learning: Bool, blind: Bool, seen: [AISeen] = [], since: Date? = nil, folded: Bool? = nil, now: Date = Date(), calendar: Calendar = .current) -> HomeStrip? {
         guard let s else { return nil }
-        let running = s.engines.filter(\.running)
+        let running = s.engines.filter(\.running), minute = FlowWatcher.minute(now), hour = minute - 59, from = FlowWatcher.minute(min(since ?? now, now)) - AIMapLayout.quietAfter
+        let lines = blind ? [] : s.lines.filter { $0.place.name != "Your network" }
+        func strange(_ l: Line) -> Bool { oddities.contains { $0.ai == l.engine && $0.place == l.place.name && $0.via == l.via } }
+        let all: [(row: Row, sent: UInt64)] = s.engines.compactMap { e in
+            let mine = lines.filter { $0.engine == e.id }, level = busy.level[e.id] ?? 0, odd = mine.first(where: strange)
+            // An open app never stops talking completely, so what counts is work.
+            guard level > 0 || odd != nil || (from...minute).contains(where: { busy.was(e.id, mine, in: $0) }) else { return nil }
+            var row = Row(ai: e.id, name: e.name, level: level)
+            // Everything it moved to one place, through any program.
+            let there = Dictionary(grouping: mine, by: \.place.name).mapValues { $0.reduce(UInt64(0)) { $0 + $1.total(since: from).total } }
+            if let name = odd?.place.name ?? there.filter({ $0.value > 0 }).max(by: { ($0.value, $1.key) < ($1.value, $0.key) })?.key {
+                let to = mine.filter { $0.place.name == name }
+                row.place = to[0].place.sure == .unknown ? "Unknown" : name; row.odd = odd != nil
+                for l in to { for (t, b) in l.seconds { row.seconds[t, default: Bytes()].add(b) } }
+            }
+            return (row, mine.reduce(0) { $0 + $1.total(since: hour).tx })
+        }
+        // The three that matter most, always in the order of the AI page.
+        let top = Set(all.sorted { ($0.row.odd ? 1 : 0, $0.row.level > 0 ? 1 : 0, $0.sent) > ($1.row.odd ? 1 : 0, $1.row.level > 0 ? 1 : 0, $1.sent) }.prefix(3).map(\.row.ai))
+        let rank = Dictionary(uniqueKeysWithValues: Engine.all.enumerated().map { ($1.id, $0) })
+        var h = HomeStrip(rows: all.map(\.row).filter { top.contains($0.ai) }.sorted { (rank[$0.ai] ?? 99, $0.name) < (rank[$1.ai] ?? 99, $1.name) }, open: running.count, odd: !oddities.isEmpty, learning: learning, blind: blind, upTo: s.upTo)
+        h.folded = folded ?? (h.rows.isEmpty || running.isEmpty && !h.rows.contains(where: \.odd))
         if running.isEmpty {
-            guard let last = seen.filter({ $0.kind == .ai }).max(by: { $0.last < $1.last }) else { return nil }
-            return HomeStrip(rows: [], open: 0, sent: 0, odd: !oddities.isEmpty, last: "\(Engine.named(last.ai)?.name ?? last.ai) was last here\(calendar.isDate(last.last, inSameDayAs: now) ? ", at " : " ")\(AlertWords.moment(last.last, now: now, calendar: calendar, inSentence: true))")
+            let last = seen.filter { $0.kind == .ai }.max { $0.last < $1.last }; if last == nil, h.rows.isEmpty { return nil }
+            h.last = last.map { "\(Engine.named($0.ai)?.name ?? $0.ai) was last here\(calendar.isDate($0.last, inSameDayAs: now) ? ", at " : " ")\(AlertWords.moment($0.last, now: now, calendar: calendar, inSentence: true))" }
+        } else {
+            h.working = AIFacts.working(s.engines, busy: busy.contains); h.sent = lines.reduce(0) { $0 + $1.total(since: hour).tx }
         }
-        let from = FlowWatcher.minute(now) - 59
-        let lines = blind ? [] : s.lines.filter { $0.place.name != "Your network" && $0.total(since: from).total > 0 }
-        let all = running.map { e -> Row in
-            let mine = lines.filter { $0.engine == e.id }
-            let strange = mine.first { l in oddities.contains { $0.ai == l.engine && $0.place == l.place.name && $0.via == l.via } }
-            guard let l = strange ?? mine.max(by: { $0.total(since: from).tx < $1.total(since: from).tx }) else { return Row(ai: e.id, name: e.name, place: nil, sent: 0, received: 0, odd: false) }
-            // Everything this AI moved to that place, through any program.
-            let there = mine.filter { $0.place.name == l.place.name }.reduce(Bytes()) { $0 + $1.total(since: from) }
-            return Row(ai: e.id, name: e.name, place: l.place.sure == .unknown ? "Unknown" : l.place.name, sent: there.tx, received: there.rx, odd: strange != nil)
-        }
-        // The three that matter most, kept in the order they are listed everywhere else.
-        let top = Set(all.sorted { ($0.odd ? 1 : 0, $0.sent) > ($1.odd ? 1 : 0, $1.sent) }.prefix(3).map(\.ai))
-        return HomeStrip(rows: all.filter { top.contains($0.ai) }, open: running.count, working: all.count { $0.place != nil }, sent: lines.reduce(0) { $0 + $1.total(since: from).tx },
-                         odd: !oddities.isEmpty, learning: learning, blind: blind)
+        return h
     }
+
+    // MARK: The picture
+
+    static let size = CGSize(width: 336, height: 68)
+    /// The edge of the Mac, and where lines start and end.
+    static let edge: CGFloat = 194, start: CGFloat = 104, end: CGFloat = 247
+    static func heights(_ n: Int) -> [CGFloat] { n == 1 ? [34] : n == 2 ? [21, 47] : [14, 34, 54] }
+
+    /// For `AIMotion`: one card and at most one line for each tool.
+    var map: AIMapLayout {
+        var m = AIMapLayout(); m.size = Self.size; m.upTo = upTo
+        for (r, y) in zip(rows, Self.heights(rows.count)) {
+            m.nodes.append(.init(id: .ai(r.ai), kind: .ai, name: r.name, frame: CGRect(x: 12, y: y - 8, width: 88, height: 16), level: r.level))
+            if let p = r.place { m.flows.append(.init(id: r.ai, ai: r.ai, program: nil, place: .place(p), warn: r.odd, seconds: r.seconds)) }
+        }
+        return m
+    }
+    /// Something works or moves, so the picture does too.
+    var moves: Bool { rows.contains { $0.level > 0 || AIMapLayout.moves($0.seconds, upTo: upTo) } }
 }

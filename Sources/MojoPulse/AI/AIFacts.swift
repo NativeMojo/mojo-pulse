@@ -103,6 +103,12 @@ enum AIFacts {
     static func amount(_ b: UInt64) -> String { b == 0 ? "None" : b < 950_000 ? "<1 MB" : size(b) }
     static func amounts(_ b: Bytes) -> String { "\(amount(max(1, b.tx))) out, \(amount(max(1, b.rx))) in" }
 
+    /// The same in a small window: "↑ 38 ↓ 9 MB".
+    static func arrows(_ b: Bytes) -> String {
+        let o = amount(max(1, b.tx)), i = amount(max(1, b.rx)), unit = i.split(separator: " ").last.map(String.init) ?? ""
+        return "↑ \(o.hasSuffix(" " + unit) ? String(o.dropLast(unit.count + 1)) : o) ↓ \(i)"
+    }
+
     /// A share of the whole Mac, from cores kept busy: "10%", "<1%".
     static func share(_ cpu: Double?, cores: Int) -> String {
         guard let cpu else { return "Reading" }
@@ -154,19 +160,38 @@ enum AIFacts {
     static let activeFor: TimeInterval = 600
     static func active(_ r: AIRecord?, now: Date = Date()) -> [Session] { r?.sessions.filter { now.timeIntervalSince($0.last) < activeFor && !$0.folder.isEmpty } ?? [] }
 
-    static func doing(_ e: AIState, record: AIRecord?, online: Bool, model: String?, lastUsed: Date?, project: (String) -> String, now: Date = Date()) -> String {
+    /// Busy or quiet first, then what is known about it. `online`: it is moving
+    /// something right now, not only connected.
+    static func doing(_ e: AIState, busy: Bool, record: AIRecord?, online: Bool, model: String?, lastUsed: Date?, project: (String) -> String, now: Date = Date()) -> String {
         guard e.running else {
             guard let lastUsed else { return "Not running" }
             let c = Calendar.current
-            return c.isDate(lastUsed, inSameDayAs: now) ? "Last used at \(lastUsed.formatted(date: .omitted, time: .shortened))" : c.isDate(lastUsed, inSameDayAs: now.addingTimeInterval(-86400)) ? "Last used yesterday" : "Last used \(day(lastUsed, now: now))"
+            return "Not running, " + (c.isDate(lastUsed, inSameDayAs: now) ? "closed at \(lastUsed.formatted(date: .omitted, time: .shortened))" : c.isDate(lastUsed, inSameDayAs: now.addingTimeInterval(-86400)) ? "last used yesterday" : "last used \(day(lastUsed, now: now))")
         }
-        if Engine.named(e.id)?.runsOthers == true { return "Runs other AI tools" }
-        // A loaded model sits still until it is asked something.
-        if Engine.named(e.id)?.localModels == true { return model.map { (e.cpu ?? 0) > 0.05 ? "Answering with \($0)" : "\($0) is loaded" } ?? "Ready, no model loaded" }
-        let s = active(record, now: now), folders = Set(s.map { project($0.folder) }).sorted()
-        if folders.count == 1 { return e.id == "chatgpt" ? "Codex, in \(folders[0])" : "\(s.count) \(s.count == 1 ? "session" : "sessions") in \(folders[0])" }
-        if folders.count > 1 { return "\(s.count) sessions in \(folders.count) folders" }
-        return online ? "Using the internet" : "Open"
+        let engine = Engine.named(e.id), s = active(record, now: now), folders = Set(s.map { project($0.folder) }).sorted(), n = "\(s.count) \(s.count == 1 ? "session" : "sessions")"
+        guard busy else {
+            // A loaded model sits still until it is asked something.
+            if engine?.localModels == true { return model.map { "Quiet, \($0) model is loaded" } ?? "Quiet, no model is loaded" }
+            if engine?.runsOthers == true { return "Quiet, runs other AI tools" }
+            return s.isEmpty ? e.app ? "Quiet, the app is open" : "Quiet, it is open" : "Quiet: \(n) open"
+        }
+        if engine?.localModels == true { return model.map { "Busy: answering with \($0)" } ?? "Busy: working on this Mac" }
+        if engine?.runsOthers == true { return "Busy: running other AI tools" }
+        if folders.count == 1 { return e.id == "chatgpt" ? "Busy: Codex, in \(folders[0])" : "Busy: \(n) in \(folders[0])" }
+        if folders.count > 1 { return "Busy: \(n) in \(folders.count) folders" }
+        return online ? "Busy: using the internet" : "Busy: working on this Mac"
+    }
+
+    /// The line under the page's name, when nothing needs a look.
+    static func headline(_ engines: [AIState], busy: (String) -> Bool) -> String {
+        if !engines.contains(where: \.running) { return engines.count == 1 ? "\(engines[0].name) is not running." : "No AI tool is running." }
+        return "\(working(engines, busy: busy)). Nothing unusual."
+    }
+    /// How many are busy, while at least one is running. The AI page and Home say the same.
+    static func working(_ engines: [AIState], busy: (String) -> Bool) -> String {
+        let n = engines.count { $0.running && busy($0.id) }
+        if engines.count == 1 { return "\(engines[0].name) is \(n == 1 ? "busy" : "quiet")" }
+        return n == 0 ? "All AI tools are quiet" : "\(n) of \(engines.count) AI tools \(n == 1 ? "is" : "are") busy"
     }
 
     // MARK: Commands without asking

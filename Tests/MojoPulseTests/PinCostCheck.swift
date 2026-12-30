@@ -49,21 +49,48 @@ import Testing
     }
 
     /// The window's own thread, in a window that was put away: nothing may move there.
-    /// PULSE_PUT_AWAY names the pages.
+    /// PULSE_PUT_AWAY names the pages, PULSE_REST how long to wait first, for pages that come to rest.
     @Test func putAway() async throws {
         func busy() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e6 }
         let s = await PagePreview.services(folder: NSTemporaryDirectory(), database: FileManager.default.temporaryDirectory.appendingPathComponent("cost-\(UUID()).sqlite3").path), router = PulseRouter()
         let w = AwayWindow(contentRect: NSRect(x: -30000, y: -30000, width: 1120, height: 780), styleMask: [.titled, .fullSizeContentView, .resizable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false; let host = NSHostingView(rootView: PulseWindowView(services: s, router: router, engine: s.engine)); host.sizingOptions = []; w.contentView = host; w.alphaValue = 0; w.orderFrontRegardless()
         w.setFrameOrigin(NSPoint(x: -30000, y: -30000)); defer { w.orderOut(nil) }
+        let rest = ProcessInfo.processInfo.environment["PULSE_REST"].flatMap(Double.init) ?? 1.5
         for name in (ProcessInfo.processInfo.environment["PULSE_PUT_AWAY"] ?? "settings").split(separator: " ") {
             let p = name.split(separator: ":").map(String.init), page = PulsePage(rawValue: p[0])!
             router.go(page == .settings ? .alerts : .settings); try await Task.sleep(for: .milliseconds(100)); router.go(page); await PreviewStates.apply(p.count > 1 ? p[1] : "", page, router, s)
             var part: [Double] = []
-            for seen in [true, false] { w.show(seen); try await Task.sleep(for: .seconds(1.5));
+            for seen in [true, false] { w.show(seen); try await Task.sleep(for: .seconds(rest));
                 let a = busy(); try await Task.sleep(for: .seconds(2)); part.append((busy() - a) / 20) }
             w.show(true); print(String(format: "AWAY %@: %.1f%% of a core in view, %.1f%% put away", String(name), part[0], part[1]))
         }
+    }
+
+    /// What one picture of the menu's AI card costs, and what that makes at the rate the menu
+    /// draws. A window off screen does not follow the screen, so pictures are asked for one by one.
+    @Test func menuCard() async throws {
+        for state in ["aitwo", "clear", "aidone"] {
+            func strip(_ i: Int) -> HomeStrip { let (s, work, odd) = HomeAISamples.make(state); var h = HomeStrip.make(s, busy: work, oddities: odd, learning: false, blind: false)!; h.sent += UInt64(i) * 1_000_000; return h }
+            let feed = CardFeed(strip(0)), host = NSHostingView(rootView: CardCost(feed: feed).environment(\.colorScheme, .dark)), w = FilmWindow(contentRect: NSRect(x: -30000, y: -30000, width: 336, height: 160), styleMask: .borderless, backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false; w.contentView = host; w.hideAway(); try await Task.sleep(for: .seconds(1))
+            let all = (0..<150).map(strip); var idle: [Double] = [], cost: [Double] = [], drawn = 0
+            for k in 0..<5 {
+                idle.append(await ms(30) { try? await Task.sleep(for: .milliseconds(30)) }); let n = AIMotion.steps; var i = 0
+                cost.append(await ms(30) { feed.strip = all[k * 30 + i]; i += 1; try? await Task.sleep(for: .milliseconds(30)) }); drawn += AIMotion.steps - n
+            }
+            let one = (cost.sorted()[2] - idle.sorted()[2]) * 150 / Double(max(1, drawn))
+            print(String(format: "COST AI card %@: %.2f ms a picture (%d drawn), %.1f%% of a core at %.0f a second", state, one, drawn, one * PageDrawing.rate / 10, PageDrawing.rate)); w.orderOut(nil)
+        }
+    }
+
+    /// Reading this Mac's AI tools: seldom, as while the menu is closed, and often, as while it is open.
+    @Test func reading() async throws {
+        func used() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
+        let reader = AIReader(); _ = await reader.read(watched: false); try await Task.sleep(for: .seconds(6)); _ = await reader.read(watched: false)
+        let a = used(); try await Task.sleep(for: .seconds(20)); _ = await reader.read(watched: false); let b = used(); reader.watch("menu", true); try await Task.sleep(for: .seconds(2))
+        let c = used(); for _ in 0..<10 { _ = await reader.read(watched: false); try await Task.sleep(for: .seconds(2)) }; let d = used(); reader.stop()
+        print(String(format: "COST reading AI: menu closed %.2f%% of a core, menu open %.2f%%", (b - a) / 20 * 100, (d - c) / 20 * 100))
     }
 
     @Test func drawing() async throws {
@@ -97,4 +124,10 @@ final class AwayWindow: NSWindow {
     private var seen = true
     override var occlusionState: NSWindow.OcclusionState { seen ? .visible : [] }
     func show(_ on: Bool) { seen = on; NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: self) }
+}
+
+private final class CardFeed: ObservableObject { @Published var strip: HomeStrip; init(_ s: HomeStrip) { strip = s } }
+private struct CardCost: View {
+    @ObservedObject var feed: CardFeed
+    var body: some View { HomeAICard(strip: feed.strip, plan: nil, seen: false) {}.frame(width: 336) }
 }

@@ -343,54 +343,110 @@ private extension HomeReading {
 }
 
 @Suite struct HomeStripTests {
-    private let minute = FlowWatcher.minute(now)
-    private func snap(_ lines: [(ai: String, place: String, sent: UInt64)], running: [String]) -> Snapshot {
-        var s = Snapshot()
-        s.engines = running.map { AIState(id: $0, name: $0.capitalized, app: true, commandLine: true, running: true, programs: [:]) }
-        s.lines = lines.map { Line(engine: $0.ai, via: nil, place: Place(name: $0.place, sure: $0.place.first!.isNumber ? .unknown : .service), minutes: [minute - 3: Bytes(rx: 1000, tx: $0.sent)], info: RouteInfo(process: $0.ai)) }
+    private let minute = FlowWatcher.minute(now), second = Int(now.timeIntervalSince1970)
+    private typealias L = (ai: String, place: String, sent: UInt64, ago: Int)
+    private func snap(_ lines: [L], running: [String], closed: [String] = [], kb: [String: UInt64] = [:]) -> Snapshot {
+        var s = Snapshot(); s.taken = now; s.upTo = second; s.watchedSince = now.addingTimeInterval(-3000)
+        s.engines = running.map { AIState(id: $0, name: Engine.named($0)?.name ?? $0, app: true, commandLine: true, running: true, programs: [:]) } + closed.map { AIState(id: $0, name: Engine.named($0)?.name ?? $0, app: true, commandLine: true) }
+        s.lines = lines.map { l in Line(engine: l.ai, via: nil, place: Place(name: l.place, sure: l.place.first!.isNumber ? .unknown : .service), minutes: [minute - l.ago: Bytes(rx: 1000, tx: l.sent)],
+                                        seconds: kb[l.ai].map { k in Dictionary(uniqueKeysWithValues: (1...6).map { (second - $0, Bytes(rx: 0, tx: k * 1000)) }) } ?? [:], info: RouteInfo(process: l.ai)) }
         return s
     }
+    private func make(_ s: Snapshot?, _ level: [String: Double] = [:], past: [Int: Set<String>] = [:], odd: [AIOddity] = [], learning: Bool = false, blind: Bool = false, seen: [AISeen] = [], since: Date? = nil, folded: Bool? = nil) -> HomeStrip? {
+        .make(s, busy: AIBusy(level: level, past: Dictionary(uniqueKeysWithValues: past.map { (minute - $0, $1) })), oddities: odd, learning: learning, blind: blind, seen: seen, since: since, folded: folded, now: now, calendar: cal)
+    }
+    private let odd = AIOddity(ai: "chatgpt", speaker: "Codex", via: nil, place: "203.0.113.66", sent: 240_000_000, minutes: 6, pid: 1, path: "", chain: [], started: now)
 
     @Test func nothingRunningMeansNoStrip() {
-        #expect(HomeStrip.make(snap([], running: []), oddities: [], learning: false, blind: false, now: now) == nil)
-        #expect(HomeStrip.make(nil, oddities: [], learning: false, blind: false, now: now) == nil)
+        #expect(make(snap([], running: [])) == nil && make(nil) == nil)
     }
 
     @Test func saysWhoWasHereLast() {
         func seen(_ ai: String, _ at: Date, _ kind: AISeen.Kind = .ai) -> AISeen { AISeen(kind: kind, ai: ai, name: "", detail: "", first: at, last: at, allowed: false) }
-        func strip(_ s: [AISeen]) -> HomeStrip? { .make(snap([], running: []), oddities: [], learning: false, blind: false, seen: s, now: now, calendar: cal) }
-        let s = strip([seen("chatgpt", day(22, 9, 0)), seen("claude", day(23, 11, 20)), seen("gemini", now, .place)])
-        #expect(s?.title == "No AI tools running" && s?.text == "Claude was last here, at 11:20 AM" && s?.rows.isEmpty == true)
-        #expect(strip([seen("chatgpt", day(22, 9, 0))])?.text == "ChatGPT was last here yesterday, 9:00 AM")
+        let s = make(snap([], running: []), seen: [seen("chatgpt", day(22, 9, 0)), seen("claude", day(23, 11, 20)), seen("gemini", now, .place)])
+        #expect(s?.title == "No AI tools running" && s?.text == "Claude was last here, at 11:20 AM" && s?.folded == true)
+        #expect(make(snap([], running: []), seen: [seen("chatgpt", day(22, 9, 0))])?.text == "ChatGPT was last here yesterday, 9:00 AM")
+        // Closed a moment ago: one line at once, as when nothing was ever open.
+        #expect(make(snap([("claude", "Anthropic", 9_000_000, 1)], running: [], closed: ["claude"]), past: [1: ["claude"]], seen: [seen("claude", now)])?.folded == true)
     }
 
-    @Test func countsTheOnesAtWork() {
-        let s = HomeStrip.make(snap([("claude", "Anthropic", 100_000_000), ("chatgpt", "OpenAI", 25_000_000)], running: ["claude", "chatgpt", "gemini"]), oddities: [], learning: false, blind: false, now: now)!
-        #expect(s.title == "2 AI tools at work")
-        #expect(s.text == "125 MB sent this hour, nothing unusual")
-        #expect(s.rows.map(\.place) == ["Anthropic", "OpenAI", nil])
+    @Test("It counts who is busy now, in the words of the AI page")
+    func countsTheBusyOnes() {
+        let s = snap([("claude", "Anthropic", 100_000_000, 3), ("chatgpt", "OpenAI", 25_000_000, 3)], running: ["claude", "chatgpt"], closed: ["gemini"])
+        let one = make(s, ["claude": 0.7])!
+        #expect(one.title == "1 of 3 AI tools is busy" && one.text == "125 MB sent this hour, nothing unusual")
+        #expect(AIFacts.headline(s.engines) { $0 == "claude" } == one.title + ". Nothing unusual.")
+        #expect(one.rows.map(\.place) == ["Anthropic", "OpenAI"] && one.rows.map { $0.level > 0 } == [true, false] && !one.folded)
+        #expect(make(s, ["claude": 0.7, "chatgpt": 0.5])!.title == "2 of 3 AI tools are busy" && make(s)!.title == "All AI tools are quiet")
+        #expect(make(snap([], running: ["claude"]), ["claude": 0.5])!.title == "Claude is busy")
+        #expect(make(snap([], running: ["claude"]))!.text == "Nothing sent this hour")
+    }
+
+    @Test("Five quiet minutes and an AI tool leaves, though an open app never stops talking")
+    func leavesWhenQuiet() {
+        let chat: [L] = (0...9).map { ("claude", "Anthropic", 20_000, $0) }
+        #expect(make(snap(chat, running: ["claude"]), past: [5: ["claude"]])!.rows.count == 1)
+        let later = make(snap(chat, running: ["claude"]), past: [6: ["claude"]])!
+        #expect(later.rows.isEmpty && later.folded && later.title == "Claude is quiet")
+        // A lot was sent while nobody was looking at the processor.
+        #expect(make(snap([("claude", "Anthropic", 9_000_000, 4)], running: ["claude"]))!.rows.count == 1)
+    }
+
+    @Test("While the menu is open nothing leaves, and it keeps its height")
+    func staysWhileOpen() {
+        let s = snap([("claude", "Anthropic", 20_000, 0)], running: ["claude"]), opened = now.addingTimeInterval(-600)
+        let open = make(s, past: [12: ["claude"]], since: opened, folded: false)!
+        #expect(open.rows.map(\.ai) == ["claude"] && open.rows[0].level == 0 && !open.folded)
+        #expect(make(s, ["claude": 1], since: opened, folded: true)!.folded, "it was one line when it opened")
+        #expect(make(s, past: [16: ["claude"]], since: opened, folded: nil)!.folded)
+    }
+
+    @Test("A line carries what moved to the place it names, and nothing else")
+    func dotsAreThatPlace() {
+        let s = snap([("claude", "Anthropic", 9_000_000, 0), ("claude", "GitHub", 1_000_000, 0), ("chatgpt", "OpenAI", 900_000, 1)], running: ["claude", "chatgpt"], kb: ["claude": 40])
+        let r = make(s, ["claude": 0.7])!
+        #expect(r.rows[0].place == "Anthropic" && r.rows[0].seconds[second - 2] == Bytes(rx: 0, tx: 40_000) && r.rows[1].seconds.isEmpty && r.moves)
+        let m = r.map; #expect(m.nodes.map(\.frame.midY) == [21, 47] && m.flows.map(\.id) == ["claude", "chatgpt"] && m.upTo == second)
+        #expect(!make(s)!.rows.isEmpty && make(snap([("claude", "Anthropic", 9_000_000, 1)], running: ["claude"]))!.moves == false)
+        // Busy, with nothing sent: a model on this Mac.
+        #expect(make(snap([], running: ["ollama"]), ["ollama": 0.9])!.rows[0].place == nil)
+        // The network at home is not outside.
+        #expect(make(snap([("claude", "Your network", 9_000_000, 0)], running: ["claude"]), ["claude": 1])!.rows[0].place == nil)
     }
 
     @Test("While it is still learning what is usual, it does not say nothing is unusual")
-    func learning() {
-        let s = HomeStrip.make(snap([("claude", "Anthropic", 5_000_000)], running: ["claude"]), oddities: [], learning: true, blind: false, now: now)!
-        #expect(!s.text.contains("unusual") && s.title == "1 AI tool at work")
+    func learning() { #expect(!make(snap([("claude", "Anthropic", 5_000_000, 3)], running: ["claude"]), learning: true)!.text.contains("unusual")) }
+
+    @Test("An odd place is named Unknown and stays, also when it is over or its AI tool is closed")
+    func anOddPlaceStays() {
+        let l: [L] = [("chatgpt", "OpenAI", 900_000_000, 40), ("chatgpt", "203.0.113.66", 240_000_000, 40)]
+        let s = make(snap(l, running: ["chatgpt"]), odd: [odd])!
+        #expect(s.rows[0].place == "Unknown" && s.rows[0].odd && s.text == "See where the data is going" && !s.folded && s.map.flows[0].warn)
+        let closed = make(snap(l, running: [], closed: ["chatgpt"]), odd: [odd])!
+        #expect(closed.rows.count == 1 && !closed.folded && closed.title == "No AI tools running" && closed.text == "See where the data is going")
     }
 
-    @Test func anOddPlaceIsShownFirstAndNamedUnknown() {
-        let odd = AIOddity(ai: "chatgpt", speaker: "Codex", via: nil, place: "203.0.113.66", sent: 240_000_000, minutes: 6, pid: 1, path: "", chain: [], started: now)
-        let s = HomeStrip.make(snap([("chatgpt", "OpenAI", 900_000_000), ("chatgpt", "203.0.113.66", 240_000_000)], running: ["chatgpt"]), oddities: [odd], learning: false, blind: false, now: now)!
-        #expect(s.rows[0].place == "Unknown" && s.rows[0].odd && s.text == "See where the data is going")
-    }
-
-    @Test func threeAtMostAndTheBusiestOnesStay() {
-        let s = HomeStrip.make(snap([("d", "D", 9_000_000), ("c", "C", 5_000_000), ("b", "B", 7_000_000)], running: ["a", "b", "c", "d"]), oddities: [], learning: false, blind: false, now: now)!
-        #expect(s.rows.map(\.ai) == ["b", "c", "d"])
+    @Test("Three at most: something odd, then who is busy, then who sent most, in the order of the AI page")
+    func threeAtMost() {
+        let l: [L] = [("grok", "xAI", 9_000_000, 1), ("gemini", "Google", 5_000_000, 1), ("chatgpt", "OpenAI", 7_000_000, 1), ("claude", "Anthropic", 1_000_000, 1)], all = ["grok", "gemini", "chatgpt", "claude"]
+        #expect(Set(make(snap(l, running: all))!.rows.map(\.ai)) == ["grok", "gemini", "chatgpt"])
+        let busy = make(snap(l, running: all), ["claude": 0.5])!.rows.map(\.ai)
+        #expect(Set(busy) == ["claude", "grok", "chatgpt"] && busy == Engine.all.map(\.id).filter(busy.contains))
+        #expect(make(snap(l, running: all), Dictionary(uniqueKeysWithValues: all.map { ($0, 1) }))!.title == "4 of 4 AI tools are busy")
     }
 
     @Test func blindSaysSo() {
-        let s = HomeStrip.make(snap([("claude", "Anthropic", 5)], running: ["claude"]), oddities: [], learning: false, blind: true, now: now)!
-        #expect(s.text == "Can’t see connections right now" && s.title == "1 AI tool open")
+        let s = make(snap([("claude", "Anthropic", 5_000_000, 0)], running: ["claude"], closed: ["grok"]), ["claude": 0.6], blind: true)!
+        #expect(s.text == "Can’t see connections right now" && s.title == "1 of 2 AI tools is busy" && s.rows[0].place == nil && s.map.flows.isEmpty)
+    }
+
+    /// The small map plays the same data, with fewer, smaller and slower dots.
+    @Test @MainActor func dotsStopWithTheData() {
+        let s = make(snap([("claude", "Anthropic", 9_000_000, 0)], running: ["claude"], kb: ["claude": 40]), ["claude": 0.7])!, m = AIMotion(.home), start = Double(second)
+        m.step(s.map, at: start, k: 1); #expect(!m.lines(at: start + 0.5, k: 1)[0].out.dots.isEmpty && m.lines(at: start, k: 1)[0].back.dots.isEmpty)
+        for i in 0..<200 { m.step(s.map, at: start + Double(i) * 0.1, k: 1) }
+        let end = m.lines(at: start + 20, k: 1)[0]; #expect(end.out.dots.isEmpty && end.out.width == 1 && m.rests(at: start + 20))
+        #expect(AIMotion.dots(900_000_000, .home)!.count == 4 && AIMotion.dots(.max, .home)!.size <= 5.4 && AIMotion.dots(1999, .home) == nil && AIMotion.width(1e12, .home) == 4.6 && AIMotion.width(100, .home) == 1)
     }
 }
 
@@ -400,6 +456,12 @@ private extension HomeReading {
         let m = HomeModel(); m.listsAll = true; m.settle(neural: true, media: false)
         m.closed()
         #expect(!m.listsAll && !m.isOpen && m.showsNeural && !m.showsMedia)
+    }
+    /// Read often only while someone looks.
+    @Test func theMenuAsksForWhatMovesNow() async throws {
+        let ai = AIMonitor(database: nil, defaults: nil)
+        ai.menuOpened(); #expect(ai.reader.pace == 1); ai.menuOpened()
+        ai.menuClosed(); #expect(ai.reader.pace == AIReader.quietPoll); ai.menuClosed(); ai.stop()
     }
 }
 

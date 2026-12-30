@@ -12,9 +12,9 @@ import Combine
     enum Feed: Equatable { case starting, ok, failed(lastGood: Date?) }
     @Published private(set) var snapshot: Snapshot? {
         // Kept through a failed reading, so the map does not rearrange itself.
-        didSet { if let s = snapshot, s.watchedSince != nil { lastOnline = Dictionary(grouping: s.lines, by: \.engine).mapValues { Set($0.compactMap(\.via)) } } }
+        didSet { if let s = snapshot, s.watchedSince != nil { lastOnline = AIMapLayout.online(s) } }
     }
-    /// The programs of each AI that used the network at the last good reading.
+    /// The programs of each AI that were on the map at the last good reading.
     private(set) var lastOnline: [String: Set<String>] = [:]
     @Published private(set) var feed: Feed = .starting
     @Published private(set) var records: [String: AIRecord]?
@@ -22,7 +22,15 @@ import Combine
     /// The AIs are being asked how much of their plans is used.
     @Published private(set) var askingPlans = false
     @Published private(set) var seen: [AISeen] = []
+    /// What needs a look. It stays until someone has looked, also when it is over.
     @Published private(set) var oddities: [AIOddity] = []
+    /// The part of `oddities` that is going on now, and what was looked at.
+    private var live: [AIOddity] = [], looked: Set<String> = []
+    /// The traffic behind something that was not looked at yet, once it is
+    /// older than the hour Pulse keeps.
+    private(set) var kept: [String: Line] = [:]
+    /// Who is working now, and who was in the past hour.
+    private(set) var busy = AIBusy()
     @Published private(set) var trafficSlots: [String: Set<Int>] = [:]
     @Published private(set) var localModel: (name: String, memory: UInt64, since: Date?)?
     /// AI websites open in a browser: nil until turned on and read.
@@ -36,7 +44,7 @@ import Combine
     /// Also feeds the network pages.
     let reader = AIReader()
     private let memory = RecordMemory()
-    private var task: Task<Void, Never>?, watchers = 0, goodAt: Date?, triedAt = Date.distantPast
+    private var task: Task<Void, Never>?, watchers = 0, menu = false, goodAt: Date?, triedAt = Date.distantPast
     private var recordsBusy = false, recordsAt = Date.distantPast, accessBusy = false, limitsAt = Date.distantPast, toolsAt = Date.distantPast, day = 0
     private(set) var watchingSince: Date?
 
@@ -55,7 +63,7 @@ import Combine
             while !Task.isCancelled {
                 await self?.sample()
                 // Often while someone is looking, seldom when no one is.
-                let wait = self?.watchers ?? 0 > 0 ? 2.0 : 20.0
+                let wait = self.map { $0.watchers > 0 || $0.menu } == true ? 2.0 : 20.0
                 try? await Task.sleep(for: .seconds(wait))
             }
         }
@@ -74,9 +82,9 @@ import Combine
         let (snap, ok, model) = await reader.read(watched: watchers > 0)
         guard !Task.isCancelled else { return }
         if ok { goodAt = Date(); feed = .ok } else { feed = .failed(lastGood: goodAt) }
-        localModel = model; snapshot = snap
+        busy.take(snap); localModel = model; snapshot = snap
         remember(snap)
-        oddities = AIFacts.oddities(snap.lines, seen: seen, watchingSince: watchingSince)
+        note(AIFacts.oddities(snap.lines, seen: seen, watchingSince: watchingSince), snap)
         // The list of tools is a few small settings files, so it is checked even when no one is looking.
         if Date().timeIntervalSince(toolsAt) > 300 {
             toolsAt = Date()
@@ -93,7 +101,28 @@ import Combine
     /// What becomes an alert: a lot sent somewhere new, and tools added in the past day.
     var signal: AISignal {
         let now = Date(), since = watchingSince ?? now
-        return AISignal(oddities: oddities, newTools: seen.filter { $0.kind == .tool && !$0.allowed && now.timeIntervalSince($0.first) < 86400 && $0.first.timeIntervalSince(since) > AIFacts.learning }.map { .init(ai: $0.ai, name: $0.name) })
+        return AISignal(oddities: live, newTools: seen.filter { $0.kind == .tool && !$0.allowed && now.timeIntervalSince($0.first) < 86400 && $0.first.timeIntervalSince(since) > AIFacts.learning }.map { .init(ai: $0.ai, name: $0.name) })
+    }
+
+    // MARK: Something unusual
+
+    func note(_ now: [AIOddity], _ s: Snapshot) {
+        live = now
+        // When connections cannot be read, nothing is over.
+        let old = oddities.filter { o in !now.contains { $0.id == o.id } && !looked.contains(o.id) && kept[o.id] != nil }
+        looked.formIntersection(now.map(\.id))
+        for o in now + old { if let l = s.lines.first(where: { $0.engine == o.ai && $0.via == o.via && $0.place.name == o.place }) { kept[o.id] = l } }
+        let all = now + old; if all != oddities { oddities = all }
+        kept = kept.filter { k, _ in all.contains { $0.id == k } }
+    }
+    /// Someone opened it on the map. When it is over it may leave now.
+    func looked(at pick: AIPick) {
+        for o in oddities where pick == .place(o.place) || o.via.map({ pick == .program(o.ai, $0) }) == true { looked.insert(o.id) }
+    }
+    /// The snapshot with the traffic behind everything that still needs a look.
+    func withKept(_ s: Snapshot) -> Snapshot {
+        let gone = oddities.compactMap { o in s.lines.contains { $0.engine == o.ai && $0.via == o.via && $0.place.name == o.place } ? nil : kept[o.id] }
+        guard s.watchedSince != nil, !gone.isEmpty else { return s }; var s = s; s.lines += gone; return s
     }
 
     // MARK: Memory
@@ -132,7 +161,7 @@ import Combine
         for i in seen.indices where seen[i].name == p[3] && (p[1] == "place" ? seen[i].kind == .place : seen[i].kind == .tool && seen[i].ai == p[2]) {
             seen[i].allowed = yes; try? database?.aiSave(seen[i])
         }
-        if yes, p[1] == "place" { oddities.removeAll { $0.place == p[3] } }
+        if yes, p[1] == "place" { oddities.removeAll { $0.place == p[3] }; live.removeAll { $0.place == p[3] } }
     }
     var newToday: [AISeen] { AIFacts.newToday(seen, watchingSince: watchingSince) }
     var isLearning: Bool { watchingSince.map { Date().timeIntervalSince($0) < AIFacts.learning } ?? true }
@@ -150,8 +179,13 @@ import Combine
 
     /// An AI with a plan that Pulse can read is on this Mac.
     var hasPlans: Bool { snapshot?.engines.contains { AccessReader.withPlans.contains($0.id) } ?? false }
-    /// The menu opened: ask again unless the answer is a few minutes old.
-    func menuOpened() { if hasPlans, Date().timeIntervalSince(limitsAt) > 300 { refreshAccess(olderThan: 300, always: true) } }
+    /// The menu opened: its small map needs what moves right now. The plans are
+    /// asked for again unless the answer is a few minutes old.
+    func menuOpened() {
+        if !menu, watchers >= 0 { menu = true; reader.watch("menu", true); task?.cancel(); task = nil; start() }
+        if hasPlans, Date().timeIntervalSince(limitsAt) > 300 { refreshAccess(olderThan: 300, always: true) }
+    }
+    func menuClosed() { guard menu else { return }; menu = false; reader.watch("menu", false) }
 
     func refreshAccess(olderThan age: TimeInterval = 600, always: Bool = false) {
         guard !accessBusy, watchers > 0 || always else { return }
@@ -195,8 +229,8 @@ import Combine
     /// As if Pulse had been watching since then, so new things count as new.
     func preview(since: Date) { watchingSince = since }
     /// Sample data for page previews.
-    func preview(snapshot: Snapshot?, feed: Feed, records: [String: AIRecord]?, access: Access? = nil, seen: [AISeen] = [], oddities: [AIOddity] = [], since: Date? = nil, slots: [String: Set<Int>] = [:], model: (String, UInt64, Date?)? = nil) {
-        stop(); self.snapshot = snapshot; self.feed = feed; self.records = records; self.access = access; self.seen = seen; self.oddities = oddities; watchingSince = since; trafficSlots = slots
+    func preview(snapshot: Snapshot?, feed: Feed, records: [String: AIRecord]?, access: Access? = nil, seen: [AISeen] = [], oddities: [AIOddity] = [], since: Date? = nil, slots: [String: Set<Int>] = [:], model: (String, UInt64, Date?)? = nil, busy: AIBusy = AIBusy()) {
+        stop(); self.busy = busy; live = oddities; self.snapshot = snapshot; self.feed = feed; self.records = records; self.access = access; self.seen = seen; self.oddities = oddities; watchingSince = since; trafficSlots = slots
         localModel = model.map { (name: $0.0, memory: $0.1, since: $0.2) }; watchers = -1000
     }
     #endif
@@ -213,6 +247,8 @@ final class AIReader: @unchecked Sendable {
     private var started = false, watching: [String: Double] = [:], namedAt = Date.distantPast
     private var poll: Double { lock.withLock { watching.values.min() ?? Self.quietPoll } }
     var running: Bool { lock.withLock { started } }
+    /// Seconds between two readings of the counters.
+    var pace: Double { poll }
 
     /// Someone started or stopped looking. Read as often as the one who wants
     /// it most.

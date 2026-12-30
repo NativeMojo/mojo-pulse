@@ -7,7 +7,9 @@ import Foundation
 @MainActor enum AIPreview {
     /// What is open, searched for or shown on top of the page.
     static var pick: AIPick?, totals: AITotals?, search: String?, lookup: AIContext.Lookup?, busy = false
-    static func clear() { pick = nil; totals = nil; search = nil; lookup = nil; busy = false }
+    /// The map as it was this many minutes ago.
+    static var back: Int?
+    static func clear() { pick = nil; totals = nil; search = nil; lookup = nil; busy = false; back = nil }
     /// Makes the sample read like the Mac in the drawings: 14 cores, and no real names.
     static func adjust(_ c: inout AIContext) {
         guard busy else { return }
@@ -51,12 +53,14 @@ import Foundation
         case "unread": totals = AITotals(cpu: .init(value: "Unknown", note: "Pulse could not read it. It will try again in 1 minute"), memory: .init(value: "Unknown", note: "Pulse could not read it. It will try again in 1 minute"))
         default: break
         }
-        ai.preview(snapshot: s, feed: feed, records: AISample.records(), access: AISample.access(), seen: [AISeen(kind: .ai, ai: "grok", name: "", detail: "", first: .distantPast, last: Date(timeIntervalSinceNow: -86400), allowed: false)], oddities: odd, model: ("qwen3", UInt64(8.1 * gb), Date(timeIntervalSinceNow: -840)))
+        ai.preview(snapshot: s, feed: feed, records: AISample.records(), access: AISample.access(), seen: [AISeen(kind: .ai, ai: "grok", name: "", detail: "", first: .distantPast, last: Date(timeIntervalSinceNow: -86400), allowed: false)], oddities: odd, model: ("qwen3", UInt64(8.1 * gb), Date(timeIntervalSinceNow: -840)), busy: worked(s))
         ai.readsRecords = true
     }
+    static func worked(_ s: Snapshot) -> AIBusy { var b = AIBusy(); b.take(s); return b }
 
     static func apply(_ state: String, _ router: PulseRouter, _ ai: AIMonitor) async {
         if state == "ax" || state.hasPrefix("ax.") { boards(String(state.dropFirst(3)), router, ai); return }
+        if state.hasPrefix("am.") { AICalm.apply(String(state.dropFirst(3)), ai); return }
         switch state {
         case "live": ai.readsRecords = true
         case "today": ai.readsRecords = true; ai.preview(since: Date(timeIntervalSinceNow: -9e5)); router.aiTab = .today
@@ -66,7 +70,7 @@ import Foundation
         case "empty": ai.preview(snapshot: Snapshot(), feed: .ok, records: nil)
         case "looking": ai.preview(snapshot: nil, feed: .starting, records: nil)
         case "blind": var s = sample(); s.watchedSince = nil; s.lines = []; s.incoming = []; s.ports = []; ai.preview(snapshot: s, feed: .failed(lastGood: Date(timeIntervalSinceNow: -700)), records: nil)
-        case "sample": ai.preview(snapshot: sample(), feed: .ok, records: nil, model: ("qwen3", 8_100_000_000, nil))
+        case "sample": let s = sample(); ai.preview(snapshot: s, feed: .ok, records: nil, model: ("qwen3", 8_100_000_000, nil), busy: worked(s))
         case "odd":
             var s = sample(); let now = FlowWatcher.minute(Date())
             s.lines.append(Line(engine: "chatgpt", via: "python", place: Place(name: "203.0.113.66", sure: .unknown), minutes: [now - 5: Bytes(rx: 1_000_000, tx: 120_000_000), now: Bytes(rx: 0, tx: 120_000_000)], info: RouteInfo(process: "python", chain: ["codex", "zsh", "python"], first: Date(timeIntervalSinceNow: -360))))
@@ -80,7 +84,7 @@ import Foundation
     static func sample() -> Snapshot {
         var s = Snapshot(); s.watchedSince = Date(timeIntervalSinceNow: -3600); let now = FlowWatcher.minute(Date())
         s.engines = [AIState(id: "claude", name: "Claude", app: true, commandLine: true, running: true, processes: 148, memory: 4_100_000_000, programs: ["git": 9, "node": 18]), AIState(id: "chatgpt", name: "ChatGPT", app: true, commandLine: true, running: true, processes: 51, memory: 1_900_000_000, programs: ["python": 3]), AIState(id: "gemini", name: "Gemini", app: false, commandLine: true, running: true, processes: 6), AIState(id: "ollama", name: "Ollama", app: true, commandLine: true, running: true, processes: 2), AIState(id: "grok", name: "Grok", app: true, commandLine: true)]
-        func l(_ e: String, _ v: String?, _ p: String, _ out: UInt64, _ inn: UInt64, _ m: ClosedRange<Int>) -> Line { let n = UInt64(m.count); return Line(engine: e, via: v, place: Place(name: p, sure: .service), minutes: Dictionary(uniqueKeysWithValues: m.map { (now - 59 + $0, Bytes(rx: inn * 1_000_000 / n, tx: out * 1_000_000 / n)) }), info: RouteInfo(process: v ?? e)) }
+        func l(_ e: String, _ v: String?, _ p: String, _ out: UInt64, _ inn: UInt64, _ m: ClosedRange<Int>) -> Line { let n = UInt64(m.count); return Line(engine: e, via: v, place: Place(name: p, sure: .service), minutes: Dictionary(uniqueKeysWithValues: m.map { (now - 59 + $0, Bytes(rx: inn * 1_000_000 / n, tx: out * 1_000_000 / n)) }), seconds: AISample.seconds(Double(inn) / Double(n) / 0.06, Double(out) / Double(n) / 0.06), info: RouteInfo(process: v ?? e)) }
         s.lines = [l("claude", nil, "Anthropic", 38, 4, 0...59), l("claude", "git", "GitHub", 6, 3, 52...59), l("claude", "node", "npm registry", 2, 11, 50...59), l("chatgpt", nil, "OpenAI", 71, 9, 12...59), l("chatgpt", "python", "Amazon cloud", 7, 6, 38...59), l("gemini", nil, "Google", 1, 3, 44...59)]
         s.incoming = [Incoming(engine: "chatgpt", via: "python", port: 8000, from: "Chrome", thisMac: true)]; s.ports = [AIModel.OpenPort(engine: "chatgpt", program: "python", port: 8000, thisMacOnly: true)]
         return s
@@ -101,7 +105,13 @@ enum AISample {
         var u = users[...]
         let contacts = a.flatMap { x -> [Contact] in
             let k = max(1, x.open); return (0..<k).map { i in Contact(address: x.ip, port: x.ip == "140.82.116.22" ? 22 : 443, process: u.popFirst() ?? ProcID(pid: 900, start: UInt64((last.timeIntervalSince1970 - ran) * 1e6)), bytes: Bytes(rx: UInt64(x.inn * 1e6 / Double(k)), tx: UInt64(x.out * 1e6 / Double(k))), connections: i == 0 ? x.connections - (k - 1) : 1, open: x.open > 0 ? 1 : 0, first: last.addingTimeInterval(-ran), last: Date(timeIntervalSinceNow: -x.ago * 60)) } }
-        return Line(engine: ai, via: via, place: place, minutes: Dictionary(uniqueKeysWithValues: m.map { (now - 59 + $0, Bytes(rx: UInt64(inn * 1e6 / n), tx: UInt64(out * 1e6 / n))) }), addresses: a.map(\.ip), info: RouteInfo(process: via ?? ai, path: "/opt/homebrew/bin/\(via ?? ai)", chain: ["codex", "zsh", via ?? ""], first: last.addingTimeInterval(-ran), last: last, connections: a.reduce(0) { $0 + $1.connections }), contacts: contacts)
+        return Line(engine: ai, via: via, place: place, minutes: Dictionary(uniqueKeysWithValues: m.map { (now - 59 + $0, Bytes(rx: UInt64(inn * 1e6 / n), tx: UInt64(out * 1e6 / n))) }), seconds: a.contains { $0.open > 0 } ? seconds(inn / n / 0.06, out / n / 0.06) : [:], addresses: a.map(\.ip), info: RouteInfo(process: via ?? ai, path: "/opt/homebrew/bin/\(via ?? ai)", chain: ["codex", "zsh", via ?? ""], first: last.addingTimeInterval(-ran), last: last, connections: a.reduce(0) { $0 + $1.connections }), contacts: contacts)
+    }
+
+    /// The newest seconds of a line that moves this many KB a second, up and down as real traffic does.
+    static func seconds(_ inn: Double, _ out: Double) -> [Int: Bytes] {
+        let t = Int(Date().timeIntervalSince1970); return Dictionary(uniqueKeysWithValues: (0..<14).map { i in
+            func f(_ n: Int) -> Double { 1000 * (0.25 + 1.5 * AIMotion.chance(n + Int(inn * 10 + out), i)) }; return (t - i, Bytes(rx: UInt64(inn * f(1)), tx: UInt64(out * f(2)))) })
     }
 
     static func snapshot(odd: Bool = false, unnamed: Bool = false) -> Snapshot {
@@ -131,6 +141,7 @@ enum AISample {
             s.lines[n].info.pid = 48213; s.lines[n].info.chain = ["claude", "zsh", "uv", "python"]; s.lines[n].info.first = Date(timeIntervalSinceNow: -360)
         } else if odd { s.lines[s.lines.count - 1].info.pid = 52340; s.lines[s.lines.count - 1].info.first = Date(timeIntervalSinceNow: -360) }
         s.incoming = [Incoming(engine: "chatgpt", via: "python", port: 8000, from: "Google Chrome Helper", thisMac: true, connections: 2)]
+        s.incoming[0].minutes = [FlowWatcher.minute(Date()): Bytes(rx: 1_900_000, tx: 240_000)]; s.incoming[0].seconds = seconds(32, 0)
         s.ports = [("claude", "node", 5173), ("chatgpt", "python", 8000), ("claude", "redis-server", 57502), ("ollama", "ollama", 11434)].map { AIModel.OpenPort(engine: $0.0, program: $0.1, port: $0.2, thisMacOnly: true) }
         return s
     }
