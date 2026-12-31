@@ -44,16 +44,19 @@
 </section>
 
 <section class="part">
-  <div class="frame"><video class="film" src="/assets/m/ai.mp4" poster="/assets/m/ai.webp" data-phone="/assets/m/aiphone.mp4" data-phone-poster="/assets/m/aiphone.webp" muted loop playsinline preload="none" aria-label="The AI activity page. Clicking python shows its 27 running copies and the addresses they use. Then a new address appears in orange, with 240 MB sent and a button to quit the program."></video></div>
+  <div class="frame"><video class="film" src="/assets/m/ai.mp4" poster="/assets/m/ai.webp" data-phone="/assets/m/aiphone.mp4" data-phone-poster="/assets/m/aiphone.webp" muted loop playsinline preload="none" aria-label="The AI activity page. Clicking python shows its 27 running copies and the addresses they use. Then a new address appears in yellow, with 240 MB sent and a button to quit the program. At the end every AI is quiet and nothing on the map moves."></video></div>
   <p class="under">This is the real app. The data is made up.</p>
 </section>
 
-<section class="part">
-  <h2>Follow the line</h2>
+<section class="part" id="line">
+  <div class="intro">
+    <h2>Follow the line</h2>
+    <div><p>The dots move only while data moves. When an AI does nothing, it says Quiet and its lines are still. What it has finished leaves the map after a few minutes.</p></div>
+  </div>
   <ol class="steps">
     <li><h3>Which AI</h3><p>On the left is every AI at work on this Mac, in an app, in the terminal or running on the Mac itself, with the CPU and memory it uses.</p></li>
     <li><h3>Which program</h3><p>In the middle are the programs it started. Click one to see every copy, who started it and what it is connected to.</p></li>
-    <li><h3>Which place</h3><p>On the right is where the data goes: the company, the address and how much was sent. A place no AI here has used before turns orange.</p></li>
+    <li><h3>Which place</h3><p>On the right is where the data goes: the company, the address and how much was sent. A place no AI here has used before turns yellow.</p></li>
   </ol>
 </section>
 
@@ -100,6 +103,6 @@
   <p>© 2026 NativeMojo LLC</p>
 </footer>
 </div>
-<script src="/pulse.js?v=2.5.0" defer></script>
+<script src="/pulse.js?v=2.5.1" defer></script>
 </body>
 </html>
