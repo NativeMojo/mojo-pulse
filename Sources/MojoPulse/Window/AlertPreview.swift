@@ -73,6 +73,9 @@ import Foundation
             let b = PreviewFakes.charger(state == "charger" ? "losing" : state == "chargerbad" ? "almostempty" : "blind")!, f = b.fall!
             let i = make(f.isAlmostEmpty ? "battery.chargerCritical" : "battery.charger", .battery, f.isAlmostEmpty ? .issue : .watch, ChargerDetector.context(b, f, p, Date()), f.since)
             s.engine.resume(board.filter { $0.templateKey != "event.crash" } + [i]); router.alert = i.signature
+        case "addons", "addonbad", "addoneditor", "addonaddress", "addonskill", "addonstart", "addonmaybe", "addonkeys", "addonprogram", "addonred", "addonyellow":
+            let all = AddOnSamples.incidents, kind = String(state.dropFirst(5))
+            s.engine.resume(state == "addonyellow" ? [all[2], all[3]] : state == "addonred" ? [all[0], all[1]] : state == "addons" ? Array(all[0...4]) : kind == "editor" ? [all[1]] : all.filter { $0.templateKey == "addons.\(kind)" }.prefix(1).map { $0 }); router.alert = s.engine.activeIncidents.first?.signature
         case "apps", "appmaker", "apphidden", "appperson":
             s.engine.resume(AppSamples.incidents); router.alert = s.engine.activeIncidents.first { $0.templateKey == "apps." + (state == "apps" ? "maker" : state.dropFirst(3)) }?.signature
         case "around":

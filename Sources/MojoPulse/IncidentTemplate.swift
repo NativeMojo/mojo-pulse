@@ -216,6 +216,9 @@ enum IncidentTemplates {
         case let k where k.hasPrefix("around."):
             let t = AroundText.alert(AlertGroup(id: incident.signature, incidents: [incident]), now: Date(), calendar: .current)
             return IncidentCopy(title: t?.title ?? "Something is around", what: t?.what ?? "", why: t?.matters, action: t.map { "\($0.step). \($0.why)" })
+        case let k where k.hasPrefix("addons."):
+            let t = AddOnText.alert(AlertGroup(id: incident.signature, incidents: [incident]), now: Date(), calendar: .current)
+            return IncidentCopy(title: t?.title ?? "An add-on changed", what: t?.what ?? "", why: t?.matters, action: t.map { "\($0.step). \($0.why)" })
         case let k where k.hasPrefix("apps."):
             let t = AppText.alert(AlertGroup(id: incident.signature, incidents: [incident]), now: Date(), calendar: .current)
             return IncidentCopy(title: t?.title ?? "An app changed", what: t?.what ?? "", why: t?.matters, action: t.map { "\($0.step). \($0.why)" })
@@ -769,6 +772,8 @@ enum IncidentTemplates {
         switch key {
         case let k where k.hasPrefix("around."):
             return AroundText.past(k, c)?.sub
+        case let k where k.hasPrefix("addons."):
+            return AddOnText.past(k, c)?.sub
         case let k where k.hasPrefix("apps."):
             return AppText.past(k, c)?.sub
         case "ai.newPlace":

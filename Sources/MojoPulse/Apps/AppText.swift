@@ -2,11 +2,19 @@ import Foundation
 
 /// Where in App Check the window is.
 struct AppWhere: Hashable, Sendable {
-    enum Tab: String, CaseIterable, Sendable { case apps, updates, file }
+    enum Tab: String, CaseIterable, Sendable { case apps, updates, addOns, file }
     var tab = Tab.apps
     /// The app whose page is open.
     var app: String?
-    var isInside: Bool { app != nil }
+    /// The add-on whose page is open: "bad:…", "add:…", "set:…" or "brew".
+    var addOn: String?
+    /// The step-by-step parts of Add-ons: the tour, the guide for a bad one, the same as practice, and the help for one that changed.
+    enum Spot: Hashable, Sendable { case tour(Int), fix(Int), practice(Int), decide, off }
+    var spot: Spot?
+    /// The tour has its own way back and on, so it does not count.
+    var isInside: Bool { if case .practice = spot { return true }; return app != nil || addOn != nil }
+    init(tab: Tab = .apps, app: String? = nil) { self.tab = tab; self.app = app }
+    init(addOn: String?, _ spot: Spot? = nil) { tab = .addOns; self.addOn = addOn; self.spot = spot }
 }
 
 extension AppAbility {

@@ -48,6 +48,7 @@
     <tr><td>GitHub</td><td>To see if there is a new version. Nothing is installed until you say so: each time, or once with the switch “Let Pulse update itself”.</td></tr>
     <tr><td>Cloudflare, Google and Quad9</td><td>Tiny checks of whether the internet answers and how fast, about 2 MB a day. Your router and your provider get them too. The regular speed checks can be turned off.</td></tr>
     <tr><td>MojoVerify</td><td>This is our own lookup service. It tells Pulse your public address and which provider or VPN it belongs to, so Pulse can show if your VPN works. It learns your address, as every website you visit does.</td></tr>
+    <tr><td>MojoVerify, the list of bad add‑ons</td><td>Every four hours Pulse asks for the list of code packages, extensions and AI tools known to be bad, and downloads it when it changed. Every Mac gets the same file, from our storage at Amazon. Your add‑ons are compared with it on your Mac, so nobody learns what you have. A switch in Settings turns it off.</td></tr>
     <tr><td>Your AI tools</td><td>If one of them has a plan, Pulse asks the tool on your Mac how much is left when you open the menu. The tool then asks its maker, with its own sign‑in. Pulse never sees that sign‑in.</td></tr>
     <tr><td>Apple</td><td>When you join a Wi‑Fi network, and now and then while you are on it: is there a sign‑in page, and is anyone reading your secure connections? For App Store apps, Pulse asks Apple who the seller is and sends the app’s identifier.</td></tr>
     <tr><td>Apple or Cloudflare, with a VPN</td><td>If all your web pages seem to go through a VPN, Pulse now and then checks if some can still go around it. That is one short hello to one of their web servers, with nothing in it. If the VPN has a gap, the server sees your own address.</td></tr>
@@ -61,6 +62,7 @@
     <tr><td>Learning from other Macs</td><td>Once a week, a few rounded counts go to MojoVerify: how often parts of macOS and well‑known apps caused alerts, and which kinds of alert you dismissed or allowed. The week goes with them, and your macOS version, which is checked but not kept. Never a file, a project, a name, an address, or an app that isn’t on the public list. Pulse shows you the exact lines. Off until you turn it on.</td></tr>
     <tr><td>Lookup</td><td>The website or address you type goes to MojoVerify.</td></tr>
     <tr><td>Looking up an app</td><td>“Look it up” in App Check opens your browser with a search for the app’s name on DuckDuckGo.</td></tr>
+    <tr><td>How old an address is</td><td>If an AI tool or a skill goes to a new address and you press “Help me decide”, Pulse asks MojoVerify how old the new address is, and the one before it. Only those, never the tool’s name, and never a name from your own network.</td></tr>
     <tr><td>Network test</td><td>Test files from Apple, or from Cloudflare when Apple can’t be reached. Up to 1 GB for a full test.</td></tr>
     <tr><td>Scanning a device</td><td>Pulse contacts the one device you picked, on your network or over Bluetooth, and shows what it answers. That stays at home, but the device may notice. If you flag a device, you can let Pulse scan it once a day.</td></tr>
   </tbody></table>
@@ -80,6 +82,7 @@
   <table class="answers"><tbody>
     <tr><td>Your AI</td><td>Chats, prompts, commands, file names and sign‑ins. Pulse doesn’t keep your conversations at all.</td></tr>
     <tr><td>Your apps</td><td>Which ones you use, what they do and who they talk to, except for the bare addresses or the weekly counts, if you turned those on. How much processor and memory each app used is kept on your Mac for 7 days, then deleted. The list of your apps, who made them and what their updates changed is kept on your Mac too.</td></tr>
+    <tr><td>Your add‑ons</td><td>Which code packages, extensions, AI tools and skills you have. To see changes, Pulse remembers where each AI tool goes, what it starts and what a skill says, on your Mac only, and never a key from its settings. If something bad could have read your keys, Pulse lists them: it sees that such a file is there, and doesn’t open it.</td></tr>
     <tr><td>Your network</td><td>Its name, its devices, its history, and what is near you over Bluetooth.</td></tr>
     <tr><td>Your files</td><td>App Check and Disk read them on your Mac only.</td></tr>
   </tbody></table>
@@ -97,7 +100,7 @@
 <section class="part">
   <div class="intro">
     <h2>Getting rid of it.</h2>
-    <div><p>If Pulse learns from other Macs, turn that off first: that deletes what your Mac sent, and its key. Then drag Pulse to the Trash. It leaves no helper behind. Its data is in <code>~/Library/Application Support/MojoPulse</code>, its settings in <code>~/Library/Preferences/com.mojo.pulse.plist</code>. Delete those too and nothing it knew is left.</p><p>All of this can be checked: the source is on <a href="https://github.com/NativeMojo/mojo-pulse" rel="noopener">GitHub</a>. If you find something that isn’t as described here, <a href="https://github.com/NativeMojo/mojo-pulse/issues" rel="noopener">tell us</a>.</p><p>This website counts page views, without cookies: which page, and which website sent you. Downloads come from GitHub.</p><p>Last updated December 27, 2026.</p></div>
+    <div><p>If Pulse learns from other Macs, turn that off first: that deletes what your Mac sent, and its key. Then drag Pulse to the Trash. It leaves no helper behind. Its data is in <code>~/Library/Application Support/MojoPulse</code>, its settings in <code>~/Library/Preferences/com.mojo.pulse.plist</code>. Delete those too and nothing it knew is left.</p><p>All of this can be checked: the source is on <a href="https://github.com/NativeMojo/mojo-pulse" rel="noopener">GitHub</a>. If you find something that isn’t as described here, <a href="https://github.com/NativeMojo/mojo-pulse/issues" rel="noopener">tell us</a>.</p><p>This website counts page views, without cookies: which page, and which website sent you. Downloads come from GitHub.</p><p>Last updated December 31, 2026.</p></div>
   </div>
 </section>
 

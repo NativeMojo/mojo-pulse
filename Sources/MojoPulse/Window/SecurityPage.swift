@@ -499,6 +499,9 @@ struct SecurityReport: Equatable {
         case "around.flag": return ("flag", AroundText.flagRow(c), c["key"] == "air" ? "It is near this Mac" : "On \(network)")
         case "around.tracker": return ("location.circle", "A tracker has stayed with you", "At \(c["places"] ?? "2") places, and its owner is not near it")
         case "around.input": return ("keyboard", "A new \(c["types"] == "no" ? "mouse" : "keyboard") was added", "\u{201C}\(name)\u{201D} can control this Mac")
+        case let k where k.hasPrefix("addons."):
+            let t = AddOnText.alert(AlertGroup(id: i.signature, incidents: [i]), now: Date(), calendar: .current)
+            return (AlertWords.icon(i.category, k), t?.row ?? "\(name) changed", t?.sub ?? "")
         case let k where k.hasPrefix("apps."):
             let t = AppText.alert(AlertGroup(id: i.signature, incidents: [i]), now: Date(), calendar: .current)
             return (AlertWords.icon(i.category, k), t?.row ?? "\(name) changed", t?.sub ?? "")
@@ -549,6 +552,14 @@ struct SecurityReport: Equatable {
             return make(.fake, "An app hides something", "Look at what \(name) brought", "\(text). Often this is protection against fraud.")
         case "apps.person":
             return make(.fake, "A new app needs a look", "Say whether you know this app", "\(text). Be sure you know where it came from.")
+        case "addons.bad":
+            return make(.fake, "A bad \(c["noun"] ?? "package") is here", "Follow the steps on its page", "\(text) The page has the steps, one after the other.", c["noun"] == "app" ? "Act now: \(title)" : nil)
+        case "addons.keys":
+            return make(.fake, "Keys to change", "Change each key, then tick it", text)
+        case "addons.maybe":
+            return make(.fake, "Maybe a bad \(c["noun"] ?? "package")", "Read the report about it", text)
+        case let k where k.hasPrefix("addons."):
+            return make(.fake, "An AI tool changed", "Look at what is new", "\(title). \(text)")
         case let k where k.hasPrefix("ai."):
             return make(.fake, "An AI app needs a look", "Look at what \(name) did", "\(title). Allow it if that is what you want.")
         default: return make(.fake, "1 alert to review", title, text.isEmpty ? "The alert explains what happened and what you can do." : text)
@@ -992,6 +1003,7 @@ struct SecurityRecord: Equatable, Sendable {
         case "security.insecureWifi", "network.lan.gatewayMAC": Kind(one: "network warning", many: "network warnings")
         case let k where k.hasPrefix("around."): Kind(one: "stranger or tracker", many: "strangers or trackers")
         case "security.suspectProcess", "security.unsignedApp": Kind(one: "unusual app", many: "unusual apps")
+        case let k where k.hasPrefix("addons."): Kind(one: "add-on to look at", many: "add-ons to look at")
         case let k where k.hasPrefix("apps."): Kind(one: "app to look at", many: "apps to look at")
         case "security.connFlagged": Kind(one: "flagged connection", many: "flagged connections")
         case let k where k.hasPrefix("ai."): Kind(one: "AI alert", many: "AI alerts")

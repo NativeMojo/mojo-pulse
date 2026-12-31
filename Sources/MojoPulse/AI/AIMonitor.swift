@@ -98,11 +98,8 @@ import Combine
         }
     }
 
-    /// What becomes an alert: a lot sent somewhere new, and tools added in the past day.
-    var signal: AISignal {
-        let now = Date(), since = watchingSince ?? now
-        return AISignal(oddities: live, newTools: seen.filter { $0.kind == .tool && !$0.allowed && now.timeIntervalSince($0.first) < 86400 && $0.first.timeIntervalSince(since) > AIFacts.learning }.map { .init(ai: $0.ai, name: $0.name) })
-    }
+    /// What becomes an alert: a lot sent somewhere new. A new tool shows in App Check, under Add-ons.
+    var signal: AISignal { AISignal(oddities: live) }
 
     // MARK: Something unusual
 
@@ -280,6 +277,8 @@ final class AIReader: @unchecked Sendable {
             let t = watcher.traffic(); c.resume(returning: Date().timeIntervalSince(t.heardAt) < 60 ? (t, table.runningApps()) : nil)
         } }
     }
+    /// Package installs that were seen on this Mac, by a person or an AI.
+    func installs(after: Date) -> [Install] { table.installs(after: after) }
     func takeUnsaved() -> ([Int: [TrafficKey: Bytes]], [String: AppSeen]) { watcher.takeUnsaved() }
     func putBack(_ all: [Int: [TrafficKey: Bytes]]) { watcher.putBack(all) }
     func places(_ ips: [String]) -> [String: Place] { Dictionary(uniqueKeysWithValues: ips.map { ($0, namer.place($0)) }) }

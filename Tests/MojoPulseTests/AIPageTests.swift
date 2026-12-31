@@ -56,11 +56,11 @@ final class AIPageTests: XCTestCase {
     }
     @MainActor func testAIAlertsOnTheAlertsPage() {
         let o = AIOddity(ai: "chatgpt", speaker: "Codex", via: "python", place: "203.0.113.66", sent: 240_000_000, minutes: 6, pid: 1, path: "", chain: [], started: now)
-        var s = signals(); s.ai = AISignal(oddities: [o], newTools: [.init(ai: "chatgpt", name: "computer-use")])
-        let g = AlertGroup.make(AIDetector().evaluateAll(signals: s)); XCTAssertEqual(g.count, 2)
-        let place = AlertText.make(g[0]), tool = AlertText.make(g[1])
-        XCTAssertEqual(place.title, AIFacts.title(o)); XCTAssertEqual(place.row, "python is sending a lot"); XCTAssertEqual(tool.title, "Codex added a tool, computer-use"); XCTAssertEqual(tool.what, "Codex can now see and control the screen with it.")
-        XCTAssertEqual((AlertButton.first(for: g[0]) + AlertButton.foot(for: g[0])).map(\.label), ["See AI activity", "Allow", "Remind me in 1 hour", "Dismiss"]); XCTAssertEqual(AlertButton.first(for: g[1]).first?.label, "See access")
+        var s = signals(); s.ai = AISignal(oddities: [o])
+        let g = AlertGroup.make(AIDetector().evaluateAll(signals: s)); XCTAssertEqual(g.count, 1)
+        let place = AlertText.make(g[0])
+        XCTAssertEqual(place.title, AIFacts.title(o)); XCTAssertEqual(place.row, "python is sending a lot")
+        XCTAssertEqual((AlertButton.first(for: g[0]) + AlertButton.foot(for: g[0])).map(\.label), ["See AI activity", "Allow", "Remind me in 1 hour", "Dismiss"])
     }
     func testNewTodayLeavesOutTheFirstDayAndOldPlaces() {
         let list = [seen(.tool, "chatgpt", "new", ago: 60), seen(.place, "claude", "A", ago: 60), seen(.place, "grok", "A", ago: 9e5), seen(.tool, "claude", "old", ago: 9e5)]

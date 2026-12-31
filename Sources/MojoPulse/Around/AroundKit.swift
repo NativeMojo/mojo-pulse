@@ -40,12 +40,12 @@ struct DeviceHolo: View {
 
 /// The answer, on a live view: what is going on, in a sentence, and what to do.
 struct AroundVerdict<Buttons: View>: View {
-    let title: String, text: String; var warm = false, note = "", width: CGFloat = 372
+    let title: String, text: String; var warm = false, bad = false, note = "", width: CGFloat = 372
     @ViewBuilder var buttons: Buttons
-    init(_ title: String, _ text: String, warm: Bool = false, note: String = "", width: CGFloat = 372, @ViewBuilder buttons: () -> Buttons = { EmptyView() }) { self.title = title; self.text = text; self.warm = warm; self.note = note; self.width = width; self.buttons = buttons() }
+    init(_ title: String, _ text: String, warm: Bool = false, bad: Bool = false, note: String = "", width: CGFloat = 372, @ViewBuilder buttons: () -> Buttons = { EmptyView() }) { self.title = title; self.text = text; self.warm = warm; self.bad = bad; self.note = note; self.width = width; self.buttons = buttons() }
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(.system(size: 25, weight: .semibold)).kerning(-0.6).lineSpacing(0).foregroundStyle(warm ? AIStage.amber : AIStage.ink).fixedSize(horizontal: false, vertical: true)
+            Text(title).font(.system(size: 25, weight: .semibold)).kerning(-0.6).lineSpacing(0).foregroundStyle(bad ? AroundTone.bad.light : warm ? AIStage.amber : AIStage.ink).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: SecurityPicture.balanced(title, in: width, size: 25, weight: .semibold, kern: -0.6), alignment: .leading).accessibilityAddTraits(.isHeader)
             if !text.isEmpty { Text(text).font(.system(size: 13.5)).lineSpacing(2.5).foregroundStyle(AIStage.ink2).fixedSize(horizontal: false, vertical: true).padding(.top, 6) }
             if Buttons.self != EmptyView.self { PKFlow(insets: EdgeInsets(top: 13, leading: 0, bottom: 0, trailing: 0), spacing: 8) { buttons } }

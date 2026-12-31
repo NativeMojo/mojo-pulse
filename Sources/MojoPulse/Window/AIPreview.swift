@@ -38,6 +38,12 @@ import Foundation
         case "ports": pick = .ports
         case "odd", "oddquiet":
             s = AISample.snapshot(odd: true); odd = AIFacts.oddities(s.lines, seen: [], watchingSince: .distantPast); if state == "odd" { pick = .place("203.0.113.66") }
+        case "rest":
+            // Some time later: nothing works, and what was used is over.
+            let now = FlowWatcher.minute(Date()); s.incoming = []
+            for i in s.engines.indices where s.engines[i].running { s.engines[i].cpu = 0.03 }
+            for i in s.lines.indices { s.lines[i].seconds = [:]; s.lines[i].minutes = s.lines[i].minutes.filter { $0.key < now - 6 } }
+            totals = .make(s.engines, cores: 14, cpuUsed: 6, memoryUsed: used, memoryTotal: all)
         case "port":
             s.ports = s.ports.map { AIModel.OpenPort(engine: $0.engine, program: $0.program, port: $0.port, thisMacOnly: $0.port != 8000) }
             s.incoming.append(Incoming(engine: "chatgpt", via: "python", port: 8000, from: "192.168.1.24", thisMac: false)); pick = .ports

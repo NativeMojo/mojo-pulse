@@ -5,17 +5,18 @@ import SwiftUI
 /// From the design "Who made your apps", signed off on 2026-12-28.
 struct AppCheckPage: View {
     let s: PulseServices
-    var body: some View { AppCheckBody(watch: s.apps) }
+    var body: some View { AppCheckBody(watch: s.apps, addOns: s.addOns) }
 }
 
 private struct AppCheckBody: View {
     @ObservedObject var watch: AppWatch
+    let addOns: AddOnWatch
     @EnvironmentObject private var router: PulseRouter
 
     var body: some View {
         let m = watch.memory, now = AppClock.now
         Group {
-            if router.apps.tab == .file { AppCheckFile(tabs: tabs) } else if let id = router.apps.app {
+            if router.apps.tab == .addOns { AddOnsPage(watch: addOns, tabs: tabs) } else if router.apps.tab == .file { AppCheckFile(tabs: tabs) } else if let id = router.apps.app {
                 if let r = m.apps[id], r.gone == nil { AppPage(app: r, watch: watch) { router.apps.app = nil }.id(id) } else {
                     PKPage("App", "Not on this Mac", flush: true, back: PKBack(PulsePage.appCheck.title) { router.apps.app = nil }) { PKEmpty("square.dashed", "This app is gone", "It is not in the Applications folder any more.").frame(maxHeight: .infinity) }
                 }
@@ -27,7 +28,7 @@ private struct AppCheckBody: View {
     }
 
     private var tabs: PKBar<AppWhere.Tab> {
-        PKBar("App Check views", [.init(id: .apps, title: "Your apps", icon: "square.grid.2x2", sub: "Who made them"), .init(id: .updates, title: "After updates", icon: "arrow.down.to.line", sub: "What changed"), .init(id: .file, title: "Check a file", icon: "magnifyingglass", sub: "Before you open it")],
+        PKBar("App Check views", [.init(id: .apps, title: "Your apps", icon: "square.grid.2x2", sub: "Who made them"), .init(id: .updates, title: "After updates", icon: "arrow.down.to.line", sub: "What changed"), .init(id: .addOns, title: "Add-ons", icon: "cube", sub: "For code and AI"), .init(id: .file, title: "Check a file", icon: "magnifyingglass", sub: "Before you open it", short: "Before opening")],
               selection: Binding { router.apps.tab } set: { router.apps = AppWhere(tab: $0) })
     }
     private func open(_ id: String) { router.apps.app = id }
@@ -60,12 +61,17 @@ private struct AppCheckBody: View {
 /// A small picture and a few words, for a view that has nothing to list.
 struct AppNote<More: View>: View {
     let face: (path: String, name: String), tone: AroundTone, pill: (String, String), title: String, text: String
+    var glyph: AddOnGlyph?, plates: [AppStory.Plate] = [.init(name: "", tone: .ok, word: "", sign: "checkmark.seal"), .init(name: "", tone: .ok, word: ""), .init(name: "", tone: .ok, word: "")]
     @ViewBuilder var more: More
+    /// About add-ons: a sign on glass, and what its first plate says.
+    init(_ glyph: AddOnGlyph, tone: AroundTone, pill: (String, String), sign: String = "checkmark.seal", _ title: String, _ text: String, @ViewBuilder more: () -> More = { EmptyView() }) {
+        self.init(face: ("", title), tone: tone, pill: pill, title, text, more: more); self.glyph = glyph; plates[0] = .init(name: "", tone: tone, word: "", sign: sign)
+    }
     init(face: (path: String, name: String), tone: AroundTone, pill: (String, String), _ title: String, _ text: String, @ViewBuilder more: () -> More = { EmptyView() }) { self.face = face; self.tone = tone; self.pill = pill; self.title = title; self.text = text; self.more = more() }
     var body: some View {
         PKCard {
             HStack(spacing: 18) {
-                AppPlates(path: face.path, name: face.name, tone: tone, plates: [.init(name: "", tone: .ok, word: "", sign: "checkmark.seal"), .init(name: "", tone: .ok, word: ""), .init(name: "", tone: .ok, word: "")], pill: pill, size: .mini).frame(width: 168, height: 202)
+                AppPlates(path: face.path, name: face.name, tone: tone, plates: plates, pill: pill, size: .mini, glyph: glyph).frame(width: 168, height: 202)
                 VStack(alignment: .leading, spacing: 5) {
                     Text(title).font(.system(size: 17, weight: .semibold)).kerning(-0.3).foregroundStyle(PK.ink).accessibilityAddTraits(.isHeader)
                     Text(text).font(.system(size: 13)).lineSpacing(2).foregroundStyle(PK.ink2)

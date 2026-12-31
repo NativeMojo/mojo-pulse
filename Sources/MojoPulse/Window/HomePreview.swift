@@ -22,6 +22,7 @@ import SwiftUI
         case "serious": AlertPreviews.alerts("serious", router, s); reading = sample(s)
         case "flags", "flagsall": AlertPreviews.alerts("flags", router, s); reading = sample(s); model.listsAll = state == "flagsall"
         case "apps", "appsall": AlertPreviews.alerts("apps", router, s); reading = sample(s); model.listsAll = state == "appsall"
+        case "addonred", "addonyellow", "addons", "addonsall", "addonkeys": AlertPreviews.alerts(state == "addonsall" ? "addons" : state, router, s); reading = sample(s); model.listsAll = state == "addonsall"
         case "around", "aroundall": AlertPreviews.alerts("around", router, s); reading = sample(s); model.listsAll = state == "aroundall"
         case "clear", "checking", "plansnear", "plansout", "plansnone", "noai", "vpn", "vpnweb", "extras", "desktop", "tight", "wired", "long", "lost", "slow", "busy", "vpnsome", "vpnoff", "aitwo", "aidone", "ailater", "aifour", "aimodel", "aiblind", "aistill": AlertPreviews.alerts("empty", router, s); reading = sample(s)
         case "aiodd":
@@ -41,6 +42,8 @@ import SwiftUI
             reading = sample(s); reading!.vitals.diskFree = 18_000_000_000; reading!.vitals.alerts = [.disk: false, .security: false]
         // The one card for people who already have Pulse; `morebusy` when something else needs a look.
         case "more", "morebusy": AlertPreviews.alerts(state == "more" ? "empty" : "", router, s); reading = sample(s); reading!.more = 3; if state == "more" { reading!.eventsToday = 1; reading!.quiet = 0 }
+        // The one card about add-ons.
+        case "addonsnew": AlertPreviews.alerts("empty", router, s); reading = sample(s); reading!.addOns = .init(text: "4,386 code packages, extensions and AI tools. None is known to be bad."); reading!.eventsToday = 1; reading!.quiet = 0
         case let u where u.hasPrefix("update"):
             // `update`, `update.get` … on a calm Mac; `updatebusy` … when something needs a look.
             let busy = u.hasPrefix("updatebusy"), many = u.hasPrefix("updatemany")
@@ -83,14 +86,21 @@ import SwiftUI
                 if state == "plansnear" || state == "plansout" { r.plans![0] = p("claude", state == "plansnear" ? 92 : 100, "resets 6:30 PM", "6:30 PM") }
             }
             if !["checking", "offline", "nolink"].contains(state) {
-                let (snap, busy, odd) = HomeAISamples.make(state)
-                r.ai = .make(snap, busy: busy, oddities: odd, learning: false, blind: state == "aiblind", seen: [AISeen(kind: .ai, ai: "claude", name: "", detail: "", first: .distantPast, last: Calendar.current.date(bySettingHour: 11, minute: 20, second: 0, of: Date())!, allowed: false)])
+                r.ai = ai(state)
             }
             r.security = r.checking ? nil : r.security
             reading = r
         }
         return (AnyView(HomeMenu(s: s, model: model, actions: HomeActions())), model)
     }
+
+    /// The AI tools at this moment, with fresh seconds.
+    private static func ai(_ state: String) -> HomeStrip? {
+        let (snap, busy, odd) = HomeAISamples.make(state)
+        return .make(snap, busy: busy, oddities: odd, learning: false, blind: state == "aiblind", seen: [AISeen(kind: .ai, ai: "claude", name: "", detail: "", first: .distantPast, last: Calendar.current.date(bySettingHour: 11, minute: 20, second: 0, of: Date())!, allowed: false)])
+    }
+    /// A film goes on for longer than the sample's newest seconds.
+    static func again(_ state: String, _ s: PulseServices) { reading?.ai = ai(state); s.ai.objectWillChange.send() }
 
     private static let buds = PeripheralBatteryDevice(id: "a", name: "AirPods Pro", symbol: "airpodspro", modelName: "AirPods Pro", components: [.init(label: "Left", percent: 71, isCharging: false), .init(label: "Right", percent: 64, isCharging: false), .init(label: "Case", percent: 93, isCharging: false)], updatedAt: nil, isEarbuds: true)
 
@@ -144,11 +154,13 @@ import SwiftUI
         case "aistill": claude = (0, 0, 100); work("claude", 0.7); work("chatgpt", 0, ago: 2)
         case "aiodd":
             let who = Film.on ? "claude" : "chatgpt"; claude = (0, 0, 40)
-            line(who, "203.0.113.66", mb: 240, at: 6...9); odd = AIFacts.oddities(s.lines, seen: [], watchingSince: .distantPast)
+            // On film it is still going on, as the alert above it says.
+            if Film.on { line(who, "203.0.113.66", mb: 240, at: 0...9, out: 420, in: 3); gpt = (90, 24, 27); work(who, 0.8); work("chatgpt", 0.6) } else { line(who, "203.0.113.66", mb: 240, at: 6...9) }
+            odd = AIFacts.oddities(s.lines, seen: [], watchingSince: .distantPast)
         case "noai": running = []
         default: work("claude", 0.75); work("chatgpt", 0, ago: 2)
         }
-        let quiet = ["ailater", "aiodd"].contains(state) ? 7 : 0
+        let quiet = state == "ailater" || state == "aiodd" && !Film.on ? 7 : 0
         if claude.mb > 0 { line("claude", "Anthropic", mb: claude.mb, at: quiet...55, out: claude.out, in: claude.in) }
         if gpt.mb > 0 { line("chatgpt", "OpenAI", mb: gpt.mb, at: quiet...40, out: gpt.out, in: gpt.in) }
         s.engines = ["claude", "chatgpt", "gemini", "grok", "ollama"].map { AIState(id: $0, name: Engine.named($0)?.name ?? $0, app: true, commandLine: true, running: running.contains($0), processes: running.contains($0) ? 20 : 0) }

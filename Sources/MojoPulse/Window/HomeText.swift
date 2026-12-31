@@ -26,6 +26,8 @@ struct HomeReading {
     /// Useful things that are still off, asked about once. For people who had
     /// Pulse before it asked on the first start.
     var more: Int?
+    /// Pulse checks add-ons now: said once, with a way into the tour.
+    var addOns: AddOnTourText.Card?
 }
 
 // MARK: - The top of the menu
@@ -93,6 +95,8 @@ extension HomeReading {
                             text: (offlineSince.map { "Since \(AlertWords.moment($0, now: now, calendar: calendar, inSentence: true)). " } ?? "") + "Pulse is still watching this Mac.")
         case .serious:
             let g = seriousGroup!, text = AlertText.make(g, scene: scene, now: now, calendar: calendar)
+            // Its card says what it is.
+            if g.key == "addons.bad" { let n = groups.count(where: \.isSerious); return HomeHead(tone: .serious, title: n == 1 ? "1 thing to do now" : "\(n) things to do now", text: text.when) }
             guard g.key == "security.impersonation" else { return HomeHead(tone: .serious, title: text.title, text: text.when) }
             return HomeHead(tone: .serious, title: "A fake app is running", text: "Found \(AlertWords.ago(g.lead.startedAt, now: now, calendar: calendar))")
         }
@@ -116,6 +120,8 @@ extension HomeReading {
 
     /// Only on a calm Mac, and never beside news about Pulse itself.
     var showsMore: Bool { more != nil && update == nil && state == .clear }
+    /// One such card at a time.
+    var showsAddOns: Bool { addOns != nil && more == nil && update == nil && state == .clear }
 
     /// The rows under the head, and how many alerts there are when some are
     /// left out. A box or a line about the network takes one row's room.
@@ -130,7 +136,7 @@ extension HomeReading {
         if state != .clear { left.removeAll { $0.place == .time } }
         var room = state == .serious ? 2 : 3 - (out.isEmpty ? 0 : 2), offline = !out.isEmpty
         // Pulse's own update has the first place, and the button to press.
-        if state == .clear, update != nil || showsMore { room -= 1; offline = true }
+        if state == .clear, update != nil || showsMore || showsAddOns { room -= 1; offline = true }
         out += left.prefix(room).enumerated().map { n, g in
             var r = Self.row(g, scene: scene, now: now, calendar: calendar)
             // One thing to press first; the rest look calmer.
@@ -235,7 +241,7 @@ extension HomeReading {
 
 /// One alert in the list inside the menu, with the two things most people do.
 struct HomeListItem: Identifiable, Equatable {
-    enum Act: Equatable { case allow, dismiss, page(PulsePage), around(AroundWhere.Goal), app(String), alert, open(URL) }
+    enum Act: Equatable { case allow, dismiss, page(PulsePage), around(AroundWhere.Goal), app(String), addOn(String), alert, open(URL) }
     struct Choice: Equatable { let label: String, act: Act }
     struct Line: Equatable { let name: String, text: String }
     let group: AlertGroup, title: String, text: String, lines: [Line], more: Int, choices: [Choice]
@@ -243,7 +249,7 @@ struct HomeListItem: Identifiable, Equatable {
 
     static func make(_ g: AlertGroup, scene: AlertScene = AlertScene(), now: Date = Date(), calendar: Calendar = .current) -> HomeListItem {
         let t = AlertText.make(g, scene: scene, now: now, calendar: calendar), n = g.incidents.count
-        func item(_ text: String, lines: [Line] = [], more: Int = 0, _ choices: Choice...) -> HomeListItem { HomeListItem(group: g, title: g.key.hasPrefix("around.") || g.key.hasPrefix("apps.") ? t.row : t.title, text: text, lines: lines, more: more, choices: choices) }
+        func item(_ text: String, lines: [Line] = [], more: Int = 0, _ choices: Choice...) -> HomeListItem { HomeListItem(group: g, title: ["around.", "apps.", "addons."].contains(where: g.key.hasPrefix) ? t.row : t.title, text: text, lines: lines, more: more, choices: choices) }
         let details = Choice(label: "See details", act: .alert)
         switch g.key {
         case "security.unexpectedListener", "security.devServerExposed":
@@ -271,6 +277,9 @@ struct HomeListItem: Identifiable, Equatable {
         case "apps.maker", "apps.hidden", "apps.person":
             let yes = ["apps.maker": "I know", "apps.hidden": "That is fine"][g.key] ?? "I know it"
             return item("\(t.sub).", Choice(label: "See details", act: .app(g.context["id"] ?? "")), Choice(label: yes, act: .allow))
+        case let k where k.hasPrefix("addons."):
+            let see = Choice(label: k == "addons.bad" ? "See what to do" : k == "addons.keys" ? "Go on" : "See details", act: .addOn(g.context["id"] ?? ""))
+            return k == "addons.bad" ? item(t.sub, see) : item(t.sub, see, Choice(label: AddOnText.yes(k), act: .allow))
         case "ai.newPlace", "ai.newTool":
             return item(HomeReading.row(g, scene: scene, now: now, calendar: calendar).text, Choice(label: "Allow", act: .allow), Choice(label: "See AI activity", act: .page(.ai)))
         default: break

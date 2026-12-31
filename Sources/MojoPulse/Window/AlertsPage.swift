@@ -284,6 +284,7 @@ private struct AlertDetail: View {
         case .ai: router.open(.ai) { $0.aiTab = group.key == "ai.newTool" ? .access : .live }
         case .around(let goal): router.open(goal.page) { $0.around = AroundWhere(goal) }
         case .app(let id): router.open(.appCheck) { $0.apps = AppWhere(app: id) }
+        case .addOn(let id): router.open(.appCheck) { $0.apps = AppWhere(addOn: id) }
         case .flag(let id): if s.around.raise(id) { AlertDo.run(.dismiss, group, s.engine) }
         case .networkSafety: s.openNetworkSafety()
         case .allow, .dismiss, .remind, .tomorrow, .normal, .reports, .open, .ignoreMenu: AlertDo.run(act, group, s.engine)

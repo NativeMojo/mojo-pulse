@@ -79,7 +79,7 @@ final class MenuBarController: NSObject {
     // Owned here (not by the view) so windowWillClose can stop the radio even
     // though the window is kept alive across closes. Creating it is cheap and
     // does NOT touch the Bluetooth permission — that waits for the first Scan.
-    private let bluetoothScanner: BluetoothScanManager, around: AroundWatch, apps: AppWatch
+    private let bluetoothScanner: BluetoothScanManager, around: AroundWatch, apps: AppWatch, addOns: AddOnWatch
     private var safetyWindow: NSWindow?
     /// Owned here (not by the view) so the scanned disk tree survives window
     /// close/reopen within a session — reopening reuses it instead of rescanning.
@@ -145,10 +145,10 @@ final class MenuBarController: NSObject {
         networkSafety: NetworkSafetyModel,
         networkTrust: NetworkTrustStore,
         notifications: NotificationManager,
-        ai: AIMonitor, net: NetMonitor, sharing: OtherMacs, topHistory: TopHistory, bluetooth: BluetoothScanManager, around: AroundWatch, apps: AppWatch, welcome: WelcomeLog
+        ai: AIMonitor, net: NetMonitor, sharing: OtherMacs, topHistory: TopHistory, bluetooth: BluetoothScanManager, around: AroundWatch, apps: AppWatch, addOns: AddOnWatch, welcome: WelcomeLog
     ) {
         welcomeLog = welcome
-        self.ai = ai; self.net = net; self.sharing = sharing; self.topHistory = topHistory; bluetoothScanner = bluetooth; self.around = around; self.apps = apps
+        self.ai = ai; self.net = net; self.sharing = sharing; self.topHistory = topHistory; bluetoothScanner = bluetooth; self.around = around; self.apps = apps; self.addOns = addOns
         self.engine = engine
         self.networkInfo = networkInfo
         self.history = history
@@ -183,7 +183,7 @@ final class MenuBarController: NSObject {
                 openAlert: { [weak self] incident in self?.open(.alerts) { $0.alert = incident.signature } },
                 openQuiet: { [weak self] in self?.open(.alerts) { $0.alert = AlertsPage.quiet } },
                 openAround: { [weak self] goal in self?.open(goal.page) { $0.around = AroundWhere(goal) } },
-                openApp: { [weak self] id in self?.open(.appCheck) { $0.apps = AppWhere(app: id) } },
+                openApp: { [weak self] id in self?.open(.appCheck) { $0.apps = AppWhere(app: id) } }, openAddOn: { [weak self] id in self?.open(.appCheck) { $0.apps = AppWhere(addOn: id) } },
                 openTest: { [weak self] in self?.open(.network) { $0.overview.tab = .test } },
                 performance: { [weak self] kind in self?.open(.performance) { $0.metric = kind } },
                 topProcesses: { [weak self] in self?.open(.processes) },
@@ -191,7 +191,8 @@ final class MenuBarController: NSObject {
                 close: { [weak self] in self?.popover.performClose(nil) },
                 quit: { Self.confirmQuit() },
                 update: { [weak self] in self?.update($0) },
-                more: { [weak self] in self?.answerMore($0) }
+                more: { [weak self] in self?.answerMore($0) },
+                addOns: { [weak self] in self?.answerAddOns($0) }
             ))
         )
 
@@ -545,7 +546,7 @@ final class MenuBarController: NSObject {
         let s = PulseServices(engine: engine, networkInfo: networkInfo, history: history, metricHistory: metricHistory, loginItem: loginItem,
                               wifi: wifi, system: system, security: security, processes: processes, arp: arp, settings: settings, updater: updater,
                               database: database, notifications: notifications, networkTrust: networkTrust, networkSafety: networkSafety, location: locationAuth,
-                              peripherals: peripherals, speedTest: speedTest, sentinel: sentinel, bluetooth: bluetoothScanner, disk: diskModel, ai: ai, net: net, sharing: sharing, topHistory: topHistory, around: around, apps: apps)
+                              peripherals: peripherals, speedTest: speedTest, sentinel: sentinel, bluetooth: bluetoothScanner, disk: diskModel, ai: ai, net: net, sharing: sharing, topHistory: topHistory, around: around, apps: apps, addOns: addOns)
         s.openAbout = { [weak self] in self?.showAboutWindow() }
         s.pins.openPage = { [weak self] in self?.open($0, $1) }
         s.openIgnoredItems = { [weak self] in self?.showMutedItemsWindow() }
@@ -619,7 +620,12 @@ final class MenuBarController: NSObject {
         present(window)
     }
 
-    private func countMore() async { await welcome.refresh(); if home.more != welcome.card { home.more = welcome.card } }
+    private func countMore() async { await welcome.refresh(); if home.more != welcome.card { home.more = welcome.card }; countAddOns() }
+    private func countAddOns() { let c = AddOnTourText.card(addOns.memory, looks: addOns.looksForBad, now: Date()); if home.addOns != c { home.addOns = c } }
+    private func answerAddOns(_ yes: Bool) {
+        addOns.invited(); home.addOns = nil
+        if yes { open(.appCheck) { $0.apps = AppWhere(addOn: nil, .tour(0)) } }
+    }
 
     private func answerMore(_ yes: Bool) {
         guard yes else { welcome.close(); home.more = nil; return }

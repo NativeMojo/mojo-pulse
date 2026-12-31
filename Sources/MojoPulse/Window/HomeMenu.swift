@@ -11,7 +11,7 @@ import SwiftUI
     var openAlert: (Incident) -> Void = { _ in }
     var openQuiet: () -> Void = {}
     var openAround: (AroundWhere.Goal) -> Void = { _ in }
-    var openApp: (String) -> Void = { _ in }
+    var openApp: (String) -> Void = { _ in }, openAddOn: (String) -> Void = { _ in }
     var openTest: () -> Void = {}
     var performance: (MetricKind) -> Void = { _ in }
     var topProcesses: () -> Void = {}
@@ -21,6 +21,8 @@ import SwiftUI
     var update: (UpdateAct) -> Void = { _ in }
     /// "Have a look" at what is still off, or not.
     var more: (Bool) -> Void = { _ in }
+    /// "Show me" how the add-ons check works, or not.
+    var addOns: (Bool) -> Void = { _ in }
 }
 
 /// What the menu remembers while it is open. The menu bar owns it, because the
@@ -41,6 +43,7 @@ import SwiftUI
     @Published private(set) var updates = SecurityUpdates.checking
     /// How many useful things are still off, while Pulse may ask about them.
     @Published var more: Int?
+    @Published var addOns: AddOnTourText.Card?
     let ports = OpenPortsModel()
 
     func opened(_ s: PulseServices) {
@@ -132,7 +135,7 @@ struct HomeMenu: View {
         r.eventsToday = history.today
         r.vitals = vitals
         r.update = updater.card; r.found = updater.log.found; r.version = Updater.version
-        r.more = model.more
+        r.more = model.more; r.addOns = model.addOns
         r.ai = .live(ai, since: model.openedAt, folded: model.foldsAI)
         if ai.hasPlans { r.plans = HomePlan.make(ai.snapshot?.engines.map(\.id) ?? [], ai.access, asking: ai.askingPlans) }
         return r
@@ -202,17 +205,24 @@ struct HomeMenu: View {
     }
 
     @ViewBuilder private func overview(_ r: HomeReading) -> some View {
-        if let one = r.serious() { serious(one) }
+        if let one = r.serious() { if one.group.key == "addons.bad" { aroundCard(HomeListItem.make(one.group, scene: r.scene)) } else { serious(one) } }
         if r.state == .checking { HomePlaceholder() } else { alerts(r) }
         tiles(r)
         HomeGaugeCard(gauges: r.gauges, extras: r.extras(), open: open, openPage: actions.open)
         HomeNetCard(net: r.net) { actions.open(.network) }
-        if let ai = r.ai { HomeAICard(strip: ai, plan: r.planLine, seen: model.isOpen) { actions.open(.ai) } }
+        if let ai = r.ai { HomeAICard(strip: ai, plan: r.planLine, seen: isSeen) { actions.open(.ai) } }
         HomePlaces(places: r.places, open: actions.open)
         PinMenuRow(pins: s.pins, close: actions.close)
     }
 
     /// Nothing moves in a closed menu, or for someone who asked for less motion.
+    /// The AI map moves on film too, where nobody opened the menu.
+    private var isSeen: Bool {
+        #if DEBUG
+        if Film.on { return true }
+        #endif
+        return model.isOpen
+    }
     private var rests: Bool { still || !model.isOpen }
 
     private func tiles(_ r: HomeReading) -> some View {
@@ -285,10 +295,13 @@ struct HomeMenu: View {
     @ViewBuilder private func alerts(_ r: HomeReading) -> some View {
         let (found, all) = r.rows(), update = r.homeUpdate(), near = found.compactMap(\.group).filter(Self.hasPicture), rows = found.filter { a in !near.contains { $0.id == a.group?.id } }
         ForEach(near) { g in aroundCard(HomeListItem.make(g, scene: r.scene)) }
-        if !rows.isEmpty || update != nil || r.showsMore || all != nil || r.quiet > 0 && !near.isEmpty {
+        if !rows.isEmpty || update != nil || r.showsMore || r.showsAddOns || all != nil || r.quiet > 0 && !near.isEmpty {
             PKCard {
                 if r.showsMore, let n = r.more {
-                    MoreBox(count: n, act: actions.more).overlay(alignment: .bottom) { if !rows.isEmpty || r.quiet > 0 { Rectangle().fill(PK.line).frame(height: 1) } }
+                    OnceBox(icon: "pulse", title: WelcomeText.more, text: WelcomeText.more(n), yes: "Have a look", goes: true, act: actions.more).overlay(alignment: .bottom) { if !rows.isEmpty || r.quiet > 0 { Rectangle().fill(PK.line).frame(height: 1) } }
+                }
+                if r.showsAddOns, let c = r.addOns {
+                    OnceBox(icon: "cube", title: AddOnTourText.Card.title, text: c.text, yes: "Show me", act: actions.addOns).overlay(alignment: .bottom) { if !rows.isEmpty || r.quiet > 0 { Rectangle().fill(PK.line).frame(height: 1) } }
                 }
                 if case .card(let t) = update {
                     UpdateBox(text: t, open: { actions.update(.see) }, act: actions.update)
@@ -332,26 +345,28 @@ struct HomeMenu: View {
         }
     }
 
-    /// The one time Pulse asks people who already have it about what is still off.
-    private struct MoreBox: View {
-        let count: Int, act: (Bool) -> Void
+    /// Said one time: what is still off, for people who already have Pulse, or that it checks add-ons now.
+    private struct OnceBox: View {
+        let icon: String, title: String, text: String, yes: String
+        var goes = false
+        let act: (Bool) -> Void
         var body: some View {
             VStack(alignment: .leading, spacing: 0) {
                 Button { act(true) } label: {
                     HStack(spacing: 11) {
-                        PKTile("pulse", .ok, size: 28)
+                        PKTile(icon, .ok, size: 28)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(WelcomeText.more).font(.system(size: 13, weight: .semibold)).foregroundStyle(PK.ink)
-                            Text(WelcomeText.more(count)).font(.system(size: 12)).foregroundStyle(PK.ink2)
+                            Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(PK.ink)
+                            Text(text).font(.system(size: 12)).foregroundStyle(PK.ink2)
                         }
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                        HomeChevron(size: 9.5)
+                        if goes { HomeChevron(size: 9.5) }
                     }
                     .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 8)
                 }
                 .buttonStyle(PKRowButtonStyle())
                 HStack(spacing: 8) {
-                    Button("Have a look") { act(true) }.buttonStyle(.pkMain)
+                    Button(yes) { act(true) }.buttonStyle(.pkMain)
                     Button("Not now") { act(false) }.buttonStyle(.pk)
                 }
                 .padding(EdgeInsets(top: 0, leading: 51, bottom: 11, trailing: 12))
@@ -383,6 +398,7 @@ struct HomeMenu: View {
         case .speedTest: actions.openTest()
         case .around(let goal): actions.openAround(goal)
         case .app(let id): actions.openApp(id)
+        case .addOn(let id): actions.openAddOn(id)
         case .allow, .dismiss, .remind, .tomorrow, .normal, .quitApp, .reports, .open: AlertDo.run(act, g, engine)
         default: actions.openAlert(g.lead)
         }
@@ -430,12 +446,12 @@ struct HomeMenu: View {
         }
     }
 
-    private static func hasPicture(_ g: AlertGroup) -> Bool { AroundText.picture(g) != nil || AppText.card(g) != nil }
-    /// Something near this Mac, with its picture, or an app with its icon.
+    private static func hasPicture(_ g: AlertGroup) -> Bool { AroundText.picture(g) != nil || AppText.card(g) != nil || AddOnText.card(g) != nil }
+    /// Something near this Mac, with its picture, or an app or an add-on with its icon. Red for one that is known to be bad.
     private func aroundCard(_ i: HomeListItem) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous), bad = i.group.key == "addons.bad", tint = bad ? PK.pair(0xffdfe2, 0x43222b) : PK.pair(0xffe6d3, 0x3c2a22)
         return HStack(alignment: .top, spacing: 12) {
-            if let app = AppText.card(i.group) { AppFace(path: app.path, name: app.name, size: 56) } else { DeviceWell(picture: AroundText.picture(i.group) ?? "unknown_w", size: 56, warm: true) }
+            if let a = AddOnText.card(i.group) { if let g = a.glyph { AddOnFace(g, size: 56) } else { AppFace(path: a.path, name: a.name, size: 56) } } else if let app = AppText.card(i.group) { AppFace(path: app.path, name: app.name, size: 56) } else { DeviceWell(picture: AroundText.picture(i.group) ?? "unknown_w", size: 56, warm: true) }
             VStack(alignment: .leading, spacing: 0) {
                 Text(i.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(PK.ink).lineLimit(2)
                 Text(i.text).font(.system(size: 12)).foregroundStyle(PK.ink2).lineLimit(3)
@@ -446,8 +462,8 @@ struct HomeMenu: View {
             }
             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(12).background { ZStack { shape.fill(PK.card); shape.fill(LinearGradient(colors: [PK.pair(0xffe6d3, 0x3c2a22), PK.pair(0xffe6d3, 0x3c2a22).opacity(0)], startPoint: .topLeading, endPoint: UnitPoint(x: 0.75, y: 1))) } }
-        .overlay(shape.strokeBorder(PKTone.watch.fill.opacity(0.4))).contentShape(shape)
+        .padding(12).background { ZStack { shape.fill(PK.card); shape.fill(LinearGradient(colors: [tint, tint.opacity(0)], startPoint: .topLeading, endPoint: UnitPoint(x: 0.75, y: 1))) } }
+        .overlay(shape.strokeBorder((bad ? PKTone.serious : .watch).fill.opacity(0.4))).contentShape(shape)
         .contextMenu { AlertMenu(engine: engine, incidents: i.group.incidents) }.accessibilityElement(children: .contain)
     }
 
@@ -458,6 +474,7 @@ struct HomeMenu: View {
         case .page(let p): actions.open(p)
         case .around(let goal): actions.openAround(goal)
         case .app(let id): actions.openApp(id)
+        case .addOn(let id): actions.openAddOn(id)
         case .alert: actions.openAlert(g.lead)
         case .open(let url): NSWorkspace.shared.open(url)
         }

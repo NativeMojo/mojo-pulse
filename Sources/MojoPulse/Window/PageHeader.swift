@@ -102,24 +102,28 @@ struct PKBackRow: View {
 
 /// The wide bar under the title for a page with several views.
 struct PKBar<T: Hashable>: View {
-    struct Item { let id: T, title: String, icon: String; var sub = "" }
+    /// `short` is for a window that has no room for the longer words. `sub` is what a screen reader says.
+    struct Item { let id: T, title: String, icon: String; var sub = "", short = "" }
     let label: String, items: [Item]; @Binding var selection: T
+    @State private var width: CGFloat = 860
     init(_ label: String, _ items: [Item], selection: Binding<T>) { self.label = label; self.items = items; _selection = selection }
 
     var body: some View {
-        let tall = items.contains { !$0.sub.isEmpty }
-        HStack(spacing: 3) { ForEach(items, id: \.id) { cell($0, tall) } }
+        // Four with two lines each do not fit in the smallest window, so there the icons go.
+        let tall = items.contains { !$0.sub.isEmpty }, bare = tall && items.count > 3 && width < 700
+        HStack(spacing: 3) { ForEach(items, id: \.id) { cell($0, tall, bare) } }
             .padding(3).haloSurface(tall ? 15 : 14).accessibilityElement(children: .contain).accessibilityLabel(label)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
-    private func cell(_ i: Item, _ tall: Bool) -> some View {
+    private func cell(_ i: Item, _ tall: Bool, _ bare: Bool) -> some View {
         let on = i.id == selection, shape = RoundedRectangle(cornerRadius: tall ? 12 : 11, style: .continuous)
         return Button { selection = i.id } label: {
             HStack(spacing: tall ? 9 : 5) {
-                PKIcon(i.icon, size: tall ? 16 : 13).foregroundStyle(on ? PK.blue : PK.ink2)
+                if !bare { PKIcon(i.icon, size: tall ? 16 : 13).foregroundStyle(on ? PK.blue : PK.ink2) }
                 VStack(alignment: .leading, spacing: 0) {
                     Text(i.title).font(.system(size: tall ? 14 : 13, weight: .semibold)).foregroundStyle(PK.ink).minimumScaleFactor(0.85)
-                    if tall { Text(i.sub).font(.system(size: 11.5)).foregroundStyle(PK.ink2) }
+                    if tall { Text(bare ? i.short.nonEmpty ?? i.sub : i.sub).font(.system(size: 11.5)).foregroundStyle(PK.ink2) }
                 }
                 .lineLimit(1)
             }

@@ -32,6 +32,8 @@ struct AppPlates: View {
     enum Size { case tall, wide, mini }
     let path: String, name: String, tone: AroundTone, plates: [AppStory.Plate], pill: (icon: String, text: String)
     var size = Size.tall
+    /// An add-on has a sign on glass instead of an icon.
+    var glyph: AddOnGlyph?
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var up = false
 
@@ -59,10 +61,10 @@ struct AppPlates: View {
                             Text(p.name).font(.system(size: 12)).foregroundStyle(AIStage.ink2)
                             Text(p.word).font(.system(size: 13, weight: .bold)).foregroundStyle(p.tone == .ok ? AIStage.ink : p.tone.light).lineLimit(2).minimumScaleFactor(0.85)
                         }
-                        .frame(width: max(40, w - edge - gap - 12), alignment: .leading).offset(x: edge + gap + 6, y: ys[k] - 17)
+                        .frame(width: max(40, w - edge - gap - 7), alignment: .leading).offset(x: edge + gap + 6, y: ys[k] - 17)
                     }
                 }
-                AppFace(path: path, name: name, size: face).shadow(color: light.opacity(0.75), radius: 13).position(x: cx, y: iconY).offset(y: up ? -4 : 0)
+                Group { if let glyph { AddOnFace(glyph, size: face) } else { AppFace(path: path, name: name, size: face) } }.shadow(color: light.opacity(0.75), radius: 13).position(x: cx, y: iconY).offset(y: up ? -4 : 0)
                 mark.position(x: size == .wide ? cx : w / 2, y: h - (size == .wide ? 24 : size == .mini ? 26 : 28))
             }
         }
@@ -82,7 +84,8 @@ struct AppPlates: View {
     /// The same small squares every time.
     private struct Dice { var s: UInt64; mutating func roll() -> Double { s &+= 0x9e3779b97f4a7c15; var z = s; z = (z ^ (z >> 30)) &* 0xbf58476d1ce4e5b9; z = (z ^ (z >> 27)) &* 0x94d049bb133111eb; return Double((z ^ (z >> 31)) >> 11) / Double(1 << 53) } }
 
-    private static func plate(_ c: inout GraphicsContext, _ p: AppStory.Plate, _ at: CGPoint, _ s: CGFloat, seed: UInt64) {
+    /// One plate. The tour of Add-ons draws with it too.
+    static func plate(_ c: inout GraphicsContext, _ p: AppStory.Plate, _ at: CGPoint, _ s: CGFloat, seed: UInt64) {
         let k: CGFloat = 0.40, light = p.tone.light, h = s / 2, box = CGRect(x: -h, y: -h, width: s, height: s), flat = CGAffineTransform(a: 0.866, b: k, c: -0.866, d: k, tx: at.x, ty: at.y)
         let glass = Path(roundedRect: box, cornerRadius: s * 0.13).applying(flat), under = glass.applying(.init(translationX: 0, y: s * 0.055))
         c.fill(under, with: .color(PK.hex(0x050c14))); c.stroke(under, with: .color(light.opacity(0.28)))

@@ -42,7 +42,7 @@ struct SettingsPage: View {
                 VStack(alignment: .leading, spacing: 22) {
                     PKColumns {
                         VStack(alignment: .leading, spacing: 20) { general; alerts; downloads }
-                        network
+                        VStack(alignment: .leading, spacing: 20) { addOns; network }
                     }
                     MyMaestroCard()
                 }
@@ -149,6 +149,13 @@ struct SettingsPage: View {
         return HueSection("New downloads", .rose, on: [watching, watching && settings.appCheckWatchDesktop]) {
             toggle("square.and.arrow.down", "Offer to check new apps", "When one lands in Downloads.", $settings.appCheckWatchDownloads, last: !watching)
             if watching { toggle("menubar.dock.rectangle", "Watch the Desktop too", "Same offer for files saved there.", $settings.appCheckWatchDesktop, last: true) }
+        }
+    }
+
+    private var addOns: some View {
+        HueSection("Security", .aqua, on: [settings.badAddOnsEnabled, settings.aiToolsWatched]) {
+            toggle("list.bullet", "Look for known bad add-ons", "Downloads a list from MojoVerify a few times a day and compares it here. Sends nothing about this Mac.", $settings.badAddOnsEnabled)
+            toggle("sparkles", "Watch AI tools for changes", "Remembers what each one runs and where it goes, on this Mac only.", $settings.aiToolsWatched, last: true)
         }
     }
 

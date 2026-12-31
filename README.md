@@ -30,7 +30,7 @@ It is free and open source. No account, no ads, no tracking.
 </p>
 
 - Every AI tool at work on this Mac, the programs it starts and the servers it talks to, live. Pulse knows Claude, ChatGPT, Codex, Gemini, Grok, Cursor, Windsurf, Copilot, OpenCode, Perplexity, Ollama and LM Studio.
-- An alert when an AI sends a lot of data to a new address, or gets a new tool.
+- An alert when an AI sends a lot of data to a new address, or when an AI tool goes somewhere new.
 - How much CPU and memory AI is using, and how much of your Claude, ChatGPT, Gemini or Grok plan is left.
 - What each AI may do, and which one can control your screen.
 
@@ -50,6 +50,7 @@ Pulse never stores or sends your chats.
 
 - **Security:** disk encryption, firewall, malware protection and more, checked again and again. Alerts for fake apps, new startup items, open ports and unsafe Wi‑Fi.
 - **App Check:** who made each of your apps, what its code can do and what an update changed. Warns when another maker signs an app you have. Or drop in a download before you open it.
+- **Add-ons:** the code packages, editor extensions, AI tools and skills on your Mac. Warns when one is on the list of known bad ones, and goes with you through the fix: stop it, remove it, change your keys. Asks you when an AI tool suddenly goes to another address.
 - **Processes:** which apps use the most CPU and memory, now or an hour ago, and the company behind each.
 - **Battery, Disk, Thermal, Performance:** including a warning when your charger can't keep up.
 - **Devices, Bluetooth, Lookup:** who is on your Wi‑Fi, what is near you, and who is behind a website or an address.

@@ -4,7 +4,7 @@ import SwiftUI
 
 @MainActor enum FilmScenes {
     static let window = CGSize(width: 1120, height: 780)
-    static let names = ["ai", "live", "map", "test", "day", "dayphone", "aiphone", "livephone", "mapphone", "testphone", "pin"]
+    static let names = ["ai", "live", "map", "test", "day", "dayphone", "aiphone", "livephone", "mapphone", "testphone", "pin", "addfix", "addask", "addtour", "addfixphone", "addaskphone", "addtourphone"]
 
     static func play(_ name: String, _ folder: String, _ s: PulseServices) async {
         if name.hasPrefix("day") { await day(s, folder, phone: name == "dayphone"); return }
@@ -29,6 +29,9 @@ import SwiftUI
         case "livephone": await livePhone(set, router, s, folder)
         case "mapphone": await mapPhone(set, router, s, folder)
         case "testphone": await test(set, router, s, folder, phone: true)
+        case "addfix", "addfixphone": await addFix(set, router, s, folder, phone: tall)
+        case "addask", "addaskphone": await addAsk(set, router, s, folder, phone: tall)
+        case "addtour", "addtourphone": await addTour(set, router, s, folder, phone: tall)
         default: print("no scene called \(name)")
         }
         set.window.close()
@@ -78,13 +81,15 @@ import SwiftUI
 
     /// What AI is doing, and the moment it does something new.
     private static func ai(_ f: FilmSet, _ router: PulseRouter, _ s: PulseServices, _ folder: String) async {
-        await AIPreview.apply("ax", router, s.ai); router.go(.ai); await f.wait(2.5)
-        f.roll(folder + "/ai.mov"); await f.wait(2.2)
-        await f.point(633, 474, 1); await f.click(); await f.wait(0.25); f.look(CGRect(x: 430, y: 300, width: 690, height: 480)); await f.wait(4.2)
-        f.look(); await f.point(780, 536, 0.9); await f.click(); await f.wait(1.3)
-        withAnimation(.smooth(duration: 0.7)) { AIPreview.boards("odd", router, s.ai); AIPreview.pick = nil }
-        await f.wait(1.4); await f.point(1035, 175, 0.9); await f.click(); await f.wait(0.3); await f.scroll(170); f.look(CGRect(x: 420, y: 250, width: 700, height: 487)); await f.wait(5); f.hide(); f.look(); await f.wait(1.6)
-        await f.cut()
+        let feed = FilmAI(router, s.ai); router.go(.ai); await f.wait(3.5)
+        f.roll(folder + "/ai.mov"); await f.wait(2.4)
+        await f.point(633, 458, 1); await f.click(); await f.wait(0.25); f.look(CGRect(x: 430, y: 285, width: 690, height: 480)); await f.wait(4)
+        f.look(); await f.point(782, 517, 0.9); await f.click(); await f.wait(1.2)
+        feed.turn("oddquiet"); await f.wait(1.8)
+        await f.point(1035, 175, 0.9); await f.click(); await f.wait(0.3); await f.scroll(170); f.look(CGRect(x: 420, y: 250, width: 700, height: 487)); await f.wait(4.6)
+        // Closed again. Some time later nothing works, and nothing moves.
+        await f.point(1089, 449, 0.7); await f.click(); f.hide(); f.look(); await f.scroll(-400, 0.9); await f.wait(0.5); feed.turn("rest"); await f.wait(3.8)
+        await f.cut(); feed.stop()
     }
     private static func live(_ f: FilmSet, _ router: PulseRouter, _ s: PulseServices, _ folder: String) async {
         await NetSampleData.open("now", router, s); await f.wait(2.5)
@@ -122,15 +127,75 @@ import SwiftUI
         await f.cut()
     }
 
+    // MARK: Add-ons
+
+    /// From "known to be bad" to "You are done". The clicks are real, except where one would touch this Mac.
+    private static func addFix(_ f: FilmSet, _ router: PulseRouter, _ s: PulseServices, _ folder: String, phone: Bool) async {
+        router.go(.appCheck); _ = AddOnSamples.apply("addons.fix1", router, s); var guide: AddOnGuide?
+        AddOnGuidePage.prepare = { $0.preview(AddOnSamples.programs()); guide = $0 }
+        let id = AddOnSamples.bad().id, words = CGRect(x: 584, y: 100, width: 520, height: 650), plates = CGRect(x: 236, y: 172, width: 356, height: 445)
+        func edit(_ e: (inout BadCase) -> Void) { withAnimation(.easeInOut(duration: 0.35)) { s.addOns.edit(id, e) } }
+        func near(_ r: CGRect, _ time: Double = 1.2) { if phone { f.look(r, time) } }
+        near(plates, 0); await f.wait(2.5)
+        f.roll(folder + (phone ? "/addfixphone.mov" : "/addfix.mov")); await f.wait(phone ? 1.6 : 2); near(words); await f.wait(phone ? 2.4 : 0)
+        // What happened.
+        await f.point(640, 512, 1); await f.wait(0.3); await f.click(); await f.wait(1.9)
+        // Stop it. The three programs close one after the other.
+        await f.point(650, 502, 0.6); await f.wait(0.5); await f.click(pretend: true)
+        let all = AddOnSamples.programs(), asked = Dictionary(uniqueKeysWithValues: all.map { ($0.id, AddOnSamples.now) })
+        guide?.preview(all, asked: asked); await f.wait(0.8)
+        for n in 1...3 { withAnimation(.easeInOut(duration: 0.35)) { guide?.preview(Array(all.dropFirst(n)), asked: asked) }; await f.wait(0.6) }
+        edit { $0.stopped = AddOnSamples.ago(0, 9, 31); $0.programs = 3 }; near(plates); await f.wait(phone ? 1.9 : 0.9)
+        router.apps.spot = .fix(2); near(words); await f.wait(2)
+        // Remove it.
+        await f.point(718, 334, 0.8); await f.wait(0.2); await f.click(pretend: true); await f.wait(0.4)
+        edit { $0.moved = [.init(from: "", to: "")]; $0.gone = AddOnSamples.ago(0, 9, 33) }; await f.wait(phone ? 1.6 : 1.2)
+        await f.point(1046, 415, 0.8); await f.click(pretend: true); await f.wait(0.9)
+        withAnimation(.easeInOut(duration: 0.35)) { var m = s.addOns.memory; let p = "/samples/Projects/shop-website"; m.sets[p] = AddOnSamples.set("shop-website", .npm, 1204, AddOnSamples.ago(0, 9, 33), extra: ["npm\ttint-shelf\t2.1.3"]); s.addOns.preview(m, checked: AddOnSamples.now.addingTimeInterval(-120)) }
+        await f.wait(phone ? 1.4 : 1); await f.point(625, 464, 0.7); await f.click(); await f.wait(phone ? 1.6 : 1.3)
+        // The keys, one by one.
+        for (n, y) in [401.0, 473, 513, 585].enumerated() { await f.point([817, 817, 797, 843][n], y, n == 0 ? 0.9 : 0.5); await f.wait(n == 0 ? 0.5 : 0.25); await f.click(); await f.wait(n == 0 ? 0.8 : 0.5) }
+        edit { $0.keysAt = AddOnSamples.ago(0, 9, 41) }
+        await f.wait(0.3); await f.point(630, 520, 0.7); await f.click(); f.hide(); near(plates); await f.wait(phone ? 1.6 : 0.2); near(words); await f.wait(3.2)
+        await f.cut(); AddOnGuidePage.prepare = nil
+    }
+
+    /// An AI tool goes to a new address: the question, what helps to decide, and off.
+    private static func addAsk(_ f: FilmSet, _ router: PulseRouter, _ s: PulseServices, _ folder: String, phone: Bool) async {
+        router.go(.appCheck); _ = AddOnSamples.apply("addons.ask", router, s)
+        func near(_ r: CGRect, _ time: Double = 1.3) { if phone { f.look(r, time) } }
+        near(CGRect(x: 225, y: 90, width: 440, height: 550), 0); await f.wait(2.5)
+        f.roll(folder + (phone ? "/addaskphone.mov" : "/addask.mov")); await f.wait(phone ? 1.8 : 3.4)
+        near(CGRect(x: 665, y: 90, width: 440, height: 550), 2.4); await f.wait(phone ? 3.4 : 0); near(CGRect(x: 440, y: 180, width: 440, height: 550)); await f.wait(phone ? 1 : 0)
+        await f.point(611, 593, 1); await f.wait(0.2); await f.click(); near(CGRect(x: 225, y: 90, width: 520, height: 650)); await f.wait(phone ? 2.6 : 3.6)
+        near(CGRect(x: 600, y: 90, width: 505, height: 631), 2); await f.wait(phone ? 2.6 : 0); near(CGRect(x: 225, y: 90, width: 520, height: 650)); await f.wait(phone ? 1.2 : 0)
+        await f.point(287, 580, 0.9); await f.wait(0.2); await f.click(); await f.wait(2)
+        // The user turned it off in both, and Pulse saw it.
+        for ai in ["Claude", "Cursor"] { withAnimation(.easeInOut(duration: 0.4)) { var m = s.addOns.memory; for (k, v) in m.addOns where v.name == "Mail Helper" && v.usedBy == ai { m.addOns[k]!.gone = AddOnSamples.now }; s.addOns.preview(m, checked: AddOnSamples.now.addingTimeInterval(-120)) }; if ai == "Claude" { f.hide() }; await f.wait(1.3) }
+        await f.wait(1.8); await f.cut()
+    }
+
+    /// The four steps of the tour.
+    private static func addTour(_ f: FilmSet, _ router: PulseRouter, _ s: PulseServices, _ folder: String, phone: Bool) async {
+        router.go(.appCheck); _ = AddOnSamples.apply("addons.tour1", router, s)
+        let words = CGRect(x: 226, y: 62, width: 440, height: 550), picture = CGRect(x: 610, y: 140, width: 505, height: 631)
+        func show() async { if phone { f.look(words, 1); await f.wait(2.6); f.look(picture, 1.4); await f.wait(3) } else { await f.wait(3.6) } }
+        if phone { f.look(words, 0) }; await f.wait(2.5)
+        f.roll(folder + (phone ? "/addtourphone.mov" : "/addtour.mov"))
+        for n in 0..<4 { await show(); if n < 3 { await f.point(n == 3 ? 275 : 275, 735, n == 0 ? 0.9 : 0.35); await f.click(); if n == 2 { f.hide() } } }
+        await f.wait(0.6); await f.cut()
+    }
+
     // MARK: The same, closer, for the phone page
 
     private static func aiPhone(_ f: FilmSet, _ router: PulseRouter, _ s: PulseServices, _ folder: String) async {
-        await AIPreview.apply("ax", router, s.ai); router.go(.ai); f.look(CGRect(x: 222, y: 225, width: 444, height: 555), 0); await f.wait(2.5)
-        f.roll(folder + "/aiphone.mov"); await f.wait(1.8); await f.point(633, 474, 1); await f.click(); await f.wait(0.25); f.look(CGRect(x: 470, y: 265, width: 412, height: 515)); await f.wait(4)
-        await f.point(780, 536, 0.8); await f.click(); f.look(CGRect(x: 676, y: 225, width: 444, height: 555)); await f.wait(1.6)
-        withAnimation(.smooth(duration: 0.7)) { AIPreview.boards("odd", router, s.ai); AIPreview.pick = nil }
-        f.look(CGRect(x: 222, y: 125, width: 500, height: 625)); await f.wait(3); await f.point(1035, 175, 0.4); await f.click(); await f.scroll(170); f.look(CGRect(x: 688, y: 240, width: 432, height: 540)); await f.wait(5); f.hide(); await f.wait(0.4)
-        await f.cut()
+        let feed = FilmAI(router, s.ai), left = CGRect(x: 222, y: 225, width: 444, height: 555); router.go(.ai); f.look(left, 0); await f.wait(3.5)
+        f.roll(folder + "/aiphone.mov"); await f.wait(2); await f.point(633, 458, 1); await f.click(); await f.wait(0.25); f.look(CGRect(x: 470, y: 250, width: 412, height: 515)); await f.wait(4)
+        await f.point(782, 517, 0.8); await f.click(); f.look(CGRect(x: 676, y: 225, width: 444, height: 555)); await f.wait(1.6)
+        feed.turn("oddquiet")
+        f.look(CGRect(x: 222, y: 125, width: 500, height: 625)); await f.wait(3); await f.point(1035, 175, 0.4); await f.click(); await f.scroll(170); f.look(CGRect(x: 688, y: 240, width: 432, height: 540)); await f.wait(4.6)
+        await f.point(1089, 449, 0.6); await f.click(); f.hide(); f.look(CGRect(x: 222, y: 0, width: 500, height: 625)); await f.scroll(-400, 0.9); await f.wait(0.5); feed.turn("rest"); await f.wait(3.8)
+        await f.cut(); feed.stop()
     }
     private static func livePhone(_ f: FilmSet, _ router: PulseRouter, _ s: PulseServices, _ folder: String) async {
         await NetSampleData.open("now", router, s); f.look(CGRect(x: 222, y: 215, width: 452, height: 565), 0); await f.wait(2.5)
@@ -150,7 +215,8 @@ import SwiftUI
     private static func day(_ s: PulseServices, _ folder: String, phone: Bool) async {
         let m = FilmDay(), router = PulseRouter(); guard let menu = HomeSamples.show("aiodd", router, s) else { return }
         let size = phone ? CGSize(width: 400, height: 680) : CGSize(width: 1240, height: 775)
-        let f = FilmSet(FilmDayView(m: m, menu: menu.view, size: size), size: size, width: phone ? 800 : 2400, bare: true); await f.wait(1.5)
+        let f = FilmSet(FilmDayView(m: m, menu: menu.view, size: size), size: size, width: phone ? 800 : 2400, bare: true)
+        let feed = Task { while !Task.isCancelled { HomeSamples.again("aiodd", s); try? await Task.sleep(for: .seconds(2)) } }; defer { feed.cancel() }; await f.wait(1.5)
         f.roll(folder + (phone ? "/dayphone.mov" : "/day.mov")); await f.wait(1)
         await m.run(to: 14.2, 5, f); await f.wait(0.4)
         withAnimation(.easeOut(duration: 0.35)) { m.alert = true }; m.ring += 1; await f.wait(1.5)
@@ -159,6 +225,20 @@ import SwiftUI
         withAnimation(.easeOut(duration: 0.6)) { m.alert = false }; f.hide(); await f.wait(0.8)
         await m.run(to: 21, 4, f); await f.wait(1.2); withAnimation(.easeInOut(duration: 0.8)) { m.hour = 9 }; await f.wait(0.8); await f.cut(); f.window.close()
     }
+}
+
+/// The sample AI tools, read again every two seconds as in the app, so their
+/// dots go on for as long as the film.
+@MainActor final class FilmAI {
+    private let router: PulseRouter, ai: AIMonitor
+    private var state = "", task: Task<Void, Never>?
+    init(_ router: PulseRouter, _ ai: AIMonitor) {
+        self.router = router; self.ai = ai; AIPreview.clear(); AIPreview.boards("", router, ai)
+        task = Task { [weak self] in while !Task.isCancelled { try? await Task.sleep(for: .seconds(2)); if !Task.isCancelled, let self { AIPreview.boards(self.state, self.router, self.ai) } } }
+    }
+    /// At once, as in the app: the map glides by itself.
+    func turn(_ to: String) { state = to; AIPreview.boards(to, router, ai) }
+    func stop() { task?.cancel(); AIPreview.clear() }
 }
 
 /// Both widgets on a wallpaper: their numbers move, one becomes a strip, and

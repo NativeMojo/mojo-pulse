@@ -114,17 +114,17 @@ struct PulsePlace {
     let wifi: WiFiCollector, system: SystemCollector, security: SecurityCollector, processes: ProcessCollector, arp: ARPCollector
     let settings: Settings, updater: Updater, database: Database?, notifications: NotificationManager, networkTrust: NetworkTrustStore
     let networkSafety: NetworkSafetyModel, location: LocationAuthorizer, peripherals: PeripheralBatteryCollector, speedTest: SpeedTestEngine
-    let sentinel: NetworkSentinel, bluetooth: BluetoothScanManager, disk: DiskUsageModel, ai: AIMonitor, net: NetMonitor, sharing: OtherMacs, top: TopModel, topHistory: TopHistory, pins: PinCenter, around: AroundWatch, apps: AppWatch
+    let sentinel: NetworkSentinel, bluetooth: BluetoothScanManager, disk: DiskUsageModel, ai: AIMonitor, net: NetMonitor, sharing: OtherMacs, top: TopModel, topHistory: TopHistory, pins: PinCenter, around: AroundWatch, apps: AppWatch, addOns: AddOnWatch
     /// Screens that keep their own window: About, and the ones
     /// not drawn in the new design yet.
     var openAbout: () -> Void = {}, openIgnoredItems: () -> Void = {}, openNetworkSafety: () -> Void = {}, openMalwareInfo: () -> Void = {}
 
-    init(engine: DetectorEngine, networkInfo: NetworkInfo, history: HistoryStore, metricHistory: MetricHistoryStore, loginItem: LoginItem, wifi: WiFiCollector, system: SystemCollector, security: SecurityCollector, processes: ProcessCollector, arp: ARPCollector, settings: Settings, updater: Updater, database: Database?, notifications: NotificationManager, networkTrust: NetworkTrustStore, networkSafety: NetworkSafetyModel, location: LocationAuthorizer, peripherals: PeripheralBatteryCollector, speedTest: SpeedTestEngine, sentinel: NetworkSentinel, bluetooth: BluetoothScanManager, disk: DiskUsageModel, ai: AIMonitor, net: NetMonitor, sharing: OtherMacs, topHistory: TopHistory, around: AroundWatch, apps: AppWatch, saves: Bool = true) {
+    init(engine: DetectorEngine, networkInfo: NetworkInfo, history: HistoryStore, metricHistory: MetricHistoryStore, loginItem: LoginItem, wifi: WiFiCollector, system: SystemCollector, security: SecurityCollector, processes: ProcessCollector, arp: ARPCollector, settings: Settings, updater: Updater, database: Database?, notifications: NotificationManager, networkTrust: NetworkTrustStore, networkSafety: NetworkSafetyModel, location: LocationAuthorizer, peripherals: PeripheralBatteryCollector, speedTest: SpeedTestEngine, sentinel: NetworkSentinel, bluetooth: BluetoothScanManager, disk: DiskUsageModel, ai: AIMonitor, net: NetMonitor, sharing: OtherMacs, topHistory: TopHistory, around: AroundWatch, apps: AppWatch, addOns: AddOnWatch, saves: Bool = true) {
         self.engine = engine; self.networkInfo = networkInfo; self.history = history; self.metricHistory = metricHistory; self.loginItem = loginItem
         self.wifi = wifi; self.system = system; self.security = security; self.processes = processes; self.arp = arp; self.settings = settings; self.updater = updater
         self.database = database; self.notifications = notifications; self.networkTrust = networkTrust; self.networkSafety = networkSafety; self.location = location
         self.peripherals = peripherals; self.speedTest = speedTest; self.sentinel = sentinel; self.bluetooth = bluetooth; self.disk = disk; self.ai = ai; self.net = net; self.sharing = sharing
-        self.topHistory = topHistory; self.around = around; self.apps = apps
+        self.topHistory = topHistory; self.around = around; self.apps = apps; self.addOns = addOns
         top = TopModel(processes: processes, system: system, engine: engine, net: net, defaults: saves ? .standard : nil)
         pins = PinCenter(processes: processes, net: net, speed: speedTest, network: NetPinModel(net: net, wifi: wifi, info: networkInfo, sentinel: sentinel, engine: engine, top: top), top: top, defaults: saves ? .standard : nil)
     }

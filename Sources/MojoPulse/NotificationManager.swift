@@ -131,6 +131,8 @@ final class NotificationManager: NSObject {
         guard incident.isLoud || incident.category == .security else { return }
         // Something new in an app can wait in the menu and on Alerts.
         guard !incident.templateKey.hasPrefix("apps.") else { return }
+        // So can a change in an AI tool. One that is known to be bad cannot.
+        guard !incident.templateKey.hasPrefix("addons.") || incident.severity == .issue else { return }
         post(incident)
     }
 

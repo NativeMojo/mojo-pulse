@@ -390,8 +390,8 @@ struct AlertText: Equatable {
             return t("\(ai) added a tool", tool, "\(ai) added a tool, \(tool)", what: screen ? "\(ai) can now see and control the screen with it." : "\(ai) can use it from now on.",
                      matters: "Not if you added it. A tool can read or change whatever it is connected to.", step: "Did you add \(tool)?", "If you did, allow it. If not, remove it in the settings of \(ai).")
 
-        case let k where k.hasPrefix("around.") || k.hasPrefix("apps."):
-            if let a = AroundText.alert(g, now: now, calendar: calendar) ?? AppText.alert(g, now: now, calendar: calendar) { return a }
+        case let k where k.hasPrefix("around.") || k.hasPrefix("apps.") || k.hasPrefix("addons."):
+            if let a = AroundText.alert(g, now: now, calendar: calendar) ?? AppText.alert(g, now: now, calendar: calendar) ?? AddOnText.alert(g, now: now, calendar: calendar) { return a }
             fallthrough
         default:
             let copy = IncidentTemplates.render(lead)
@@ -468,6 +468,8 @@ struct AlertText: Equatable {
             return [f("Address", v("ip")), f("Hardware address", v("mac")), f("What it opened", v("service").map { AlertWords.upperFirst(AroundText.to($0)) })].compactMap { $0 }
         case "apps.maker", "apps.hidden", "apps.person":
             return [f("Signed by", c["nobody"] == "yes" ? "Nobody" : v("maker")), f("Before", v("before")), f("Version", v("version")), f("Location", path.map(AlertWords.folder), full: path)].compactMap { $0 }
+        case let k where k.hasPrefix("addons."):
+            return [f("Name", v("name")), f("Version", v("version")), f("Where", v("place").map(AlertWords.upperFirst)), f("Used by", v("ai")), f("Before", v("from")), f("Now", v("to")), f("Script", v("script")), f("Location", path.map(AlertWords.folder), full: path)].compactMap { $0 }
         case "around.flag":
             return [f("Address", v("ip")), f("Hardware address", v("key") == "air" ? nil : v("id"))].compactMap { $0 }
         case "network.lan.newDevice":
@@ -504,8 +506,8 @@ struct AlertText: Equatable {
 
 /// What a button under an alert does. The page carries it out.
 enum AlertAct: Equatable {
-    /// `flag` keeps a closer eye on a device, `app` opens the page of an app.
-    case around(AroundWhere.Goal), flag(String), app(String), quit, quitApp(String), allow, dismiss, remind, tomorrow, normal(String), quiet, ignoreMenu, showProcess, processes, memory, battery, disk, finder, report, reports, speedTest, networkSafety, ai, open(URL)
+    /// `flag` keeps a closer eye on a device, `app` opens the page of an app, `addOn` that of an add-on.
+    case around(AroundWhere.Goal), flag(String), app(String), addOn(String), quit, quitApp(String), allow, dismiss, remind, tomorrow, normal(String), quiet, ignoreMenu, showProcess, processes, memory, battery, disk, finder, report, reports, speedTest, networkSafety, ai, open(URL)
 }
 
 struct AlertButton: Equatable, Identifiable {
@@ -548,6 +550,7 @@ struct AlertButton: Equatable, Identifiable {
         case "network.lan.gatewayMAC": out = g.isSerious ? settings(IncidentTemplates.wifiSettingsURL) : [AlertButton(.networkSafety, "Check this network", .main)]
         case let k where k.hasPrefix("around."): out = AroundText.buttons(g)
         case let k where k.hasPrefix("apps."): out = AppText.buttons(g)
+        case let k where k.hasPrefix("addons."): out = AddOnText.buttons(g)
         case "network.lan.newDevice": out = [AlertButton(.allow, "I know it", .main)]
         case "network.offline": out = settings(IncidentTemplates.wifiSettingsURL) + [AlertButton(.speedTest, "Test my network")]
         case let k where k == "network.degraded" || k.hasPrefix("network.degrade."): out = [test]
@@ -591,7 +594,8 @@ struct AlertButton: Equatable, Identifiable {
         case "security.filevaultOff", "security.sipOff", "security.gatekeeperOff", "security.autoLoginOn", "security.guestOn", "security.exposedService", "battery.serviceNeeded", "battery.health", "disk.low", "disk.critical": [day, dismiss, ignore]
         case "around.camera": [AlertButton(.allow, "Hide this for \(AlertWords.clip(c["ssid"] ?? "this network"))"), dismiss]
         case "around.stranger", "around.tracker", "around.input", "around.flag": [hour, dismiss]
-        case "apps.maker", "apps.hidden", "apps.person": [dismiss]
+        case "apps.maker", "apps.hidden", "apps.person", "addons.address", "addons.program", "addons.skill", "addons.start", "addons.maybe", "addons.keys": [dismiss]
+        case "addons.bad": []
         case "around.copy", "around.popups": [dismiss]
         case "network.lan.newDevice", "network.lan.gatewayMAC", "security.xprotectDetection", "network.guestsApart", "event.diskFailing": [dismiss]
         case "cpu.runaway": [hour, dismiss, AlertButton(.allow, "This is normal for \(AlertWords.clip(c["name"] ?? "it"))")]
@@ -655,6 +659,7 @@ enum AlertWords {
         case "around.camera": return "web.camera"
         case "apps.maker": return "person.crop.circle.badge.questionmark"
         case "apps.hidden": return "qrcode"
+        case let k where k.hasPrefix("addons."): return ["addons.keys": "key", "addons.bad": "nosign", "addons.maybe": "tag", "addons.address": "globe", "addons.program": "terminal", "addons.skill": "book"][k] ?? "arrow.triangle.2.circlepath"
         case "around.flag": return "flag"
         case "around.tracker": return "location.circle"
         case "around.input", "apps.person": return "keyboard"

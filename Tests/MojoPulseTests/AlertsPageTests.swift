@@ -118,7 +118,7 @@ private let project = alert("security.unexpectedListener", ["process": "node", "
     }
 
     @Test func everyKindHasPlainWords() {
-        let keys = ["around.stranger", "around.copy", "around.camera", "around.tracker", "around.input", "around.popups", "apps.maker", "apps.hidden", "apps.person", "battery.charger", "battery.chargerCritical", "thermal.serious", "thermal.critical", "engine.neural", "network.offline", "network.degraded", "network.degrade.latency", "network.degrade.loss", "network.degrade.bloat", "network.degrade.gateway", "network.degrade.rough", "network.degrade.dns", "network.speedtest", "network.egress.change", "network.lan.newDevice", "network.lan.gatewayMAC", "network.connNewCountry",
+        let keys = ["addons.bad", "addons.keys", "addons.maybe", "addons.address", "addons.program", "addons.skill", "addons.start", "around.stranger", "around.copy", "around.camera", "around.tracker", "around.input", "around.popups", "apps.maker", "apps.hidden", "apps.person", "battery.charger", "battery.chargerCritical", "thermal.serious", "thermal.critical", "engine.neural", "network.offline", "network.degraded", "network.degrade.latency", "network.degrade.loss", "network.degrade.bloat", "network.degrade.gateway", "network.degrade.rough", "network.degrade.dns", "network.speedtest", "network.egress.change", "network.lan.newDevice", "network.lan.gatewayMAC", "network.connNewCountry",
                     "security.riskyNetwork.arp", "security.riskyNetwork.dns", "security.riskyNetwork.tls", "security.insecureWifi", "security.filevaultOff", "security.sipOff", "security.gatekeeperOff", "security.firewallOff", "security.autoLoginOn", "security.guestOn", "security.persistenceNew", "network.guestsApart", "security.unsignedApp", "security.suspectProcess", "security.impersonation", "security.connFlagged",
                     "security.unexpectedListener", "security.devServerExposed", "security.xprotectDetection", "security.exposedService", "security.exposedServiceRisky", "cpu.runaway", "cpu.sustained.watch", "cpu.sustained.issue", "memory.warn", "memory.critical", "swap.heavy", "swap.severe", "battery.low", "battery.critical", "battery.serviceNeeded", "battery.health", "disk.low", "disk.critical", "event.crash", "event.diskFailing", "event.panic", "system.updatesPending", "something.new"]
         let full = ["name": "tool", "process": "tool", "app": "Tool", "pct": "95", "reasons": "unsigned, running from a hidden folder", "path": "/tmp/tool", "title": "VPN — changed", "what": "Traffic — moved", "why": "It may — matter", "action": "Check — it", "detail": "A · B", "ssid": "Cafe", "net": "Cafe", "from": "20", "to": "90", "reason": "Couldn't launch — a library is missing"]
@@ -131,7 +131,8 @@ private let project = alert("security.unexpectedListener", ["process": "node", "
                 #expect(![t.row, t.sub, t.title, t.what, t.step, t.why, h.title, h.sub].contains(""), "\(key) has a gap")
                 #expect(!t.step.hasSuffix(".") && !t.title.hasSuffix("."), "\(key) ends its headline with a dot")
                 let g = AlertGroup(id: "x", incidents: [i]), all2 = (AlertButton.first(for: g, hasReport: true) + AlertButton.foot(for: g)).map(\.label)
-                #expect(!AlertButton.foot(for: g).isEmpty && Set(all2).count == all2.count, "\(key): \(all2)")
+                // A known bad add-on stays until it is gone, so it has no way to put it aside.
+                #expect(AlertButton.foot(for: g).isEmpty == (key == "addons.bad") && Set(all2).count == all2.count, "\(key): \(all2)")
             }
         }
     }

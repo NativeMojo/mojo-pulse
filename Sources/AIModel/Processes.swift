@@ -44,16 +44,30 @@ public final class ProcessTable: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         var pids = [pid_t](repeating: 0, count: Int(proc_listallpids(nil, 0)) + 256)
         let n = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
-        var next: [pid_t: Proc] = [:]; next.reserveCapacity(n)
+        var next: [pid_t: Proc] = [:], new: [Proc] = []; next.reserveCapacity(n)
         for pid in pids.prefix(n) where pid > 0 {
-            guard let p = Self.read(pid, known: procs[pid]) else { continue }
+            let old = procs[pid]
+            guard let p = Self.read(pid, known: old) else { continue }
             next[pid] = p
+            if old?.start != p.start || old?.path != p.path { new.append(p) }
         }
         procs = next
         for p in next.values { _ = resolve(p) }
+        for p in new { noteInstall(p) }
         if strangers.count > 4 * max(next.count, 500) { strangers.removeAll(keepingCapacity: true) }
         if owners.count > 20_000 { let live = Set(next.values.map { Key(pid: $0.pid, start: $0.start) }); owners = owners.filter { live.contains($0.key) } }
     }
+
+    /// Installs that were seen, oldest first.
+    private var installs: [Install] = []
+    private func noteInstall(_ p: Proc) {
+        guard p.uid == getuid(), let tool = Install.tool(path: p.path, words: { Self.arguments(p.pid) }), let folder = Self.folder(p.pid) else { return }
+        let at = Date(timeIntervalSince1970: Double(p.start) / 1e6)
+        // One install starts many helpers in the same folder.
+        if installs.contains(where: { $0.folder == folder && abs($0.at.timeIntervalSince(at)) < 5 }) { return }
+        installs.append(Install(at: at, tool: tool, folder: folder, ai: resolve(p)?.engine, app: starter_(p.pid))); if installs.count > 60 { installs.removeFirst() }
+    }
+    public func installs(after: Date) -> [Install] { lock.lock(); defer { lock.unlock() }; return installs.filter { $0.at > after } }
 
     /// The owner of one pid, looking the process up right now if it is new.
     public func owner(of pid: pid_t) -> (Proc, Owner?)? {
@@ -74,8 +88,8 @@ public final class ProcessTable: @unchecked Sendable {
     /// The program a macOS helper is working for: Safari, or an app with a web view.
     public func behind(_ pid: pid_t) -> pid_t { let r = Self.responsibleFn?(pid) ?? pid; return r > 1 ? r : pid }
     /// The app whose window or terminal a program was started from.
-    public func starter(of pid: pid_t) -> String? {
-        lock.lock(); defer { lock.unlock() }
+    public func starter(of pid: pid_t) -> String? { lock.lock(); defer { lock.unlock() }; return starter_(pid) }
+    private func starter_(_ pid: pid_t) -> String? {
         var at = procs[pid]?.ppid ?? 0
         for _ in 0..<15 { guard at > 1, let p = procs[at] else { return nil }; if p.path.contains(".app/") { return app_(p.path, p.name).name }; at = p.ppid }
         return nil

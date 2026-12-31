@@ -35,6 +35,8 @@ final class Settings: ObservableObject {
         static let bluetoothWatch = "network.bluetoothWatchEnabled"
         static let appCheckWatchDownloads = "appcheck.watchDownloads"
         static let appCheckWatchDesktop = "appcheck.watchDesktop"
+        static let badAddOns = "addons.lookForBad"
+        static let aiTools = "addons.watchAITools"
     }
 
     /// Version of the active-probe consent text. Bump if the warning's meaning
@@ -111,6 +113,12 @@ final class Settings: ObservableObject {
     @Published var appCheckWatchDesktop: Bool {
         didSet { defaults.set(appCheckWatchDesktop, forKey: Key.appCheckWatchDesktop) }
     }
+
+    /// Compare code packages, extensions and AI tools with a public list of known
+    /// bad ones. It downloads the list, and sends nothing about this Mac.
+    @Published var badAddOnsEnabled: Bool { didSet { defaults.set(badAddOnsEnabled, forKey: Key.badAddOns) } }
+    /// Remember what each AI tool runs and where it goes, to tell when that changes.
+    @Published var aiToolsWatched: Bool { didSet { defaults.set(aiToolsWatched, forKey: Key.aiTools) } }
 
     @Published var sentinelEnabled: Bool {
         didSet { defaults.set(sentinelEnabled, forKey: Key.sentinel) }
@@ -223,7 +231,9 @@ final class Settings: ObservableObject {
             Key.bluetoothInventory: false,
             Key.bluetoothWatch: false,
             Key.appCheckWatchDownloads: true,
-            Key.appCheckWatchDesktop: false
+            Key.appCheckWatchDesktop: false,
+            Key.badAddOns: true,
+            Key.aiTools: true
         ])
         // Assigning stored properties inside init does not fire didSet, so the
         // first read here won't redundantly write back the registered default.
@@ -238,6 +248,8 @@ final class Settings: ObservableObject {
         self.connectionAlertsEnabled = defaults.bool(forKey: Key.connectionAlerts)
         self.appCheckWatchDownloads = defaults.bool(forKey: Key.appCheckWatchDownloads)
         self.appCheckWatchDesktop = defaults.bool(forKey: Key.appCheckWatchDesktop)
+        self.badAddOnsEnabled = defaults.bool(forKey: Key.badAddOns)
+        self.aiToolsWatched = defaults.bool(forKey: Key.aiTools)
         self.sentinelEnabled = defaults.bool(forKey: Key.sentinel)
         self.sentinelPauseOnBattery = defaults.bool(forKey: Key.sentinelBatteryPause)
         self.lanWatchEnabled = defaults.bool(forKey: Key.lanWatch)

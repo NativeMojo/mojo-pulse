@@ -137,6 +137,9 @@ struct AIActivityPage: View {
                     AIMapView(map: map, mode: blind ? .blind : .normal, minute: blind ? nil : minute, hour: hour.prefix(1).lowercased() + hour.dropFirst(), picked: Binding { picked } set: { pick($0) }, below: $below) { p in
                         if let d = c.detail(p) { AIPopup(detail: d, width: map.node(p)?.kind == .place || p == .morePlaces || p == .ports ? 344 : 340, close: { picked = nil }, act: act) }
                     }
+                    // What glides on the map glides inside it: a warning that appears above
+                    // moves the whole map at once, not over the cards.
+                    .geometryGroup()
                     // A tall pop-up on a short map lies over what is below.
                     .zIndex(1)
                     VStack(spacing: 0) {
@@ -315,7 +318,7 @@ struct AIActivityPage: View {
     private var access: some View {
         PKPage("AI activity", "What each AI is able to do", art: art, tabs: tabs) {
             if let a = ai.access {
-                PKSection("Tools AI can use", note: "Pulse tells you when this list changes") { tools(a) }
+                PKSection("Tools AI can use", note: "Pulse tells you when one of these changes") { tools(a) }
                 PKColumns(minWidth: 380) {
                     VStack(spacing: 18) {
                         PKSection("Running commands") { approvals(a) }

@@ -43,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var topHistory: TopHistory?
     private var aroundWatch: AroundWatch?
     private var appWatch: AppWatch?
+    private var addOnWatch: AddOnWatch?
     private var loginItem: LoginItem?
     private var settings: Settings?
     private var notifications: NotificationManager?
@@ -167,6 +168,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Who made each app, and what its updates change. Reads files on this Mac, sends nothing.
         let apps = AppWatch(file: .standard())
         self.appWatch = apps
+        // Code packages, extensions and AI tools, compared with a public list on this Mac.
+        let addOns = AddOnWatch(settings: settings, file: .standard(), list: .standard())
+        addOns.apps = { [weak apps] in apps?.memory.here.filter { !$0.now.maker.isApple }.map { .init(id: $0.id, name: $0.name, path: $0.path, bundle: $0.bundle, team: $0.now.maker.team, version: $0.now.version) } ?? [] }
+        self.addOnWatch = addOns
         self.connectionWatcher = connectionWatch
         // Speed Test engine: on-demand path diagnostic (never runs by itself).
         // App-side rather than window-side so a finished test always persists
@@ -251,7 +256,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             RiskyNetworkDetector(trust: networkTrust),
             AIDetector(),
             AroundDetector(around),
-            AppDetector(apps)
+            AppDetector(apps),
+            AddOnDetector(addOns)
         ]
 
         // Engine and aggregator. Persistence flows straight into SQLite when
@@ -353,6 +359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // the AI page can look back an hour the moment it opens.
         let ai = AIMonitor(database: db)
         self.aiMonitor = ai
+        addOns.installs = { [reader = ai.reader] in reader.installs(after: $0) }
         aggregator.ai = ai
         aggregator.journal = db.map(NetJournal.init)
         // Every other app's use of the network, kept in a file of its own.
@@ -361,7 +368,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         net.onTraffic = { [weak around] t in around?.take(minutes: t.minutes, apps: t.apps.mapValues { ($0.id.name, $0.path) }, now: Date()) }
         around.onChange = { [weak aggregator] in aggregator?.forceTick() }
         apps.onChange = { [weak aggregator] in aggregator?.forceTick() }
-        engine.onAllowed = { [weak ai, weak around, weak apps] signature, yes in ai?.allowed(signature, yes); around?.allowed(signature, yes); apps?.allowed(signature, yes) }
+        addOns.onChange = { [weak aggregator] in aggregator?.forceTick() }
+        engine.onAllowed = { [weak ai, weak around, weak apps, weak addOns] signature, yes in ai?.allowed(signature, yes); around?.allowed(signature, yes); apps?.allowed(signature, yes); addOns?.allowed(signature, yes) }
         // What the network test wants to know about everything else on this Mac.
         speedTest.appUse = { [weak net] in net?.others() ?? [] }
         speedTest.watchApps = { [weak net] on in on ? net?.pageOpened() : net?.pageClosed() }
@@ -391,7 +399,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             networkSafety: networkSafety,
             networkTrust: networkTrust,
             notifications: notifications,
-            ai: ai, net: net, sharing: sharing, topHistory: topHistory, bluetooth: bluetooth, around: around, apps: apps, welcome: welcome
+            ai: ai, net: net, sharing: sharing, topHistory: topHistory, bluetooth: bluetooth, around: around, apps: apps, addOns: addOns, welcome: welcome
         )
 
         // Single composite reachability handler. ReachabilityMonitor has
@@ -437,6 +445,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         arp.start()
         around.start()
         apps.start()
+        addOns.start()
         // Connection watcher last, same rationale. Idles unless enabled.
         connectionWatch.start()
         // Wi-Fi Safety background cadence: first evaluation ~30 s in (wifi
@@ -492,6 +501,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         arpCollector?.stop()
         aroundWatch?.stop()
         appWatch?.stop()
+        addOnWatch?.stop()
         connectionWatcher?.stop()
         networkSentinel?.stop()
         downloadsWatch?.stop()
