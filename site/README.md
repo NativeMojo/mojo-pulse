@@ -7,7 +7,7 @@ site/
 ├── index.html          the home page
 ├── pulse.css           styles, used by every page
 ├── pulse.js            films, tabs, download links, copy button
-├── tools/<name>/       one page for each part of the app (18)
+├── tools/<name>/       one page for each part of the app (19)
 ├── privacy/            what the app sends, to whom and when
 ├── sitemap.xml         every page is listed here
 ├── media.json          where each film and picture is on the live site

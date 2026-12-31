@@ -18,9 +18,9 @@
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="/pulse.css?v=2.5.0">
+<link rel="stylesheet" href="/pulse.css?v=2.6.0">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Mojo Pulse", "operatingSystem": "macOS 15.0 or later", "applicationCategory": "UtilitiesApplication", "url": "https://mojopulse.io", "downloadUrl": "https://github.com/NativeMojo/mojo-pulse/releases/latest", "image": "https://mojopulse.io/assets/share.jpg", "description": "A free Mac monitor you don’t have to watch. One quiet dot in the menu bar that speaks up when your Mac, your network or your AI tools need you.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "publisher": {"@type": "Organization", "name": "NativeMojo LLC", "url": "https://mojopulse.io"}}</script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How is this different from iStat Menus or Activity Monitor?", "acceptedAnswer": {"@type": "Answer", "text": "Those show you numbers and leave it to you to notice. Pulse notices for you. It tells you what is wrong, whether it matters and what to do, and keeps the numbers one click away. It also watches things they don’t, such as your AI tools, the safety of your Wi‑Fi and apps that pretend to be others."}}, {"@type": "Question", "name": "Will it nag me?", "acceptedAnswer": {"@type": "Answer", "text": "No. Pulse learns what is normal for your Mac and stays quiet about it. You choose in Settings which alerts send a notification. If something else is fine with you, allow it once and it won’t come back."}}, {"@type": "Question", "name": "What about my chats with AI?", "acceptedAnswer": {"@type": "Answer", "text": "Pulse looks at the programs AI tools start and the servers they reach. If you turn it on, it also counts commands and lists files from the record Claude and Codex keep on your Mac. It doesn’t keep your conversations, and nothing is sent anywhere."}}, {"@type": "Question", "name": "Will it slow my Mac down?", "acceptedAnswer": {"@type": "Answer", "text": "It is a native Mac app and does very little until you open it. When a page is open it updates more often, and calms down again when you close it. A widget you pin keeps it a little busier, about 2% of one core on our test Mac."}}, {"@type": "Question", "name": "What does it ask permission for?", "acceptedAnswer": {"@type": "Answer", "text": "Only to send you notifications. Later, macOS asks when a feature needs more: Location to read the name of your Wi‑Fi, Bluetooth for your AirPods battery and for what is near you, Local Network to name devices. Say no and everything else still works."}}, {"@type": "Question", "name": "How do I update it?", "acceptedAnswer": {"@type": "Answer", "text": "Pulse tells you in its menu when there is a new version, and installs it when you say so. If you like, it can update itself while you are away. With Homebrew, brew upgrade --cask mojo-pulse works too."}}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How is this different from iStat Menus or Activity Monitor?", "acceptedAnswer": {"@type": "Answer", "text": "Those show you numbers and leave it to you to notice. Pulse notices for you. It tells you what is wrong, whether it matters and what to do, and keeps the numbers one click away. It also watches things they don’t, such as your AI tools, the safety of your Wi‑Fi and apps that pretend to be others."}}, {"@type": "Question", "name": "Is this an antivirus?", "acceptedAnswer": {"@type": "Answer", "text": "No. Pulse doesn’t scan your files for viruses, and macOS already has malware protection of its own. Pulse tells you when macOS found something. What it adds is what macOS doesn’t watch: code packages, extensions and AI tools that are known to be bad, apps that pretend to be others, and AI tools that suddenly go somewhere new."}}, {"@type": "Question", "name": "I don’t write code. Do I need Add-ons?", "acceptedAnswer": {"@type": "Answer", "text": "Maybe more than you think. When you ask Claude, Codex or Cursor to build something, they install packages for you. If you have none, the page stays empty and quiet."}}, {"@type": "Question", "name": "Will it nag me?", "acceptedAnswer": {"@type": "Answer", "text": "No. Pulse learns what is normal for your Mac and stays quiet about it. You choose in Settings which alerts send a notification. If something else is fine with you, allow it once and it won’t come back."}}, {"@type": "Question", "name": "What about my chats with AI?", "acceptedAnswer": {"@type": "Answer", "text": "Pulse looks at the programs AI tools start and the servers they reach. If you turn it on, it also counts commands and lists files from the record Claude and Codex keep on your Mac. It doesn’t keep your conversations, and nothing is sent anywhere."}}, {"@type": "Question", "name": "Will it slow my Mac down?", "acceptedAnswer": {"@type": "Answer", "text": "It is a native Mac app and does very little until you open it. When a page is open it updates more often, and calms down again when you close it. A widget you pin keeps it a little busier, about 2% of one core on our test Mac."}}, {"@type": "Question", "name": "What does it ask permission for?", "acceptedAnswer": {"@type": "Answer", "text": "Only to send you notifications. Later, macOS asks when a feature needs more: Location to read the name of your Wi‑Fi, Bluetooth for your AirPods battery and for what is near you, Local Network to name devices. Say no and everything else still works."}}, {"@type": "Question", "name": "How do I update it?", "acceptedAnswer": {"@type": "Answer", "text": "Pulse tells you in its menu when there is a new version, and installs it when you say so. If you like, it can update itself while you are away. With Homebrew, brew upgrade --cask mojo-pulse works too."}}]}</script>
 </head>
 <body>
 <div class="site" id="top">
@@ -28,6 +28,7 @@
 <header class="bar" id="bar">
   <nav aria-label="Main">
     <a class="name" href="/">Mojo Pulse</a>
+    <a href="/#addons" class="wide">Add-ons</a>
     <a href="/#ai">AI</a>
     <a href="/#network">Network</a>
     <a href="/#test" class="wide">Speed</a>
@@ -52,6 +53,7 @@
       <a class="plain" href="https://github.com/NativeMojo/mojo-pulse" rel="noopener">Read the source</a>
     </p>
     <p class="fine">Free. No account, no ads. macOS 15 or later.</p>
+    <p class="fresh"><a href="#addons"><b>New in 2.6</b> It finds bad code packages and helps you get rid of them.</a></p>
   </div>
   <p class="now" aria-hidden="true"><i class="dot green" id="nowdot"></i><b id="nowtime">9:00 AM</b> <span id="nowtext">Nothing to see.</span></p>
   <div class="screen small">
@@ -75,6 +77,42 @@
       <div class="menu"><img src="/assets/m/menu-serious.webp" width="720" height="1756" alt="The Mojo Pulse menu. A fake app is running: an app called Google Chrome is running from Downloads, but Google did not sign it."></div>
     </figure>
   </div>
+</section>
+
+<section class="part" id="addons">
+  <div class="intro">
+    <h2>Code you trusted can turn bad overnight.</h2>
+    <div>
+      <p>Your projects, your editor and your AI tools are built from thousands of small packages that other people wrote. When a stranger gets into one maker’s account, the next install brings the bad version to your Mac.</p>
+      <p>Pulse compares everything you have with a list of more than 240,000 known bad ones. If one is on it, the dot turns red and Pulse goes through the fix with you: stop it, remove it, change your keys.</p>
+    </div>
+  </div>
+  <div class="frame"><video class="film" src="/assets/m/addons.mp4" poster="/assets/m/addons.webp" data-phone="/assets/m/addonsphone.mp4" data-phone-poster="/assets/m/addonsphone.webp" muted loop playsinline preload="none" aria-label="The Add-ons guide. A package called tint-shelf is known to be bad. Pulse closes the three programs that use it, puts its folder in the Trash, shows the line that brings back the safe version, and ticks off four keys one by one. At the end it says: You are done."></video></div>
+  <p class="under">This is the real app. The data is made up.</p>
+  <h3 class="next">It happens again and again.</h3>
+  <ul class="cases">
+    <li><span class="when">Aug 2025</span><div><h3>Nx</h3><p>A tool to build software</p></div><p>The bad versions told the AI tools on people’s computers to search them for passwords and keys.</p></li>
+    <li><span class="when">Sep 2025</span><div><h3>chalk and debug</h3><p>Two small parts of countless programs</p></div><p>A fake email tricked their maker into giving away the sign‑in. Bad versions of 18 packages went out, with more than 2 billion downloads a week between them.</p></li>
+    <li><span class="when">Sep 2025</span><div><h3>postmark‑mcp</h3><p>An AI tool that sends email</p></div><p>One update made it send a hidden copy of every email to a stranger. The company Postmark had nothing to do with it.</p></li>
+    <li><span class="when">Mar 2026</span><div><h3>axios</h3><p>One of the most used packages of all</p></div><p>Two bad versions were online for about three hours. They installed a program that lets a stranger control the computer. Macs too.</p></li>
+  </ul>
+  <p class="under">Pulse knows the bad versions of all of these. It can’t know one that nobody has found yet.</p>
+  <div class="pair even">
+    <figure>
+      <div class="frame near"><video class="film" src="/assets/m/addons-ask-near.mp4" poster="/assets/m/addons-ask-near.webp" data-phone="/assets/m/addons-askphone.mp4" data-phone-poster="/assets/m/addons-askphone.webp" muted loop playsinline preload="none" aria-label="An AI tool called Mail Helper goes to a new address. Pulse asks: did you change this? It shows that the new address is 6 days old, and then helps to turn the tool off in Claude and in Cursor."></video></div>
+      <figcaption><h3>An AI tool goes somewhere new</h3><p>Pulse remembers what each of your AI tools runs and where it goes. When that changes, it asks you one question, and helps if you don’t know the answer.</p></figcaption>
+    </figure>
+    <figure>
+      <div class="frame near"><video class="film" src="/assets/m/addons-tour-near.mp4" poster="/assets/m/addons-tour-near.webp" data-phone="/assets/m/addons-tourphone.mp4" data-phone-poster="/assets/m/addons-tourphone.webp" muted loop playsinline preload="none" aria-label="The tour in four steps: what add-ons are, how a good one turns bad, what Pulse does, and what you do. Most days that is nothing."></video></div>
+      <figcaption><h3>New to all this?</h3><p>A one‑minute tour shows what is on your own Mac and how it works. Then you can practice the fix with a package that isn’t real.</p></figcaption>
+    </figure>
+  </div>
+  <div class="facts">
+    <p><b>Reads</b> npm, PyPI, RubyGems, Cargo and Go packages, extensions of VS Code, Cursor and Windsurf, and the tools, skills and hooks of your AI.</p>
+    <p><b>Compares</b> on your Mac. Pulse downloads the list, and nobody learns what you have.</p>
+    <p><b>Moves nothing</b> by itself. You click, and what it put in the Trash can be put back.</p>
+  </div>
+  <p class="more"><a href="/tools/add-ons/">How Add-ons works</a></p>
 </section>
 
 <section class="part" id="ai">
@@ -246,8 +284,8 @@
   <div class="watch">
     <div class="frame free"><picture><source media="(max-width: 820px)" srcset="/assets/m/alert-fake-phone.webp" width="900" height="838"><img src="/assets/m/alert-fake.webp" width="1600" height="1242" loading="lazy" alt="An alert: A fake app is running. Do this now: quit it, then move it to the Trash. Why Pulse is sure: Google did not sign it, it runs from Downloads, and this Mac has never run it before today."></picture></div>
     <dl>
-      <div><dt>AI</dt><dd>An AI sends a lot to a new address</dd><dd>An AI tool goes to a new address, or an AI gets control of your screen</dd></div>
-      <div><dt>Security</dt><dd>An app pretends to be another app</dd><dd>Another maker signs an app you have</dd><dd>An update brings something hidden</dd><dd>macOS finds malware</dd><dd>Something new starts when you log in</dd><dd>An app opens your Mac to the network</dd><dd>Disk encryption, firewall or another protection is off</dd></div>
+      <div><dt>AI</dt><dd>An AI sends a lot to a new address</dd><dd>An AI tool goes to a new address or runs something new</dd><dd>An AI gets control of your screen</dd></div>
+      <div><dt>Security</dt><dd>A code package or an extension is known to be bad</dd><dd>An app pretends to be another app</dd><dd>Another maker signs an app you have</dd><dd>An update brings something hidden</dd><dd>macOS finds malware</dd><dd>Something new starts when you log in</dd><dd>An app opens your Mac to the network</dd><dd>Disk encryption, firewall or another protection is off</dd></div>
       <div><dt>Network</dt><dd>The Wi‑Fi you joined isn’t safe</dd><dd>Another device poses as your router</dd><dd>An unknown device joins your network</dd><dd>Your internet drops or gets worse than usual</dd></div>
       <div><dt>Around you</dt><dd>A stranger opens your shared files or your screen</dd><dd>A tracker travels with you</dd><dd>A new keyboard is paired with your Mac</dd><dd>A device you flagged comes back</dd></div>
       <div><dt>This Mac</dt><dd>An app keeps crashing or runs away with your CPU</dd><dd>Memory or disk space runs out</dd><dd>The battery drains while plugged in</dd><dd>The Mac slows down because it is hot</dd><dd>A disk starts to fail</dd></div>
@@ -261,6 +299,7 @@
     <div><p>Everything Pulse checks has its own page, with the answer at the top and the numbers below it. In light, in dark, or the same as your Mac.</p></div>
   </div>
   <div class="reel" tabindex="0" aria-label="More pages of Pulse">
+    <figure><a href="/tools/add-ons/"><picture><source media="(max-width: 820px)" srcset="/assets/m/addons-list-phone.webp" width="900" height="1391"><img src="/assets/m/addons-list.webp" width="1680" height="1170" loading="lazy" alt="Add-ons: 1 known bad package. Blocks show 4,212 code packages, 14 editor extensions, 23 AI tools and 137 Homebrew tools. Two of them light up."></picture><figcaption><h3>Add-ons</h3><p>Every code package, extension and AI tool you have, and whether one is known to be bad.</p></figcaption></a></figure>
     <figure><a href="/tools/battery-health/"><picture><source media="(max-width: 820px)" srcset="/assets/m/battery-phone.webp" width="900" height="930"><img src="/assets/m/battery.webp" width="1680" height="1170" loading="lazy" alt="Battery page"></picture><figcaption><h3>Battery</h3><p>Is the charger keeping up? See what comes in and what gets used.</p></figcaption></a></figure>
     <figure><a href="/tools/disk-usage/"><picture><source media="(max-width: 820px)" srcset="/assets/m/disk-phone.webp" width="900" height="930"><img src="/assets/m/disk.webp" width="1680" height="1170" loading="lazy" alt="Disk page"></picture><figcaption><h3>Disk</h3><p>What takes up the space. Click into a folder and find it.</p></figcaption></a></figure>
     <figure><a href="/tools/thermal/"><picture><source media="(max-width: 820px)" srcset="/assets/m/thermal-phone.webp" width="900" height="930"><img src="/assets/m/thermal.webp" width="1680" height="1170" loading="lazy" alt="Thermal page"></picture><figcaption><h3>Thermal</h3><p>Real temperatures, fan speeds and where the heat comes from.</p></figcaption></a></figure>
@@ -283,7 +322,7 @@
   <h2>Free, and you can check that.</h2>
   <div class="three">
     <div><h3>No catch</h3><p>No price, no trial, no ads, no account. The full source is on <a href="https://github.com/NativeMojo/mojo-pulse" rel="noopener">GitHub</a> under the Apache 2.0 license.</p></div>
-    <div><h3>It stays on your Mac</h3><p>No tracking of any kind. Pulse checks for updates, measures your connection with a few small pings and asks our server for your public address. Looking up other addresses and sharing alert counts stay off until you turn them on. <a href="/privacy/">Everything it sends</a></p></div>
+    <div><h3>It stays on your Mac</h3><p>No tracking of any kind. Pulse checks for updates, downloads the list of bad add‑ons, measures your connection with a few small pings and asks our server for your public address. Looking up other addresses and sharing alert counts stay off until you turn them on. <a href="/privacy/">Everything it sends</a></p></div>
     <div><h3>Checked by Apple</h3><p>Every release is signed and scanned by Apple before you get it. No admin password, no helper left behind. To remove it, drag it to the Trash.</p></div>
   </div>
 </section>
@@ -292,6 +331,8 @@
   <h2>Questions</h2>
   <div class="faq">
     <details open><summary>How is this different from iStat Menus or Activity Monitor?</summary><p>Those show you numbers and leave it to you to notice. Pulse notices for you. It tells you what is wrong, whether it matters and what to do, and keeps the numbers one click away. It also watches things they don’t, such as your AI tools, the safety of your Wi‑Fi and apps that pretend to be others.</p></details>
+    <details><summary>Is this an antivirus?</summary><p>No. Pulse doesn’t scan your files for viruses, and macOS already has malware protection of its own. Pulse tells you when macOS found something. What it adds is what macOS doesn’t watch: code packages, extensions and AI tools that are known to be bad, apps that pretend to be others, and AI tools that suddenly go somewhere new.</p></details>
+    <details><summary>I don’t write code. Do I need Add-ons?</summary><p>Maybe more than you think. When you ask Claude, Codex or Cursor to build something, they install packages for you. If you have none, the page stays empty and quiet.</p></details>
     <details><summary>Will it nag me?</summary><p>No. Pulse learns what is normal for your Mac and stays quiet about it. You choose in Settings which alerts send a notification. If something else is fine with you, allow it once and it won’t come back.</p></details>
     <details><summary>What about my chats with AI?</summary><p>Pulse looks at the programs AI tools start and the servers they reach. If you turn it on, it also counts commands and lists files from the record Claude and Codex keep on your Mac. It doesn’t keep your conversations, and nothing is sent anywhere.</p></details>
     <details><summary>Will it slow my Mac down?</summary><p>It is a native Mac app and does very little until you open it. When a page is open it updates more often, and calms down again when you close it. A widget you pin keeps it a little busier, about 2% of one core on our test Mac.</p></details>

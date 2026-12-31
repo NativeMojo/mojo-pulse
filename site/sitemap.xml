@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://mojopulse.io/</loc></url>
+  <url><loc>https://mojopulse.io/tools/add-ons/</loc></url>
   <url><loc>https://mojopulse.io/tools/ai-activity/</loc></url>
   <url><loc>https://mojopulse.io/tools/app-check/</loc></url>
   <url><loc>https://mojopulse.io/tools/battery-health/</loc></url>
