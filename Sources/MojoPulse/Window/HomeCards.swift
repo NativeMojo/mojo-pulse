@@ -383,6 +383,24 @@ private struct HomeAIMap: View {
 
 // MARK: - The way into the window
 
+/// All add-ons in one line: how many there are, and whether one of them needs a look.
+struct HomeAddOnRow: View {
+    let line: HomeAddOnLine, open: () -> Void
+    var body: some View {
+        let tint = line.tone.map { $0 == .serious ? PK.redInk : $0.ink }
+        Button(action: open) {
+            HStack(spacing: 8) {
+                PKIcon("cube", size: 13.5).foregroundStyle(tint ?? (line.isLookedUp ? PK.blue : PK.ink2)).frame(width: 16)
+                Text(line.name).font(.system(size: 12.5, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading)
+                Text(line.text).font(.system(size: 12, weight: tint == nil ? .regular : .semibold)).foregroundStyle(tint ?? PK.ink2).layoutPriority(1)
+                HomeChevron(size: 8.5).frame(width: 11)
+            }
+            .lineLimit(1).padding(.horizontal, 12).frame(height: 36)
+        }
+        .buttonStyle(HomeCardButton(radius: 14)).accessibilityLabel("\(line.name). \(line.text)")
+    }
+}
+
 struct HomePlaces: View {
     let places: [HomeReading.Place], open: (PulsePage) -> Void
     var body: some View {

@@ -155,7 +155,7 @@ final class NotificationManager: NSObject {
         let text = AlertText.make(AlertGroup(id: incident.signature, incidents: [incident]), scene: AlertScene(open: AlertScene.openApps()))
         let content = UNMutableNotificationContent()
         content.title = text.title
-        content.body = "\(text.step). \(text.why)"
+        content.body = "\(text.step)\(text.step.hasSuffix("?") ? "" : ".") \(text.why)"
         if incident.isLoud {
             content.sound = .default
         }

@@ -464,11 +464,11 @@ struct SecurityReport: Equatable {
 
         let startup = mine.filter { $0.templateKey == "security.persistenceNew" }
         if let first = startup.first {
-            let n = startup.count, names = list(startupNames(startup.map { $0.context["name"] ?? "" }))
-            let allow = Choice(label: n == 1 ? "Allow" : "Allow all", action: .allow(startup.map(\.signature))), title = n == 1 ? "1 new startup item" : "\(n) new startup items"
-            other.append(Item(id: "startup", icon: "power", title: title, text: names, buttons: [allow, Choice(label: "Review", action: .alert(first.signature))],
+            let n = startup.count, items = StartupItems(startup), names = items.names()
+            let allow = Choice(label: n == 1 ? "Allow" : "Allow all", action: .allow(startup.map(\.signature))), title = items.title
+            other.append(Item(id: "startup", icon: "power", title: title, text: items.sub(room: 42), buttons: [allow, Choice(label: "Review", action: .alert(first.signature))],
                               card: Card(part: .startup, label: title, todo: n == 1 ? "Look at a new startup item" : "Look at \(n) new startup items",
-                                         why: "\(names.isEmpty ? "It" : names) now \(n == 1 ? "starts" : "start") when you log in. Allow \(n == 1 ? "it if you know it" : "the ones you know").",
+                                         why: "\(items.product == nil ? "\(names) now \(n == 1 ? "starts" : "start")" : "\(items.sub()) and now start") when you log in. Allow \(n == 1 ? "it if you know it" : "the ones you know").",
                                          buttons: [Choice(label: "Review", action: .alert(first.signature), look: .main), allow])))
         }
 
@@ -583,26 +583,6 @@ struct SecurityReport: Equatable {
         case 2: "\(names[0]) and \(names[1])"
         default: "\(names[0]), \(names[1]) and \(names.count - 2) more"
         }
-    }
-
-    /// Well-known names first: they say more than a label nobody has seen.
-    static func startupNames(_ labels: [String]) -> [String] {
-        let names = labels.map(startupName)
-        return names.filter(famous.values.contains) + names.filter { !famous.values.contains($0) }
-    }
-
-    private static let famous = ["redis": "Redis", "postgresql": "PostgreSQL", "mysql": "MySQL", "mariadb": "MariaDB", "mongodb-community": "MongoDB", "docker": "Docker", "tailscale": "Tailscale"]
-    private static let filler: Set<String> = ["agent", "daemon", "helper", "service", "xpcservice", "launcher", "updater", "update", "login", "check", "wake", "plist", "app", "macos"]
-
-    /// The readable part of a startup label: "sh.brew.postgresql@17" is
-    /// PostgreSQL, "com.nativemojo.maestro-job-observer.501" is maestro-job-observer.
-    static func startupName(_ label: String) -> String {
-        var parts = label.split(separator: ".").map(String.init)
-        if let last = parts.last, last == "plist" { parts.removeLast() }
-        let words = parts.count > 2 ? Array(parts.dropFirst()) : parts   // drop the "com"
-        let word = words.last { Int($0) == nil && !filler.contains($0.lowercased()) } ?? parts.last ?? label
-        let plain = word.split(separator: "@").first.map(String.init) ?? word
-        return famous[plain.lowercased()] ?? plain
     }
 
     // MARK: For reference

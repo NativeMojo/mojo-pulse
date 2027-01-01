@@ -140,7 +140,7 @@ struct AlertsPage: View {
                 UpdateTile(icon, look ?? .tone(tone), size: 30)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(PK.ink).lineLimit(2)
-                    Text(sub).font(.system(size: 12)).foregroundStyle(PK.ink2).lineLimit(1)
+                    Text(sub).font(.system(size: 12)).foregroundStyle(PK.ink2).lineLimit(id == AlertGroup.startup ? 2 : 1)
                 }
                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -237,6 +237,10 @@ private struct AlertDetail: View {
     }
 
     @ViewBuilder private var facts: some View {
+        if group.id == AlertGroup.startup { StartupCard(engine: s.engine, incidents: StartupItems.order(group.incidents), now: now) } else { factList }
+    }
+
+    @ViewBuilder private var factList: some View {
         let all = AlertText.facts(group, live: live, now: now), shown = showAll || all.count <= 10 ? all : Array(all.prefix(8))
         if !all.isEmpty {
             PKCard {
@@ -245,11 +249,7 @@ private struct AlertDetail: View {
                     PKRow(f.name, last: i == shown.count - 1 && shown.count == all.count) {
                         AlertValue(limit: AlertValue.room(beside: f.name, in: factWidth)) { Text(f.value).lineLimit(1).truncationMode(.middle).textSelection(.enabled) }.help(f.full ?? f.value)
                     }
-                    .contextMenu {
-                        if group.id == AlertGroup.startup { AlertMenu(engine: s.engine, incidents: [group.incidents[i]]) } else {
-                            Button("Copy") { AlertMenu.copy(f.full ?? f.value) }
-                        }
-                    }
+                    .contextMenu { Button("Copy") { AlertMenu.copy(f.full ?? f.value) } }
                 }
                 if shown.count < all.count {
                     Button { showAll = true } label: {
@@ -273,7 +273,7 @@ private struct AlertDetail: View {
         case .quit: asking = .program(name)
         case .quitApp(let app): asking = .app(app)
         case .showProcess: showProcess()
-        case .finder: if let path { AlertMenu.reveal(path) }
+        case .finder: if let path = group.id == AlertGroup.startup ? StartupItem(context).shown() : path { AlertMenu.reveal(path) }
         case .report: if let report { NSWorkspace.shared.open(URL(fileURLWithPath: report)) }
         case .quiet: memory.tell(subject, false); AlertDo.run(.dismiss, group, s.engine)
         case .processes: router.open(.processes)
@@ -432,6 +432,76 @@ private struct AlertProof: View {
     }
 }
 
+/// New startup items: one line each, which opens in place. A single one is open from the start.
+private struct StartupCard: View {
+    let engine: DetectorEngine, incidents: [Incident], now: Date
+    @State private var opened: Set<String> = AlertLook.openedItems
+    @State private var showAll = false
+
+    var body: some View {
+        let shown = showAll || incidents.count <= 10 ? incidents : Array(incidents.prefix(8))
+        PKCard {
+            if incidents.count == 1 {
+                StartupFacts(facts: StartupItem(incidents[0].context).facts, size: 13).padding(EdgeInsets(top: 12, leading: 16, bottom: 13, trailing: 16))
+            } else {
+                ForEach(shown, id: \.signature) { i in row(i, last: i.signature == shown.last?.signature && shown.count == incidents.count) }
+                if shown.count < incidents.count {
+                    Button { showAll = true } label: { PKRow("\(incidents.count - shown.count) more", last: true) { Text("Show"); PKIcon("chevron.right", size: 9).foregroundStyle(PK.ink3) } }.buttonStyle(PKRowButtonStyle())
+                }
+            }
+        }
+    }
+
+    private func row(_ i: Incident, last: Bool) -> some View {
+        let item = StartupItem(i.context), open = opened.contains(i.signature), day = AlertWords.dayName(i.startedAt, now: now)
+        return VStack(alignment: .leading, spacing: 0) {
+            Button { if !opened.insert(i.signature).inserted { opened.remove(i.signature) } } label: {
+                HStack(spacing: 10) {
+                    PKIcon(open ? "chevron.down" : "chevron.right", size: 10).foregroundStyle(PK.ink2).frame(width: 12)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(item.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(PK.ink).lineLimit(1).truncationMode(.middle)
+                        Text(item.sub).font(.system(size: 12)).foregroundStyle(item.isOdd ? PK.amberInk : PK.ink2).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(day).font(.system(size: 12.5)).foregroundStyle(PK.ink2).fixedSize()
+                }
+                .padding(.horizontal, 14).padding(.vertical, 9)
+            }
+            .buttonStyle(PKRowButtonStyle()).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
+            .accessibilityLabel("\(item.name), \(item.sub) \(day)").accessibilityValue(open ? "Open" : "Closed").accessibilityAction { if !opened.insert(i.signature).inserted { opened.remove(i.signature) } }
+            .contextMenu { AlertMenu(engine: engine, incidents: [i]) }
+            if open {
+                VStack(alignment: .leading, spacing: 11) {
+                    StartupFacts(facts: item.facts, size: 12.5)
+                    AlertFlow(spacing: 8) {
+                        Button("Allow this one") { engine.recordFeedback(.mutedForever, for: i) }.buttonStyle(.pk).accessibilityLabel("Allow \(item.name)")
+                        if let file = item.shown(exists: { _ in true }) { Button("Show the file") { AlertMenu.reveal(item.shown() ?? file) }.buttonStyle(.pk).accessibilityLabel("Show the file of \(item.name)") }
+                    }
+                }
+                .padding(EdgeInsets(top: 0, leading: 36, bottom: 13, trailing: 14))
+            }
+        }
+        .overlay(alignment: .bottom) { if !last { Rectangle().fill(PK.line).frame(height: 1) } }
+    }
+}
+
+private struct StartupFacts: View {
+    let facts: [StartupItem.Fact], size: CGFloat
+    var body: some View {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 17, verticalSpacing: size > 12.5 ? 6 : 5) {
+            ForEach(facts, id: \.name) { f in
+                GridRow {
+                    Text(f.name).foregroundStyle(PK.ink2).fixedSize()
+                    (f.isCode ? Text(f.value).font(.system(size: size - 1, design: .monospaced)) : f.after.isEmpty ? Text(f.value) : Text("\(Text(f.value).fontWeight(.semibold))\(f.after)"))
+                        .foregroundStyle(PK.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .font(.system(size: size))
+    }
+}
+
 private struct AlertPastCard: View {
     let past: AlertPast, tone: PKTone
     var body: some View {
@@ -586,7 +656,7 @@ struct AlertMenu: View {
         if let only = incidents.first, incidents.count == 1 {
             Divider()
             Button("Search the Web") { WebLookup.search(AlertWords.webQuery(only)) }
-            if let path = only.context["path"], path.hasPrefix("/"), !path.contains("*") { Button("Reveal in Finder") { Self.reveal(path) } }
+            if let path = only.templateKey == "security.persistenceNew" ? StartupItem(only.context).shown(exists: { _ in true }) : only.context["path"], path.hasPrefix("/"), !path.contains("*") { Button("Reveal in Finder") { Self.reveal(path) } }
             if let command = only.context["cmd"], !command.isEmpty { Button("Copy Command") { Self.copy(command) } }
             if let report = only.context["report"] {
                 Button("Show Report in Finder") { Self.reveal(report) }
@@ -634,6 +704,8 @@ private struct AlertIgnoreMenu: View {
 
 /// Finds the program behind an alert and what can be read about it.
 @MainActor enum AlertLook {
+    /// Startup items that are open at the start, for the drawings.
+    static var openedItems: Set<String> = []
     #if DEBUG
     static var preview: [String: AlertLive] = [:]
     static var scene: AlertScene?

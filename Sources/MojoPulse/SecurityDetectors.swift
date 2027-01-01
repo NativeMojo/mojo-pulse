@@ -135,7 +135,7 @@ final class PersistenceChangeDetector: MultiDetector {
                     "path": item.path,
                     "location": item.location,
                     Incident.ContextKey.content: djb2(item.fingerprint)
-                ],
+                ].merging(item.about) { a, _ in a },
                 signature: "security:persistence:\(djb2(item.key))",
                 startedAt: signals.timestamp
             )

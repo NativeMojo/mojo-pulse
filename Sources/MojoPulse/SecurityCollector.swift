@@ -60,6 +60,8 @@ struct PersistenceItem: Sendable, Equatable, Hashable {
     /// What it launches: program and arguments, with version numbers and
     /// generated names taken out so an app update doesn't read as a change.
     var fingerprint: String = ""
+    /// What starts and who made it, for the alert. Only looked up for new items.
+    var about: [String: String] = [:]
 }
 
 /// One record from Apple's background malware scanner (XProtect Remediator):
@@ -449,7 +451,8 @@ final class SecurityCollector: ObservableObject {
             let raw = SecurityScanner.scan(
                 runningApps: runningApps,
                 includeXProtect: includeXProtect,
-                trust: trustContext
+                trust: trustContext,
+                known: seeded ? known : nil
             )
             await MainActor.run { [weak self] in
                 guard let self else { return }
@@ -566,7 +569,8 @@ final class SecurityBaselineStore {
 /// Pure, nonisolated scanning logic. Everything here is blocking I/O, so it's
 /// only ever called from a detached task — never on the main actor.
 enum SecurityScanner {
-    static func scan(runningApps: [RunningAppRef], includeXProtect: Bool, trust: TrustScanContext) -> RawSecurityScan {
+    /// `known`: the startup items that were here already, nil before the first look.
+    static func scan(runningApps: [RunningAppRef], includeXProtect: Bool, trust: TrustScanContext, known: Set<String>?) -> RawSecurityScan {
         RawSecurityScan(
             fileVault: fileVaultState(),
             sip: sipState(),
@@ -576,7 +580,7 @@ enum SecurityScanner {
             guestAccount: guestAccountState(),
             listeners: listeners(),
             trust: trustScan(runningApps: runningApps, context: trust),
-            persistence: persistenceItems(),
+            persistence: known.map { k in let shut = StartupReader.shut(); return persistenceItems().mapValues { $0.map { k.contains($0.key) ? $0 : described($0, shut) } } } ?? persistenceItems(),
             xprotect: includeXProtect ? xprotectStatus() : nil
         )
     }
@@ -1059,6 +1063,11 @@ enum SecurityScanner {
             found[locName] = items
         }
         return found
+    }
+
+    private static func described(_ item: PersistenceItem, _ shut: ShutFolders) -> PersistenceItem {
+        guard let dir = persistenceLocations.first(where: { $0.name == item.location })?.dir, let file = item.key.split(separator: "|", maxSplits: 1).last else { return item }
+        var out = item; out.about = StartupReader.about(dir.appendingPathComponent(String(file)).path, shut: shut); return out
     }
 
     /// Pull the human label and the launched program path out of a launchd

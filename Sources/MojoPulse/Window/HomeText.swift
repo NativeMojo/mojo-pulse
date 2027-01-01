@@ -28,6 +28,8 @@ struct HomeReading {
     var more: Int?
     /// Pulse checks add-ons now: said once, with a way into the tour.
     var addOns: AddOnTourText.Card?
+    /// nil when there is nothing to say: no add-ons here, or the check is off.
+    var addOnLine: HomeAddOnLine?
 }
 
 // MARK: - The top of the menu
@@ -164,10 +166,7 @@ extension HomeReading {
             let n = AlertWords.portCount(g.context["port"])
             text = (n == 0 ? "First seen " : n == 1 ? "1 port, first seen " : "\(n) ports, first seen ") + day(g.lead.startedAt, now, calendar)
         case "security.persistenceNew":
-            let names = g.incidents.map { AlertWords.startupName($0.context["name"]) }
-            text = AlertWords.list(names)
-            // Long names must not cut off how many more there are.
-            if text.count > 42, names.count > 2 { text = "\(names[0]) and \(names.count - 1) more" }
+            text = StartupItems(g.incidents).sub(room: 42)
         case "event.crash", "battery.charger", "battery.chargerCritical": text = t.when
         case "event.panic":
             if let n = g.context["times"], let days = g.context["days"] { title = "Restarted by itself \(n) times"; text = "In \(days) day\(days == "1" ? "" : "s"). " + (scene.update == nil ? t.when : "A macOS update may fix it") }
@@ -237,6 +236,29 @@ extension HomeReading {
     }
 }
 
+// MARK: - The line about add-ons
+
+/// How many add-ons this Mac has, and whether one of them needs a look. It never says "safe".
+struct HomeAddOnLine: Equatable {
+    var name: String, text: String, tone: PKTone? = nil
+    /// Pulse compared them with the list.
+    var isLookedUp = false
+    /// The one thing to look at. nil opens all of them.
+    var open: String?
+
+    static func make(_ m: AddOnMemory, looks: Bool, now: Date) -> HomeAddOnLine? {
+        guard looks else { return nil }
+        guard m.since != nil else { return HomeAddOnLine(name: "Add-ons", text: "Looking at them now") }
+        let r = AddOnReading(m, looks: looks, now: now), n = r.waiting.count, one = n == 1 ? r.waiting.first : nil
+        guard r.total > 0 || n > 0 else { return nil }
+        func line(_ text: String, _ tone: PKTone? = nil, _ open: String? = nil) -> HomeAddOnLine { HomeAddOnLine(name: AddOnText.full(r.total, "add-on"), text: text, tone: tone, isLookedUp: m.list != nil, open: open) }
+        if r.bad > 0 { return line("\(r.bad) known to be bad", .serious, r.bad == 1 ? r.waiting.first : nil) }
+        if let k = r.keysLeft { return line("\(AddOnText.full(k, "key")) to change", .watch, one) }
+        if n > 0 { return line("\(n) to look at", .watch, one) }
+        return line(m.list == nil ? "Not looked up yet" : "None known to be bad")
+    }
+}
+
 // MARK: - The list of all alerts
 
 /// One alert in the list inside the menu, with the two things most people do.
@@ -244,19 +266,20 @@ struct HomeListItem: Identifiable, Equatable {
     enum Act: Equatable { case allow, dismiss, page(PulsePage), around(AroundWhere.Goal), app(String), addOn(String), alert, open(URL) }
     struct Choice: Equatable { let label: String, act: Act }
     struct Line: Equatable { let name: String, text: String }
-    let group: AlertGroup, title: String, text: String, lines: [Line], more: Int, choices: [Choice]
+    let group: AlertGroup, title: String, text: String, lines: [Line], more: Int, moreNames: String, choices: [Choice]
     var id: String { group.id }
 
     static func make(_ g: AlertGroup, scene: AlertScene = AlertScene(), now: Date = Date(), calendar: Calendar = .current) -> HomeListItem {
         let t = AlertText.make(g, scene: scene, now: now, calendar: calendar), n = g.incidents.count
-        func item(_ text: String, lines: [Line] = [], more: Int = 0, _ choices: Choice...) -> HomeListItem { HomeListItem(group: g, title: ["around.", "apps.", "addons."].contains(where: g.key.hasPrefix) ? t.row : t.title, text: text, lines: lines, more: more, choices: choices) }
+        func item(_ text: String, lines: [Line] = [], more: Int = 0, moreNames: String = "", _ choices: Choice...) -> HomeListItem { HomeListItem(group: g, title: ["around.", "apps.", "addons."].contains(where: g.key.hasPrefix) ? t.row : t.title, text: text, lines: lines, more: more, moreNames: moreNames, choices: choices) }
         let details = Choice(label: "See details", act: .alert)
         switch g.key {
         case "security.unexpectedListener", "security.devServerExposed":
             return item("Other devices can connect to it", Choice(label: "Allow this app", act: .allow), Choice(label: "See ports", act: .page(.ports)))
         case "security.persistenceNew":
-            let lines = g.incidents.prefix(3).map { Line(name: AlertWords.startupName($0.context["name"]), text: "\(AlertWords.startupSource($0.context["path"])), \(AlertWords.day($0.startedAt, now: now, calendar: calendar))") }
-            return item(n == 1 ? "It now runs when you log in" : "They now run when you log in", lines: Array(lines), more: n - lines.count,
+            let all = StartupItems.order(g.incidents), lines = all.prefix(3).map { i in let s = StartupItem(i.context); return Line(name: s.name, text: "\(s.brief), \(AlertWords.dayName(i.startedAt, short: true, now: now, calendar: calendar))") }
+            let items = StartupItems(g.incidents)
+            return item(items.product == nil ? n == 1 ? "It now runs when you log in" : "They now run when you log in" : items.sub(), lines: lines, more: n - lines.count, moreNames: AlertWords.list(all.dropFirst(3).map { StartupItem($0.context).name }),
                         Choice(label: n == 1 ? "Allow it" : "Allow all \(n)", act: .allow), Choice(label: n == 1 ? "Review it" : "Review each", act: .alert))
         case "system.updatesPending":
             guard let url = IncidentTemplates.softwareUpdateURL else { break }

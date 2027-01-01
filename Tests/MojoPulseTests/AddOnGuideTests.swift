@@ -73,6 +73,56 @@ import Testing
     }
 }
 
+@Suite("The line about add-ons on Home", .timeLimit(.minutes(1))) @MainActor struct AddOnHomeLineTests {
+    private func line(_ m: AddOnMemory, looks: Bool = true) -> HomeAddOnLine? { .make(m, looks: looks, now: now) }
+    private func mac(_ cases: [BadCase] = [], _ changed: [String] = []) -> AddOnMemory {
+        var m = AddOnSamples.memory(many: true); for c in cases { m.cases[c.id] = c }
+        for k in changed { m.addOns.merge(AddOnSamples.memory(k).0.addOns.filter { !$0.value.changes.isEmpty }) { $1 } }
+        return m
+    }
+
+    @Test func aNormalDay() {
+        let l = line(mac()); #expect(l == HomeAddOnLine(name: "4,386 add-ons", text: "None known to be bad", tone: nil, isLookedUp: true, open: nil))
+        #expect(AddOnReading(mac(), now: now).subtitle.hasPrefix(l!.name), "the page says the same number")
+    }
+    @Test func aBadOne() {
+        let b = AddOnSamples.bad(), p = AddOnSamples.painter(sure: true), one = line(mac([b])), two = line(mac([b, p], ["address"]))
+        #expect(one?.text == "1 known to be bad" && one?.tone == .serious && one?.open == "bad:\(b.id)")
+        #expect(two?.text == "2 known to be bad" && two?.tone == .serious && two?.open == nil, "two open the list")
+        // Something that only changed does not hide the way to the bad one.
+        #expect(line(mac([b], ["address"]))?.open == "bad:\(b.id)")
+        #expect(line(mac([AddOnSamples.bad(off: true)]))?.text == "None known to be bad", "a false alarm")
+    }
+    @Test func keysAreLeft() {
+        let l = line(mac([AddOnSamples.bad(gone: true, changed: ["github"])])); #expect(l?.text == "3 keys to change" && l?.tone == .watch && l?.open?.hasPrefix("bad:") == true)
+        #expect(line(mac([AddOnSamples.bad(gone: true, changed: ["github", "npm", "ssh"])]))?.text == "1 key to change")
+        #expect(line(mac([AddOnSamples.bad(gone: true, changed: ["github"])], ["address"]))?.text == "2 to look at")
+        #expect(line(mac([AddOnSamples.bad(gone: true, changed: ["github", "npm", "ssh", "env|shop-website"])]))?.tone == nil)
+    }
+    /// One tool that two AIs use asks one question, and counts once.
+    @Test func somethingChanged() {
+        let l = line(mac([], ["address"])); #expect(l?.text == "1 to look at" && l?.tone == .watch && l?.open == "add:tool|Claude||Mail Helper")
+        let two = line(mac([], ["address", "skill"])); #expect(two?.text == "2 to look at" && two?.open == nil)
+        #expect(line(mac([], ["addressfine"]))?.tone == nil && line(mac([AddOnSamples.painter(sure: false)]))?.text == "1 to look at")
+    }
+    @Test func beforeItKnows() {
+        #expect(line(AddOnMemory()) == HomeAddOnLine(name: "Add-ons", text: "Looking at them now"))
+        var m = mac(); m.list = nil; #expect(line(m) == HomeAddOnLine(name: "4,386 add-ons", text: "Not looked up yet"))
+    }
+    @Test func nothingToSay() { var none = AddOnMemory(); none.since = now; #expect(line(none) == nil && line(mac(), looks: false) == nil && line(mac([AddOnSamples.bad()]), looks: false) == nil) }
+
+    /// The words follow what happens. The line itself comes and goes only with the menu.
+    @Test func neverJumps() async {
+        func settled() async { try? await Task.sleep(for: .milliseconds(120)) }
+        let w = AddOnWatch(settings: nil, file: nil, list: nil, packs: Home().packs), h = HomeModel(); var none = AddOnMemory(); none.since = now
+        w.preview(none); h.follow(w); #expect(h.addOnLine == nil); w.preview(mac()); await settled(); #expect(h.addOnLine == nil, "it waits for the next time")
+        h.closed(); h.follow(w); #expect(h.addOnLine?.text == "None known to be bad")
+        w.preview(mac([AddOnSamples.bad()])); await settled(); #expect(h.addOnLine?.tone == .serious)
+        w.preview(mac()); await settled(); #expect(h.addOnLine?.tone == nil); w.preview(none); await settled(); #expect(h.addOnLine != nil, "it stays until the menu closes")
+        h.closed(); h.follow(w); #expect(h.addOnLine == nil)
+    }
+}
+
 @Suite("Add-ons guide: from start to end", .serialized, .timeLimit(.minutes(1))) @MainActor struct AddOnGuideRunTests {
     private func until(_ s: Double = 6, _ ok: () -> Bool) async -> Bool { let end = Date().addingTimeInterval(s); while Date() < end { if ok() { return true }; try? await Task.sleep(for: .milliseconds(40)) }; return ok() }
     private func start(_ h: Home, _ s: Shop) async -> AddOnWatch {

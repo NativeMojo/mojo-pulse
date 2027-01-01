@@ -14,6 +14,10 @@ struct AddOnReading {
 
     var rows: [Row] = [], ai = 0, code = 0, editor = 0, brew = 0, verdict = Verdict(title: "", text: ""), subtitle = ""
     var towers: [Show: [Tower]] = [:]
+    /// What needs a look, the worst first, and how many of those are known to be bad.
+    var waiting: [String] = [], bad = 0
+    /// How many keys are left to change, when that is all there is to do.
+    var keysLeft: Int?
     var total: Int { ai + code + editor + brew }
     /// Nothing needs a look.
     var calm: Bool { verdict.tone == .ok || verdict.tone == .say }
@@ -79,6 +83,8 @@ struct AddOnReading {
         // What it says over the city.
         let sure = open.filter { $0.state == .bad }, keys = open.filter { $0.state == .keys }, maybe = open.filter { $0.state == .maybe }, all = AddOnText.full(total, "add-on"), look = keys.count + maybe.count + Set(changed.map { $0.a.question }).count
         subtitle = "\(all), \(!sure.isEmpty ? "\(sure.count) known to be bad" : look > 0 ? "\(look) to look at" : looks && m.list != nil ? "none known to be bad" : "not looked up")"
+        bad = sure.count; waiting = (sure + keys + maybe).map { "bad:\($0.id)" } + Dictionary(grouping: changed, by: \.a.question).values.compactMap { $0.map(\.a.id).min() }.sorted().map { "add:\($0)" }
+        if waiting.count == 1, let c = keys.first { keysLeft = c.left.count }
         func also() -> String {
             guard let one = changed.first else { return "" }; let days = Set(changed.map { AppText.day($0.c.at, now: now, calendar: calendar) })
             return changed.count == 1 ? " One \(AddOnText.noun(one.a.kind)) also changed \(plain(one.c.at))." : " \(changed.count) AI tools also changed\(days == ["Today"] ? " today" : "")."

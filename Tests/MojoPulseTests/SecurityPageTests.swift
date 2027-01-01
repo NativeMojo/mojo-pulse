@@ -107,16 +107,13 @@ private func fake(_ path: String = "/tmp/Google Chrome.app/Contents/MacOS/Google
         #expect(SecurityReport.portCount("") == 0)
     }
 
-    @Test("Startup items share one row, known names first")
+    @Test("Startup items share one row")
     func startup() {
         let labels = ["com.example.kiosk-renewal", "sh.brew.redis", "sh.brew.postgresql@17", "com.example.job-observer.501"]
         let r = report(good(), labels.map { alert("security.persistenceNew", $0, ["name": $0]) })
         #expect(r.review.map(\.title) == ["4 new startup items"])
-        #expect(r.review[0].text == "Redis, PostgreSQL and 2 more")
+        #expect(r.review[0].text == "kiosk-renewal, Redis and 2 more")
         #expect(r.review[0].buttons[0].action == .allow(labels))
-        #expect(SecurityReport.startupName("com.example.job-observer.501") == "job-observer")
-        #expect(SecurityReport.startupName("com.docker.helper") == "Docker")
-        #expect(SecurityReport.startupName("thing") == "thing")
     }
 
     @Test("Serious alerts come first and must be opened before they can be allowed")

@@ -181,7 +181,7 @@ struct AlertQuietRow: Equatable, Identifiable {
         case "security.unexpectedListener", "security.devServerExposed": return row("powerplug", "\(v("project") ?? v("process") ?? "A program") opened to your network again\(n > 1 ? times : "")", earlier() ?? "Pulse has seen it before")
         case "security.persistenceNew":
             let allowed = memory.answers(k.last.signature).last { $0.feedback == .mutedForever }.map { "You allowed it on \(AlertWords.day($0.at, now: now, calendar: calendar))" }
-            return row("power", "\(AlertWords.upperFirst(AlertWords.startupName(v("name")))) added itself to startup again", allowed ?? earlier() ?? "It is the same item as before")
+            return row("power", "\(AlertWords.upperFirst(StartupItem(c).name)) added itself to startup again", allowed ?? earlier() ?? "It is the same item as before")
         case "network.connNewCountry": return row("map", "\(v("name") ?? "An app") connected to a new country", v("place").map { "\($0). Apps often move to a server elsewhere" } ?? "Apps often move to a server elsewhere")
         case "network.guestsApart": return row("person", "\(AlertWords.upperFirst(v("ssid") ?? "this Wi-Fi")) hides guests from each other", "It can look like a fake router. Pulse checked: the real router is answering")
         case let t where t == "network.offline" || t == "network.degraded" || t.hasPrefix("network.degrade."):

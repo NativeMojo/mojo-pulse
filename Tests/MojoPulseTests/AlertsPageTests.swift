@@ -189,15 +189,6 @@ private let project = alert("security.unexpectedListener", ["process": "node", "
         #expect(AlertWords.portCount(nil) == 0)
     }
 
-    @Test func startupNames() {
-        #expect(AlertWords.startupName("sh.brew.redis") == "Redis")
-        #expect(AlertWords.startupName("sh.brew.postgresql@17") == "PostgreSQL 17")
-        #expect(AlertWords.startupName("com.nativemojo.maestro-job-observer.501") == "maestro-job-observer")
-        #expect(AlertWords.startupName("com.example.sync.agent") == "sync agent")
-        #expect(AlertWords.startupName(nil) == "A new item")
-        #expect(AlertWords.startupSource("/opt/homebrew/opt/redis/bin/redis-server") == "Homebrew")
-        #expect(AlertWords.startupSource(nil) == "Unknown source")
-    }
 
     @Test func reasonsBecomePhrases() {
         #expect(AlertWords.reasons("no developer identity (ad-hoc signature), running from a temporary folder, first seen in the last day") == ["has no known developer", "is running from a temporary folder", "is new on this Mac"])

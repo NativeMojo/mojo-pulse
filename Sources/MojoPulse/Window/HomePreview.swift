@@ -22,7 +22,7 @@ import SwiftUI
         case "serious": AlertPreviews.alerts("serious", router, s); reading = sample(s)
         case "flags", "flagsall": AlertPreviews.alerts("flags", router, s); reading = sample(s); model.listsAll = state == "flagsall"
         case "apps", "appsall": AlertPreviews.alerts("apps", router, s); reading = sample(s); model.listsAll = state == "appsall"
-        case "addonred", "addonyellow", "addons", "addonsall", "addonkeys": AlertPreviews.alerts(state == "addonsall" ? "addons" : state, router, s); reading = sample(s); model.listsAll = state == "addonsall"
+        case "addonbad", "addonred", "addonyellow", "addons", "addonsall", "addonkeys": AlertPreviews.alerts(state == "addonsall" ? "addons" : state, router, s); reading = sample(s); model.listsAll = state == "addonsall"
         case "around", "aroundall": AlertPreviews.alerts("around", router, s); reading = sample(s); model.listsAll = state == "aroundall"
         case "clear", "checking", "plansnear", "plansout", "plansnone", "noai", "vpn", "vpnweb", "extras", "desktop", "tight", "wired", "long", "lost", "slow", "busy", "vpnsome", "vpnoff", "aitwo", "aidone", "ailater", "aifour", "aimodel", "aiblind", "aistill": AlertPreviews.alerts("empty", router, s); reading = sample(s)
         case "aiodd":
@@ -34,6 +34,7 @@ import SwiftUI
             AlertPreviews.alerts("empty", router, s)
             s.engine.resume([Incident(category: .battery, severity: f.isAlmostEmpty ? .issue : .watch, detectorID: "charger", templateKey: f.isAlmostEmpty ? "battery.chargerCritical" : "battery.charger", context: ChargerDetector.context(b, f, .empty, Date()), signature: "battery:charger", startedAt: f.since)])
             reading = sample(s); reading!.vitals.battery = b; reading!.vitals.alerts = [.battery: f.isAlmostEmpty]
+        case "startup", "startupall", "startupmixed": AlertPreviews.alerts(state == "startupmixed" ? "startup.kinds" : "startup.team", router, s); reading = sample(s); model.listsAll = state != "startup"
         case "cafe": AlertPreviews.alerts("cafe", router, s); reading = sample(s)
         case "todo":
             AlertPreviews.alerts("empty", router, s)
@@ -42,6 +43,8 @@ import SwiftUI
             reading = sample(s); reading!.vitals.diskFree = 18_000_000_000; reading!.vitals.alerts = [.disk: false, .security: false]
         // The one card for people who already have Pulse; `morebusy` when something else needs a look.
         case "more", "morebusy": AlertPreviews.alerts(state == "more" ? "empty" : "", router, s); reading = sample(s); reading!.more = 3; if state == "more" { reading!.eventsToday = 1; reading!.quiet = 0 }
+        // What the line about add-ons says when nothing is wrong.
+        case "addonfirst", "addonlate", "addonnone": AlertPreviews.alerts("empty", router, s); reading = sample(s); reading!.eventsToday = 1; reading!.quiet = 0
         // The one card about add-ons.
         case "addonsnew": AlertPreviews.alerts("empty", router, s); reading = sample(s); reading!.addOns = .init(text: "4,386 code packages, extensions and AI tools. None is known to be bad."); reading!.eventsToday = 1; reading!.quiet = 0
         case let u where u.hasPrefix("update"):
@@ -89,9 +92,27 @@ import SwiftUI
                 r.ai = ai(state)
             }
             r.security = r.checking ? nil : r.security
+            r.addOnLine = addOnLine(state)
             reading = r
         }
         return (AnyView(HomeMenu(s: s, model: model, actions: HomeActions())), model)
+    }
+
+    /// The line about add-ons, for the same made-up Mac.
+    private static func addOnLine(_ state: String) -> HomeAddOnLine? {
+        var m = AddOnSamples.memory(many: true); func put(_ c: BadCase) { m.cases[c.id] = c }; func put(_ k: String) { m.addOns.merge(AddOnSamples.memory(k).0.addOns.filter { !$0.value.changes.isEmpty }) { $1 } }
+        switch state {
+        case "addonbad": put(AddOnSamples.bad())
+        case "addonred": put(AddOnSamples.bad()); put(AddOnSamples.painter(sure: true))
+        case "addonyellow": put("address"); put("skill")
+        case "addons", "addonsall": put(AddOnSamples.bad()); put(AddOnSamples.painter(sure: true)); put("address"); put("skill"); put("start")
+        case "addonkeys": put(AddOnSamples.bad(gone: true, changed: ["github"]))
+        case "addonfirst": m = AddOnMemory()
+        case "addonlate": m.list = nil
+        case "addonnone": m = AddOnSamples.memory("none").0
+        default: break
+        }
+        return .make(m, looks: true, now: AddOnSamples.now)
     }
 
     /// The AI tools at this moment, with fresh seconds.

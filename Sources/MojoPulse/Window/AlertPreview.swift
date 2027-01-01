@@ -14,7 +14,20 @@ import Foundation
 
     /// Names for the website's pictures: tools anyone might have.
     static let server = Film.on ? "media-server" : "livekit-server", crashed = Film.on ? "ffmpeg" : "eza"
-    static let startups = ["com.docker.helper": "/Applications/Docker.app/Contents/MacOS/com.docker.helper", "sh.brew.redis": "/opt/homebrew/opt/redis/bin/redis-server", "com.example.sync.agent": "/usr/local/bin/sync"]
+    static let startups: [[String: String]] = [
+        item("com.docker.helper", "/Applications/Docker.app/Contents/MacOS/com.docker.helper", .named, maker: "Docker Inc", login: "Docker"),
+        item("sh.brew.redis", "/opt/homebrew/opt/redis/bin/redis-server", .nobody, login: "redis-server"),
+        item("com.example.sync.agent", home + "/bin/sync", .nobody, login: "sync")]
+    /// A startup item as the scanner describes it.
+    static func item(_ label: String, _ runs: String?, by: String? = nil, _ sign: StartupItem.Sign?, maker: String? = nil, login: String? = nil) -> [String: String] {
+        typealias K = StartupItem.Key
+        return ["name": label, "path": by.map { "/usr/bin/\($0)" } ?? runs, "location": "User LaunchAgents", K.file: home + "/Library/LaunchAgents/\(label).plist", K.runs: runs, K.by: by, K.sign: sign?.rawValue, K.maker: maker, K.login: login].compactMapValues { $0 }
+    }
+    /// Every kind of line an item can have.
+    private static let kinds: [[String: String]] = [
+        item("com.google.update.agent", home + "/Library/Updates/update", .nobody, login: "update"), item("com.example.tool.plist", nil, .unread), item("com.example.nightly", home + "/Projects/api/bin/nightly", .nobody, login: "nightly"),
+        item("com.example.fetch", nil, by: "curl", .nobody, login: "curl"), item("com.example.old-helper", home + "/bin/old", .stranger, login: "old"), item("com.example.sync.agent", home + "/bin/sync", nil),
+        item("com.google.GoogleUpdater.wake", home + "/Library/Application Support/Google/GoogleUpdater/GoogleUpdater.app/Contents/MacOS/GoogleUpdater", .named, maker: "Google LLC", login: "GoogleUpdater or Google LLC"), item("com.example.host-care.501", home + "/.local/share/care/care.py", by: "python3.14", .nobody, login: "nice")]
     static func record(_ key: String, _ c: [String: String], days: Int, minutes: Double, _ sig: String) -> IncidentRecord {
         let i = make(key, .cpu, .watch, c, at(days, 9, 30), sig)
         return IncidentRecord(id: i.id, signature: i.signature, category: i.category, severity: i.severity, detectorID: i.detectorID, templateKey: i.templateKey, startedAt: i.startedAt, endedAt: i.startedAt.addingTimeInterval(minutes * 60), context: i.context)
@@ -26,8 +39,8 @@ import Foundation
         s.sharing.preview(others ? SharePreviews.on() : OtherMacs.Saved(asked: state != "quiet"), ids: SharePreviews.ids)
         s.engine.activeIncidents.forEach { s.engine.recordFeedback(.dismissed, for: $0) }
         let server = make("security.unexpectedListener", .security, .watch, ["process": server, "port": Film.on ? "8096" : "52685, 52688, 52754", "path": home + "/Library/Caches/\(server)", "pid": "1"], at(7, 21, 10))
-        let startup = (Film.on ? startups : ["sh.brew.redis": "/opt/homebrew/opt/redis/bin/redis-server", "sh.brew.postgresql@17": "/opt/homebrew/opt/postgresql@17/bin/postgres", "com.nativemojo.maestro-job-observer.501": "/usr/bin/python3", "com.nativemojo.maestro-host-care.501": "/usr/bin/nice", "com.mojomaestro.api.nightly-extended": home + "/Projects/api/bin/nightly", "com.docker.helper": "/Applications/Docker.app/Contents/MacOS/com.docker.helper", "com.example.sync.agent": home + "/bin/sync"])
-            .sorted { $0.key > $1.key }.map { make("security.persistenceNew", .security, .watch, ["name": $0.key, "path": $0.value, "location": "User LaunchAgents"], at(7, 21, 12)) }
+        let more = [item("sh.brew.postgresql@17", "/opt/homebrew/opt/postgresql@17/bin/postgres", .nobody, login: "postgres"), item("com.example.nightly", home + "/Projects/api/bin/nightly", .nobody, login: "nightly"), item("com.example.host-care.501", home + "/.local/share/care/care.py", by: "python3.14", .nobody, login: "nice")]
+        let startup = (startups + (Film.on ? [] : more)).sorted { $0["name"]! > $1["name"]! }.map { make("security.persistenceNew", .security, .watch, $0, at(7, 21, 12)) }
         let updates = make("system.updatesPending", .security, .watch, ["count": "3"], at(7, 21, 14))
         let crash = make("event.crash", .app, .watch, ["app": crashed, "count": "1", "reason": "Shut itself down after a fatal internal error", "rawReason": "EXC_CRASH (SIGABRT) · Abort trap: 6", "crashedIn": crashed, "evidence_ts": "\(Int(at(1, 18, 58).timeIntervalSince1970))", "report": "/etc/hosts"], at(1, 18, 58))
         let fake = make("security.impersonation", .security, .issue, ["name": "Google Chrome", "brand": "Google Chrome", "signer": "Unsigned", "path": home + "/Downloads/Google Chrome.app/Contents/MacOS/Google Chrome", "pid": "1", "runBy": "Finder"], Date().addingTimeInterval(-125))
@@ -58,6 +71,12 @@ import Foundation
             // Open Wi-Fi, with a VPN that carries only some traffic or with none.
             let open = make("security.insecureWifi", .security, .watch, ["ssid": "Cafe Guest", "security": "Open"].merging(state == "cafe" ? ["vpn": VPNUse.some.rawValue] : [:]) { $1 }, Date().addingTimeInterval(-6 * 60))
             s.engine.resume([open]); router.alert = open.signature
+        case let k where k.hasPrefix("startup."):
+            let team = ["website", "team1", "team2", "team3"].enumerated().map { n, t in make("security.persistenceNew", .security, .watch, item("com.example.maestro.v4.\(t)", home + "/.local/share/maestro/v4/\(t)/v4_project.py", by: "python3.14", .nobody, login: "python3.14"), n == 0 ? at(2, 20, 15) : at(0, 0, n)) }
+            let mixed = [startups[2], startups[0], startups[1]].enumerated().map { make("security.persistenceNew", .security, .watch, $1, $0 == 2 ? at(1, 9, 0) : at(0, 0, 9)) }
+            let now = switch k.dropFirst(8) { case "mixed": mixed; case "one": [mixed[0]]; case "kinds": kinds.map { make("security.persistenceNew", .security, .watch, $0, at(0, 0, 5)) }; default: team }
+            if k == "startup.open" { AlertLook.openedItems = [team[0].signature] } else if k == "startup.kinds" { AlertLook.openedItems = Set(now.map(\.signature)) }
+            s.engine.resume(now); router.alert = now[0].signature
         case "startup", "updates", "crash": s.engine.resume(board); router.alert = ["startup": startup[0], "updates": updates, "crash": crash][state]?.signature
         case "suspect":
             let odd = make("security.suspectProcess", .security, .watch, ["name": "python3.12", "signer": "Ad-hoc", "path": "/private/tmp/work/env/bin/python3.12", "cmd": "/private/tmp/work/env/bin/python3.12 \(home)/Projects/app/tools/watch.py --seconds 180", "script": home + "/Projects/app/tools/watch.py", "runBy": "claude ‹ iTerm2", "reasons": "no developer identity (ad-hoc signature), running from a temporary folder, first seen in the last day", "procs": "4", "exact_sig": "x"], Date().addingTimeInterval(-400))
@@ -91,7 +110,7 @@ import Foundation
             if state == "flagair" { router.alert = s.engine.activeIncidents.first { $0.context["key"] == "air" }?.signature }
         case "many":
             let names = (1...120).map { "a-very-long-program-name-that-keeps-going-and-going-number-\($0)" }
-            s.engine.resume(names.enumerated().map { make("cpu.runaway", .cpu, .watch, ["name": $1, "pct": "104", "launchedBy": "Visual Studio Code Insiders"], at(1, 9, $0 % 60)) } + (1...40).map { make("security.persistenceNew", .security, .watch, ["name": "com.example.tool-\($0)", "path": "/usr/bin/true"], at(2, 9, $0)) })
+            s.engine.resume(names.enumerated().map { make("cpu.runaway", .cpu, .watch, ["name": $1, "pct": "104", "launchedBy": "Visual Studio Code Insiders"], at(1, 9, $0 % 60)) } + (1...40).map { make("security.persistenceNew", .security, .watch, item("com.example.tool-\($0)", "/usr/bin/true", .named, maker: "Apple", login: "true"), at(2, 9, $0)) })
             if let f = s.engine.activeIncidents.first(where: { $0.templateKey == "security.persistenceNew" }) { router.alert = f.signature }
         default: s.engine.resume(board)
         }
@@ -134,6 +153,7 @@ import Foundation
         switch state {
         case "empty": s.history.preview([])
         case "failed": s.history.preview([], failed: true)
+        case "startup": s.history.preview(["website", "team1", "team2", "team3"].map { row("security.persistenceNew", .security, .watch, item("com.example.maestro.v4.\($0)", home + "/run.py", by: "python3.14", .nobody), at(1, 6, 39)) } + [row("security.persistenceNew", .security, .watch, startups[0], at(2, 9, 12))])
         case "charger": s.history.preview([row("battery.chargerCritical", .battery, .issue, ["from": "63", "low": "6", "pct": "8"], at(0, 0, 5), 140 * 60), row("network.lan.newDevice", .network, .watch, ["who": "Unknown device", "ssid": "Home Wi-Fi"], at(0, 0, 3))])
         case "board":
             var rows = (0..<14).map { row("cpu.runaway", .cpu, .watch, ["name": "rustc", "launchedBy": "cargo", "pct": "180"], at(0, 0, 50 - $0), $0 == 3 ? 48 : 31) }

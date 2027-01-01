@@ -1,5 +1,6 @@
 import AIModel
 import AppKit
+import Combine
 import SwiftUI
 
 /// The menu that opens from the menu bar: is this Mac fine, what needs a look,
@@ -11,7 +12,7 @@ import SwiftUI
     var openAlert: (Incident) -> Void = { _ in }
     var openQuiet: () -> Void = {}
     var openAround: (AroundWhere.Goal) -> Void = { _ in }
-    var openApp: (String) -> Void = { _ in }, openAddOn: (String) -> Void = { _ in }
+    var openApp: (String) -> Void = { _ in }, openAddOn: (String?) -> Void = { _ in }
     var openTest: () -> Void = {}
     var performance: (MetricKind) -> Void = { _ in }
     var topProcesses: () -> Void = {}
@@ -44,6 +45,9 @@ import SwiftUI
     /// How many useful things are still off, while Pulse may ask about them.
     @Published var more: Int?
     @Published var addOns: AddOnTourText.Card?
+    /// The line about add-ons. Whether it is there is settled when the menu opens. What it says can change.
+    @Published private(set) var addOnLine: HomeAddOnLine?
+    private var addOnChanges: AnyCancellable?
     let ports = OpenPortsModel()
 
     func opened(_ s: PulseServices) {
@@ -54,9 +58,20 @@ import SwiftUI
         s.networkInfo.refresh(); s.history.refresh(); s.updater.refresh(); s.security.recheck()
         if s.settings.securityMonitoringEnabled, ports.readAt.map({ Date().timeIntervalSince($0) > 60 }) ?? true { ports.refresh() }
         Task { let found = await SecurityUpdates.read(); if updates != found { updates = found } }
+        follow(s.addOns)
         isOpen = true
     }
-    func closed() { isOpen = false; listsAll = false; ai?.menuClosed() }
+    func closed() { isOpen = false; listsAll = false; addOnChanges = nil; ai?.menuClosed() }
+    /// Internal so tests can choose the watcher.
+    func follow(_ w: AddOnWatch) {
+        func line(_ w: AddOnWatch) -> HomeAddOnLine? { .make(w.memory, looks: w.looksForBad, now: Date()) }
+        addOnLine = line(w)
+        addOnChanges = w.$memory.dropFirst().afterChange().sink { [weak self, weak w] _ in Task { @MainActor in
+            // No line now: it comes the next time the menu opens. And one that is there stays until then.
+            guard let self, let w, self.addOnLine != nil, let new = line(w), new != self.addOnLine else { return }
+            self.addOnLine = new
+        } }
+    }
     /// Internal so page previews can choose.
     func settle(neural: Bool, media: Bool) { showsNeural = neural; showsMedia = media }
 }
@@ -135,7 +150,7 @@ struct HomeMenu: View {
         r.eventsToday = history.today
         r.vitals = vitals
         r.update = updater.card; r.found = updater.log.found; r.version = Updater.version
-        r.more = model.more; r.addOns = model.addOns
+        r.more = model.more; r.addOns = model.addOns; r.addOnLine = model.addOnLine
         r.ai = .live(ai, since: model.openedAt, folded: model.foldsAI)
         if ai.hasPlans { r.plans = HomePlan.make(ai.snapshot?.engines.map(\.id) ?? [], ai.access, asking: ai.askingPlans) }
         return r
@@ -211,6 +226,7 @@ struct HomeMenu: View {
         HomeGaugeCard(gauges: r.gauges, extras: r.extras(), open: open, openPage: actions.open)
         HomeNetCard(net: r.net) { actions.open(.network) }
         if let ai = r.ai { HomeAICard(strip: ai, plan: r.planLine, seen: isSeen) { actions.open(.ai) } }
+        if let l = r.addOnLine { HomeAddOnRow(line: l) { actions.openAddOn(l.open) } }
         HomePlaces(places: r.places, open: actions.open)
         PinMenuRow(pins: s.pins, close: actions.close)
     }
@@ -432,7 +448,14 @@ struct HomeMenu: View {
                             .accessibilityElement(children: .combine)
                         }
                         if i.more > 0 {
-                            Button("\(i.more) more") { actions.openAlert(i.group.lead) }.buttonStyle(HomeLink()).padding(EdgeInsets(top: 0, leading: 51, bottom: 9, trailing: 12))
+                            Button { actions.openAlert(i.group.lead) } label: {
+                                VStack(alignment: .leading, spacing: 0) {
+                                    Text("\(i.more) more").font(.system(size: 12.5, weight: .medium)).foregroundStyle(PK.ink)
+                                    Text(i.moreNames).font(.system(size: 11.5)).foregroundStyle(PK.ink2)
+                                }
+                                .lineLimit(1).padding(EdgeInsets(top: 7, leading: 51, bottom: 7, trailing: 12)).frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .buttonStyle(PKRowButtonStyle()).overlay(alignment: .top) { Rectangle().fill(PK.line).frame(height: 1) }
                         }
                     }
                     .overlay(alignment: .top) { Rectangle().fill(PK.line).frame(height: 1) }

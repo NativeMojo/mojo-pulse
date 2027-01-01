@@ -156,7 +156,7 @@ enum ToolIdentity {
         return String(tokens[i + 1])
     }
 
-    private static func outermostApp(_ path: String) -> String? {
+    static func outermostApp(_ path: String) -> String? {
         let comps = path.split(separator: "/")
         guard let i = comps.firstIndex(where: { $0.hasSuffix(".app") }) else { return nil }
         return "/" + comps[...i].joined(separator: "/")

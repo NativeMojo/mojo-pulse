@@ -173,13 +173,12 @@ struct AlertText: Equatable {
 
         // MARK: Startup items, updates
         case "security.persistenceNew":
-            let n = g.incidents.count, one = n == 1, name = AlertWords.startupName(v("name"))
+            let items = StartupItems(g.incidents), one = g.incidents.count == 1
             let when = g.incidents.map(\.startedAt).max().map { (one ? "Found " : "Latest found ") + moment($0) }
-            return t(one ? "1 new startup item" : "\(n) new startup items", one ? "It runs when you log in" : "They run when you log in",
-                     what: one ? "\(name) was added to this Mac. It now runs by itself." : "These were added to this Mac. They now run by themselves.",
+            return t(items.title, items.sub(),
+                     what: one ? "\(items.all[0].name) was added to this Mac. It now runs by itself." : "These were added to this Mac. They now run by themselves.",
                      matters: "Usually not, if you just installed something. Unwanted software also starts this way, so check anything you do not know.",
-                     step: one ? "Do you know \(name)?" : "Do you know these?", one ? "If it came with something you installed, allow it and Pulse stops asking." : "If they came with something you installed, allow them and Pulse stops asking.",
-                     then: ["Turn off what you do not know in Login Items. It stops running at the next login.", "Not sure? Search the web for its name before you remove it."], thenTitle: "If you do not know \(one ? "it" : "one")", when: when)
+                     step: items.question, items.why, then: items.then, thenTitle: "If you do not know \(one ? "it" : "one")", when: when)
         case "system.updatesPending":
             let n = v("count") ?? "Some"
             return t("\(n) software update\(n == "1" ? "" : "s")", "Ready to install from Apple",
@@ -455,11 +454,6 @@ struct AlertText: Equatable {
         switch g.key {
         case "security.suspectProcess", "security.unsignedApp":
             return [f("Made by", madeBy("No known developer")), f("Started by", started), f("Location", path.map(AlertWords.folder), full: path), f("Command", v("cmd"), full: v("cmd")), f("Processes", v("procs"))].compactMap { $0 }
-        case "security.persistenceNew":
-            return g.incidents.map { i in
-                let p = AlertWords.value(i.context, "path")
-                return AlertFact(name: AlertWords.startupName(i.context["name"]), value: "\(AlertWords.startupSource(p)), \(AlertWords.day(i.startedAt, calendar: calendar))", full: [i.context["name"], p].compactMap { $0 }.joined(separator: "\n"))
-            }
         case "event.crash":
             return [f("Error code", v("rawReason").map(AlertWords.plain)), f("Failed in", v("crashedIn")), f("Version", v("version"))].compactMap { $0 }
         case "security.connFlagged":
@@ -536,7 +530,7 @@ struct AlertButton: Equatable, Identifiable {
         case "security.connFlagged", "network.connNewCountry", "cpu.runaway":
             out = [AlertButton(.showProcess, "Show the process", .main)] + (running && g.key != "network.connNewCountry" ? [AlertButton(.quit, "Quit it now")] : [])
         case "security.persistenceNew":
-            out = [AlertButton(.allow, g.incidents.count == 1 ? "Allow it" : "Allow all \(g.incidents.count)", .main)] + (IncidentTemplates.loginItemsURL.map { [AlertButton(.open($0), "Open Login Items")] } ?? [])
+            out = [AlertButton(.allow, g.incidents.count == 1 ? "Allow it" : "Allow all \(g.incidents.count)", .main)] + (g.incidents.count == 1 && StartupItem(c).shown(exists: { _ in true }) != nil ? [AlertButton(.finder, "Show the file")] : []) + (IncidentTemplates.loginItemsURL.map { [AlertButton(.open($0), "Open Login Items")] } ?? [])
         case "system.updatesPending": out = settings(IncidentTemplates.softwareUpdateURL, "Open Software Update")
         case "event.crash": out = hasReport ? [AlertButton(.report, "See the report", .main)] : []
         case "event.panic": out = settings(IncidentTemplates.softwareUpdateURL, "Open Software Update") + (scene.reports > 0 ? [AlertButton(.reports, scene.reports == 1 ? "See the crash report" : "See the crash reports")] : [])
@@ -699,6 +693,10 @@ enum AlertWords {
     }
     static func weekday(_ d: Date, short: Bool = false, calendar: Calendar = .current) -> String { format(short ? "EEE" : "EEEE", d, calendar) }
 
+    /// "Today", "Yesterday", "Dec 30, 2026". In a short line without the year.
+    static func dayName(_ d: Date, short: Bool = false, now: Date = Date(), calendar: Calendar = .current) -> String {
+        switch days(since: d, now: now, calendar: calendar) { case 0: short ? "today" : "Today"; case 1: short ? "yesterday" : "Yesterday"; default: day(d, now: short ? d : now, calendar: calendar) }
+    }
     /// "Today, 9:10 PM", "Yesterday, 6:58 PM", "Dec 16, 9:10 PM". Inside a
     /// sentence today is just the time; `at` writes "yesterday at 6:58 PM".
     static func moment(_ d: Date, now: Date = Date(), calendar: Calendar = .current, inSentence: Bool = false, at: Bool = false) -> String {
@@ -835,30 +833,6 @@ enum AlertWords {
         if p.hasPrefix("/tmp/") || p.hasPrefix("/private/tmp/") || p.hasPrefix("/private/var/folders/") || p.hasPrefix("/var/folders/") { return ("a temporary folder", "a temporary folder") }
         if p.hasPrefix("~/Library/") { return ("your Library folder", "your Library folder") }
         return p.hasPrefix("~/") ? ("your home folder", "your home folder") : ("an unusual folder", "an unusual folder")
-    }
-
-    /// "com.nativemojo.maestro-job-observer.501" is "maestro-job-observer".
-    static func startupName(_ label: String?) -> String {
-        guard let label, !label.isEmpty else { return "A new item" }
-        var parts = label.split(separator: ".").map(String.init)
-        while parts.count > 1, parts.last!.allSatisfy(\.isNumber) { parts.removeLast() }
-        guard var name = parts.last else { return label }
-        if label.hasPrefix("sh.brew.") || label.hasPrefix("homebrew.mxcl.") {
-            let bits = parts.dropFirst(2).joined(separator: ".").split(separator: "@", maxSplits: 1).map(String.init)
-            guard let formula = bits.first else { return label }
-            let known = ["postgresql": "PostgreSQL", "mysql": "MySQL", "mongodb-community": "MongoDB", "nginx": "nginx", "php": "PHP"][formula] ?? upperFirst(formula)
-            return bits.count > 1 ? "\(known) \(bits[1])" : known
-        }
-        let vague: Set<String> = ["agent", "daemon", "helper", "updater", "update", "service", "launcher", "app", "plist", "server", "xpc"]
-        if parts.count > 2, vague.contains(name.lowercased()) { name = parts[parts.count - 2] + " " + name }
-        return name
-    }
-    static func startupSource(_ path: String?) -> String {
-        guard let path, path.hasPrefix("/") else { return "Unknown source" }
-        if path.hasPrefix("/opt/homebrew/") || path.hasPrefix("/usr/local/Cellar/") || path.hasPrefix("/usr/local/opt/") { return "Homebrew" }
-        if let app = path.split(separator: "/").first(where: { $0.hasSuffix(".app") }) { return String(app.dropLast(4)) }
-        if path.hasPrefix(NSHomeDirectory() + "/") { return "From your home folder" }
-        return "Runs \((path as NSString).lastPathComponent)"
     }
 
     static func settingsLabel(_ url: URL) -> String {

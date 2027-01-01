@@ -36,7 +36,7 @@ import Foundation
         var out = SecurityPage.Sample(snapshot: s, sharing: SharingState(on: [:]), allowed: ["sh.brew.redis", "security:listeners:\(djb2(ToolIdentity.listenerKey(process: AlertPreviews.server, path: "/x/\(AlertPreviews.server)", command: nil, scriptPath: nil)))"], checked: now.addingTimeInterval(-125))
         let fake = incident("security.impersonation", "i1", ["name": "Google Chrome", "brand": "Google Chrome", "path": NSHomeDirectory() + "/Downloads/Google Chrome.app/Contents/MacOS/Google Chrome"], .issue)
         let server = incident("security.unexpectedListener", "l1", ["process": AlertPreviews.server, "path": "/x/\(AlertPreviews.server)", "port": Film.on ? "8096" : "52685, 52688, 52754"], detector: "security.unexpectedListener")
-        let startups = ["sh.brew.redis", "sh.brew.postgresql@17", "com.example.a", "com.example.b", "com.example.c", "com.example.d", "com.example.e"].map { incident("security.persistenceNew", $0, ["name": $0]) }
+        let startups = ["sh.brew.redis", "sh.brew.postgresql@17", "com.example.a", "com.example.b", "com.example.c", "com.example.d", "com.example.e"].map { incident("security.persistenceNew", $0, AlertPreviews.item($0, $0.hasPrefix("sh.brew.") ? "/opt/homebrew/opt/x/bin/x" : NSHomeDirectory() + "/bin/\($0)", .nobody)) }
         let odd = incident("security.suspectProcess", "i2", ["name": "a-very-long-tool-name-from-some-build-folder-that-goes-on-and-on-aarch64-apple-darwin", "reasons": "unsigned, running from your Downloads folder, first seen in the last day"])
         switch state {
         case "good", "clear": out.snapshot.firewall = .ok
@@ -50,6 +50,8 @@ import Foundation
         case "allowed": out.allowed.insert("security:firewall:off")
         case "allowed.layer": out.allowed.insert("security:firewall:off"); out.layer = .network
         case "two": out.incidents = [server]; out.allowed = []
+        case "startup": out.snapshot.firewall = .ok; out.allowed = []
+            out.incidents = ["website", "team1", "team2", "team3"].map { incident("security.persistenceNew", $0, AlertPreviews.item("com.example.maestro.v4.\($0)", NSHomeDirectory() + "/.local/share/maestro/\($0)/run.py", by: "python3.14", .nobody, login: "python3.14")) }
         case "review": out.snapshot.firewall = .ok; out.incidents = startups; out.allowed = []
         case "checking": out.snapshot.firewall = .ok; out.sharing = SharingState(on: nil, waiting: true); out.wifi = .checking; out.record = nil
         case "gapunread": out.snapshot.fileVault = .unknown; out.snapshot.unread = [.fileVault]

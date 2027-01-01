@@ -261,8 +261,9 @@ enum HistoryText {
         case "security.impersonation": return ("Fake \(v("brand") ?? "app") found", AlertWords.place(v("path")).map { "Running from \($0.short)" } ?? "Not signed by its maker")
         case "security.connFlagged": return ("\(v("name") ?? "An app") reached a flagged server", v("place") ?? v("ip") ?? "Place unknown")
         case "security.persistenceNew":
-            let names = each("name").map { AlertWords.startupName($0) }
-            return (names.count > 1 ? "\(names.count) startup items added" : "Startup item added", AlertWords.list(names).nonEmpty ?? "Name unknown")
+            var seen = Set<String>()
+            let items = StartupItems(contexts: all.map(\.context).filter { seen.insert($0["name"] ?? "").inserted })
+            return (items.title, items.past)
         case "system.updatesPending": return ("\(v("count") ?? "New") software update\(v("count") == "1" ? "" : "s") found", "Ready to install")
         case "battery.low", "battery.critical":
             let lowest = all.compactMap { $0.context["pct"].flatMap(Int.init) }.min()
